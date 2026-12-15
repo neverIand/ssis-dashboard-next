@@ -116,6 +116,24 @@ test('each colour token is one light-dark() pair, a manual choice only fixes col
 test('wide content cap, auto-fit summary strip, shared status tokens and lighter dense values', async () => {
   const sheet = await loadStylesheet();
   for (const selector of ['.header-content', 'main']) await expectStyle(assert, sheet, selector, 'max-width', '120rem');
+  // The header lays out its own row; main takes the page padding, smaller on narrow screens and phones.
+  for (const [property, value] of [['justify-content', 'space-between'], ['flex-wrap', 'wrap'], ['row-gap', '0.8rem'],
+    ['column-gap', '1.6rem']]) await expectStyle(assert, sheet, '.header-content', property, value, { width: 1400 });
+  for (const [width, block, inline] of [[1400, '1.0667rem', 'clamp(1.6rem, 2vw, 2.4rem)'], [700, '1.3333rem', '1.0667rem'],
+    [420, '1rem', '1rem']]) {
+    for (const side of ['top', 'bottom']) await expectStyle(assert, sheet, 'main', `padding-${side}`, block, { width });
+    for (const side of ['left', 'right']) await expectStyle(assert, sheet, 'main', `padding-${side}`, inline, { width });
+  }
+  for (const side of ['top', 'bottom']) await expectStyle(assert, sheet, '.header-content', `padding-${side}`, '0.4rem');
+  // Beyond the cap both stay centred; narrow screens give the header more height and tighter gaps.
+  for (const selector of ['.header-content', 'main']) {
+    for (const side of ['left', 'right']) await expectStyle(assert, sheet, selector, `margin-${side}`, 'auto', { width: 2400 });
+  }
+  for (const width of [700, 420]) {
+    for (const side of ['top', 'bottom']) await expectStyle(assert, sheet, '.header-content', `padding-${side}`, '0.8rem', { width });
+    await expectStyle(assert, sheet, '.header-content', 'row-gap', '0.5333rem', { width });
+    await expectStyle(assert, sheet, '.header-content', 'column-gap', '1.0667rem', { width });
+  }
   await expectStyle(assert, sheet, '.detail-fields', 'display', 'grid', { width: 1400 });
   await expectStyle(assert, sheet, '.detail-fields', 'grid-template-columns', 'repeat(auto-fit, minmax(10rem, 1fr))', { width: 1400 });
   for (const selector of ['.time-cell', 'td.number-cell']) await expectStyle(assert, sheet, selector, 'font-weight', '400');

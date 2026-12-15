@@ -112,18 +112,12 @@ body > header {
 .header-content, main {
   max-width: 120rem;
   margin: 0 auto;
-  padding: 1.0667rem clamp(1.6rem, 2vw, 2.4rem);
-}
-
-.header-content, .page-heading {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.8rem 1.6rem;
 }
 
 .header-content {
   --sd-header-inline: clamp(1.6rem, 2vw, 2.4rem);
-  display: flex; align-items: center; min-height: 3.2rem; padding: 0.4rem var(--sd-header-inline);
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem 1.6rem;
+  min-height: 3.2rem; padding: 0.4rem var(--sd-header-inline);
 }
 
 /* An icon (for now the favicon) beside the name and version on two lines of small text. Alone on a header row
@@ -154,6 +148,7 @@ body > header {
 main {
   display: grid;
   gap: 0.8rem;
+  padding: 1.0667rem clamp(1.6rem, 2vw, 2.4rem);
 }
 
 .connection-state {
@@ -231,7 +226,7 @@ main {
    screens reserve 27rem for them, so a longer state does not reflow the title; the title keeps the width of its
    longest word (a package name wraps anywhere), and a long state (an error before any data) ends in an ellipsis. */
 .page-heading {
-  display: grid; grid-template-columns: minmax(min-content, 1fr) auto; align-items: start; row-gap: 0;
+  display: grid; grid-template-columns: minmax(min-content, 1fr) auto; align-items: start; gap: 0 1.6rem;
   container-type: inline-size;
 }
 .page-heading > :is(.scope-heading, .detail-heading) { display: contents; }

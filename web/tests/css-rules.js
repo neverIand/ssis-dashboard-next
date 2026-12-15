@@ -202,6 +202,9 @@ const parts = value => {
   }
   return [...found, text.slice(start)].filter(Boolean);
 };
+// Grid and flex gaps: gap is row-gap, then column-gap (one value sets both).
+shorthands['row-gap'] = [['gap', value => parts(value)[0]]];
+shorthands['column-gap'] = [['gap', value => parts(value).at(-1)]];
 // Padding and margin sides (left-to-right text): each physical side competes with the box shorthand, its axis
 // shorthand (padding-block, padding-inline) and the logical side.
 for (const box of ['padding', 'margin']) {

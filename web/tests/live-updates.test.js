@@ -196,8 +196,8 @@ test('the refresh state and its buttons share the title row at every width, belo
     // still fits the longest ordinary state word (Reconnecting) beside Refresh and Pause (measured in Chrome at 320 px).
     await expectStyle(assert, sheet, '.page-heading', 'grid-template-columns', 'minmax(min-content, 1fr) auto', { width });
     const phone = width <= 501, label = '.page-heading > .section-actions > .refresh-status[data-tone]';
-    if (phone) await expectStyle(assert, sheet, '.page-heading', 'column-gap', '0.8rem', { width });
-    else await expectStyle(assert, sheet, '.page-heading', 'gap', '0.8rem 1.6rem', { width });
+    await expectStyle(assert, sheet, '.page-heading', 'row-gap', '0', { width });
+    await expectStyle(assert, sheet, '.page-heading', 'column-gap', phone ? '0.8rem' : '1.6rem', { width });
     if (phone) await expectStyle(assert, sheet, '.page-heading h1', 'font-size', '1.4286rem', { width });
     else assert.equal(await sheet.get('.page-heading h1', 'font-size', { width }), undefined, 'the shared h1 size');
     await expectStyle(assert, sheet, label, 'padding-inline', phone ? '0.5rem' : '0.6667rem', { width });

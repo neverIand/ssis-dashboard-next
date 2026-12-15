@@ -60,6 +60,19 @@ test('get() resolves a padding or margin side through the box, axis and logical 
   assert.equal(await quoted.get('.t', 'margin-top'), `${await quoted.value('margin-top', 'var(--gap, "(")')} !important`);
 });
 
+test('get() resolves row-gap and column-gap through the gap shorthand', async () => {
+  const sheet = await stylesheet(`.g { gap: 1px 2px } .g { row-gap: 3px } .h { column-gap: 4px } .h { gap: 5px }
+    .k { gap: clamp(1px, 2vw, 3px) 6px }`);
+  const gap = async (selector, property, expected) => assert.equal(await sheet.get(selector, property),
+    await sheet.value(property, expected), `${selector} ${property}`);
+  await gap('.g', 'row-gap', '3px');
+  await gap('.g', 'column-gap', '2px');
+  await gap('.h', 'row-gap', '5px');
+  await gap('.h', 'column-gap', '5px');
+  await gap('.k', 'row-gap', 'clamp(1px, 2vw, 3px)');
+  await gap('.k', 'column-gap', '6px');
+});
+
 test('parsing survives braces in strings; range and nested media evaluate; unknown syntax throws', async () => {
   const sheet = await stylesheet(`.q::before { content: "}" } .r { color: red }
     @media (550px < width < 650px) { .s { order: 1 } }
