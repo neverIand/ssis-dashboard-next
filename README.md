@@ -9,7 +9,7 @@ It continues the original [SSIS Dashboard](https://github.com/yorek/ssis-dashboa
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
-  <img src="docs/images/overview-light.png" alt="Overview page with sample executions" width="1280" height="800">
+  <img src="docs/images/overview-light.png" alt="Overview page with sample executions">
 </picture>
 
 ## Features
