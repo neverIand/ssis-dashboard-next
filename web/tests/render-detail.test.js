@@ -471,6 +471,13 @@ test('the tab title names package, run and status, and a favicon is linked', asy
   assert.match(source('../../dashboard/templates/app/base.html'), /<link rel="icon" type="image\/svg\+xml" href="{{ assets\.icon }}">/);
   assert.match(source('../vite.config.js'), /fileName: 'favicon\.svg'/);
   assert.match(source('../src/favicon.svg'), /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  // A dark browser theme gets the slate tile of the README's dark icon; the drawing is otherwise the same file.
+  const icon = source('../src/favicon.svg'), dark = source('../../docs/images/icon-dark.svg').trim();
+  assert.match(icon, /<style>@media \(prefers-color-scheme: dark\) \{ \.tile \{ fill: #2a3342 \} \}<\/style>/);
+  // The tile the rule recolours is the light background rect, and nothing else carries the class.
+  assert.equal(icon.match(/class="tile"/g)?.length, 1);
+  assert.match(icon, /<\/defs><rect class="tile" width="64" height="64" rx="12" fill="#f4efe2"\/>/);
+  assert.equal(icon.trim().replace(/<style>.*?<\/style>/, '').replace('<rect class="tile" ', '<rect ').replace('fill="#f4efe2"', 'fill="#2a3342"'), dark);
 });
 
 test('an ended execution hides Pause and shows Ended; a running one keeps Pause', async t => {
