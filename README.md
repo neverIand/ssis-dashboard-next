@@ -5,6 +5,8 @@ ssis-dashboard-next v 0.6.8 Beta
 
 A web dashboard and a read-only REST API for monitoring SQL Server Integration Services (SSIS) package executions in the SSIS catalog (SSISDB).
 
+It continues the original [SSIS Dashboard](https://github.com/yorek/ssis-dashboard) by Davide Mauri, whose code and history it keeps.
+
 The `dev-next` branch adds a new dashboard at `/app/` (overview, execution detail and package history) and a versioned API under `/api/v1/`. The legacy dashboard stays available at `/` until the new one replaces it.
 
 ## Requirements
