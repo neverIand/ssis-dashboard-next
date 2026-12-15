@@ -24,7 +24,7 @@ It continues the original [SSIS Dashboard](https://github.com/yorek/ssis-dashboa
 
 ## Status
 
-Alpha. Version 0.6.8 was checked against a local SQL Server 2022 catalog and a SQL Server 2016 catalog in a real working environment; checks with restricted catalog readers and hosting (service, identity, proxy, HTTPS) are still open. See the [roadmap](docs/roadmap.md) and [progress](docs/PROGRESS.md). The original dashboard is still served at `/` and links to the native dashboard, but it receives no further updates.
+Alpha. The dashboard is checked against a local SQL Server 2022 catalog; a SQL Server 2016 catalog in a real working environment was last checked on 10–11 December 2026, before the review fixes and interface changes in 0.7.0. Checks with restricted catalog readers and hosting (service, identity, proxy, HTTPS) are still open. See the [roadmap](docs/roadmap.md) and [progress](docs/PROGRESS.md). The original dashboard is still served at `/` and links to the native dashboard, but it receives no further updates.
 
 ## Requirements
 
