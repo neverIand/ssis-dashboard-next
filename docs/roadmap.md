@@ -34,8 +34,8 @@ Local work may continue under both holds, but they do not turn unobserved condit
 | 2 — Stage C API | Read-only operations, typed SQL/JSON, bounded pages, access/redaction, workload and resource acceptance | Complete locally; reader and environment gates open |
 | 3 — first native screen | Overview, filters, list, navigation, in-place refresh | Complete locally; real browser lifecycle gates open |
 | 4 — parity | Detail, sections, charts, keyboard/responsive behaviour, supported URL mapping | Complete locally; environment acceptance open |
-| 5 — live updates (current) | SSE to Overview, detail and History with recovery and polling fallback, on the development server | Complete on the development server; production streams stay under the hosting hold |
-| Alpha | Formally entered when Phase 5 is complete; the entry checklist is the user's decision | — |
+| 5 — live updates | SSE to Overview, detail and History with recovery and polling fallback, on the development server | Complete on the development server; production streams stay under the hosting hold |
+| Alpha (current) | Version 0.7.0 (alpha), the standalone repository, favicon, native-first readme and documentation | Entered 15 December 2026 (the user) |
 | 6 — tree view | Scope decided by the user first; must respect observation and paging limits rather than infer missing relationships | — |
 | 7 — cutover | Prebuilt install, resolved parity/load/host gates, bookmark decisions, rollback rehearsal, explicit homepage switch, then removal of the legacy UI | — |
 
@@ -43,7 +43,7 @@ Alpha does not change the homepage, retire legacy pages, lift the hosting hold o
 
 ## Next
 
-1. **Alpha:** bump the version to 0.7.0 alpha, rename the repository and update its description and favicon, update all documentation and replace `README.md` with the native-first readme. From alpha the legacy pages receive no further updates; when to remove them (possibly 1.0) is still open.
+1. **During alpha:** the user chooses the next step among Phase 6 and the items below. From alpha (15 December 2026) the legacy pages receive no further updates; when to remove them (possibly 1.0) is still open.
 
 ## Later
 

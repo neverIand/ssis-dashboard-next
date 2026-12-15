@@ -1,6 +1,6 @@
 # Legacy reference
 
-The retained legacy pages, how the native screens replace them, and the legacy bookmark mapping. Release notes and container commands at the end describe historical upstream releases; use [installation](installation.md) for `dev-next`. The upstream Ubuntu 16.04/Python 3.6 container recipe never supported the current runtime pins; it was removed from this checkout on 11 December 2026 (`6197a34`). The full parity inventory and its replay cases (BM-01–10, WF-01–07) are at `718fb00:docs/FRONTEND_PARITY.md`.
+The retained legacy pages, how the native screens replace them, and the legacy bookmark mapping. From alpha (0.7.0, 15 December 2026) the legacy pages receive no further updates; they stay at `/` until the cutover. Release notes and container commands at the end describe historical upstream releases; use [installation](installation.md) for `dev-next`. The upstream Ubuntu 16.04/Python 3.6 container recipe never supported the current runtime pins; it was removed from this checkout on 11 December 2026 (`6197a34`). The full parity inventory and its replay cases (BM-01–10, WF-01–07) are at `718fb00:docs/FRONTEND_PARITY.md`.
 
 ## Native replacement
 

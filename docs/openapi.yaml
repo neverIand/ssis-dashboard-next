@@ -2507,7 +2507,7 @@ components:
       summary: Synthetic target response; not live output
       value:
         data:
-          app_version: 0.6.8
+          app_version: '0.7.0 (alpha)'
           api_version: v1
           display_timezone: Europe/London
           capabilities: {events: false, values: false, override_values: false, active_estimates: false, change_stream: false}

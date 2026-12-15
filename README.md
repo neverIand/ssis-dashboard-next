@@ -1,13 +1,30 @@
-<p align="center"><img src="web/src/favicon.svg" alt="" width="160" height="160"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/icon-dark.svg"><img src="web/src/favicon.svg" alt="" width="160" height="160"></picture></p>
 
-ssis-dashboard-next v 0.6.8 Beta
-=========================================
+SSIS Dashboard Next
+===================
 
-A web dashboard and a read-only REST API for monitoring SQL Server Integration Services (SSIS) package executions in the SSIS catalog (SSISDB).
+Version 0.7.0 (alpha). A web dashboard and a read-only REST API for monitoring SQL Server Integration Services (SSIS) package executions in the SSIS catalog (SSISDB).
 
 It continues the original [SSIS Dashboard](https://github.com/yorek/ssis-dashboard) by Davide Mauri, whose code and history it keeps.
 
-The `dev-next` branch adds a new dashboard at `/app/` (overview, execution detail and package history) and a versioned API under `/api/v1/`. The legacy dashboard stays available at `/` until the new one replaces it.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+  <img src="docs/images/overview-light.png" alt="Overview page with sample executions" width="1280" height="800">
+</picture>
+
+## Features
+
+* **Overview** (`/app/`): executions filtered by folder, project, package, status and creation time, with summary counts, sortable pages, a timeline and automatic refresh.
+* **Execution detail**: executables, package calls, events with search, parameters and overrides, and the same package's other runs. Events, parameters and overrides are off until [enabled](docs/installation.md#configure); override values need a separate setting, and values SSIS marks sensitive are always redacted.
+* **Package history**: runs of a package by exact name or pattern, with duration estimates and a duration chart.
+* **Live updates**: optional, on the local development server; pages otherwise refresh by polling.
+* **REST API** (`/api/v1/`): read-only, typed and paged; see the [API contract](docs/API_CONTRACT.md).
+
+[Using the dashboard](docs/usage.md) describes the screens.
+
+## Status
+
+Alpha. Version 0.6.8 was checked against a local SQL Server 2022 catalog and a SQL Server 2016 catalog in a real working environment; checks with restricted catalog readers and hosting (service, identity, proxy, HTTPS) are still open. See the [roadmap](docs/roadmap.md) and [progress](docs/PROGRESS.md). The original dashboard is still served at `/` and links to the native dashboard, but it receives no further updates.
 
 ## Requirements
 
@@ -37,7 +54,7 @@ Put the SSISDB connection in a `config.cfg` file in the repository root ([config
 python runserver.py
 ```
 
-Open http://127.0.0.1:5000/app/ for the new dashboard or http://127.0.0.1:5000/ for the legacy one.
+Open http://127.0.0.1:5000/app/. The original dashboard stays at http://127.0.0.1:5000/.
 
 ## Documentation
 
@@ -46,4 +63,8 @@ Open http://127.0.0.1:5000/app/ for the new dashboard or http://127.0.0.1:5000/ 
 * [Documentation index](docs/README.md)
 * [Roadmap](docs/roadmap.md) and [progress](docs/PROGRESS.md)
 * [API contract](docs/API_CONTRACT.md) and [OpenAPI](docs/openapi.yaml)
-* [Legacy reference](docs/legacy.md): legacy platforms, release notes and Docker image
+* [Legacy reference](docs/legacy.md): the original pages, bookmark mapping and release notes
+
+## License
+
+[Apache License 2.0](LICENSE).
