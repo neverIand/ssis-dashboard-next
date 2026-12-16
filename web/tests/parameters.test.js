@@ -15,7 +15,7 @@ import { eventMetadata, eventPage } from './event-fixture.js';
 import { parameterMetadata, parameterPage, parameterRow } from './parameter-fixture.js';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
-const metadata = parameterMetadata(), query = { section: 'parameters', limit: 50 };
+const metadata = parameterMetadata(), query = { section: 'parameters', limit: 50, sort: 'object_type', direction: 'asc' };
 const display = createDisplay({ timeZone: metadata.display_timezone });
 const response = resource => resource.endsWith('/values') ? parameterPage() : resource.endsWith('/events') ? eventPage()
   : resource.endsWith('/children') ? childPage() : resource.endsWith('/executables') ? executablePage() : detailResponse(resource.split('/')[1]);
@@ -33,10 +33,19 @@ function screen(t, get, { hash = '', ...options } = {}) {
   t.after(() => mounted.dispose()); return { ...dom, mounted, calls };
 }
 
-test('parameter queries validate their section, bounded size and optional scope', () => {
-  assert.deepEqual(parameterQuery({ limit: 8 }, metadata), { section: 'parameters', limit: 8 });
-  for (const changes of [{ limit: 0 }, { limit: 201 }, { limit: 1.5 }, { section: 'overrides' }, { sort: 'name' }, { direction: 'desc' }]) {
+test('parameter queries validate their section, order, bounded size and optional scope', () => {
+  assert.deepEqual(parameterQuery({ ...query, section: undefined, limit: 8 }, metadata), { ...query, limit: 8 });
+  for (const sort of ['object_type', 'name']) {
+    for (const direction of ['asc', 'desc']) {
+      assert.deepEqual(parameterQuery({ ...query, sort, direction }, metadata), { ...query, sort, direction });
+    }
+  }
+  for (const changes of [{ limit: 0 }, { limit: 201 }, { limit: 1.5 }, { section: 'overrides' }, { sort: undefined },
+    { direction: undefined }, { sort: 'execution_parameter_id' }, { sort: 'Name' }, { direction: 'up' }, { direction: 'DESC' }]) {
     assert.throws(() => parameterQuery({ ...query, ...changes }, metadata));
+  }
+  for (const changes of [{ sort: 'property_id' }, { direction: 'asc' }]) {
+    assert.throws(() => overrideQuery({ limit: 50, ...changes }, metadata));
   }
   for (const scope of ['project', 'package', 'system']) {
     assert.deepEqual(parameterQuery({ ...query, scope }, metadata), { ...query, scope });
@@ -56,8 +65,8 @@ test('parameter requests send scope only for a filtered page and keep opaque cur
     await api.get('executions/17/values', { params: { ...parameterQuery({ ...query, scope }, metadata), cursor: '+/%' } });
   }
   assert.deepEqual(urls.map(url => url.pathname + url.search), [
-    '/api/v1/executions/17/values?section=parameters&limit=50&cursor=%2B%2F%25',
-    '/api/v1/executions/17/values?section=parameters&limit=50&scope=package&cursor=%2B%2F%25',
+    '/api/v1/executions/17/values?section=parameters&limit=50&sort=object_type&direction=asc&cursor=%2B%2F%25',
+    '/api/v1/executions/17/values?section=parameters&limit=50&sort=object_type&direction=asc&scope=package&cursor=%2B%2F%25',
   ]);
 });
 
@@ -82,6 +91,71 @@ test('Parameters renders the scope presets before the table with All initially p
 
 const click = node => node.dispatchEvent(new Event('click'));
 const scopeButton = (dom, scope) => dom.get(`parameters-scope-${scope}`);
+
+test('Parameter and Scope headers sort by name or scope, toggle direction, and survive a scope preset', async t => {
+  const codes = { project: 20, package: 30, system: 50 };
+  const dom = screen(t, async (resource, { params }) => resource.endsWith('/values')
+    ? parameterPage([parameterRow('1', { object_type: { code: codes[params.scope ?? 'package'], name: params.scope ?? 'package' } })],
+      params) : response(resource));
+  await flush(); click(dom.get('parameters-toggle')); await flush();
+  const name = dom.get('parameters-header-name'), scope = dom.get('parameters-header-object_type');
+  const sorted = () => [name, scope].map(header => header.parentElement.getAttribute('aria-sort'));
+  assert.deepEqual(dom.calls.at(-1).params, query);
+  assert.deepEqual(sorted(), ['none', 'ascending']);
+  for (const [header, sort, direction, expected] of [[name, 'name', 'asc', ['ascending', 'none']],
+    [name, 'name', 'desc', ['descending', 'none']], [scope, 'object_type', 'asc', ['none', 'ascending']],
+    [scope, 'object_type', 'desc', ['none', 'descending']], [name, 'name', 'asc', ['ascending', 'none']]]) {
+    header.focus(); click(header); await flush();
+    assert.deepEqual(dom.calls.at(-1).params, { ...query, sort, direction });
+    assert.deepEqual(sorted(), expected);
+    assert.equal(dom.get('parameters-sort').value, `${sort}:${direction}`);
+    assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameters');
+    assert.equal(dom.document.activeElement, header);
+  }
+  click(name); await flush();
+  click(scopeButton(dom, 'system')); await flush();
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, sort: 'name', direction: 'desc', scope: 'system' });
+  assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameters');
+  assert.equal(dom.parameterBody.children[0].dataset.scope, 'system');
+  click(scopeButton(dom, 'all')); await flush();
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, sort: 'name', direction: 'desc' });
+  assert.deepEqual(sorted(), ['descending', 'none']);
+  assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameters');
+  assert.equal(dom.parameterBody.children[0].dataset.scope, 'package');
+});
+
+test('the reader checks scope order in either direction and leaves name order to the catalog collation', () => {
+  const rows = specs => specs.map(([id, code, name = `p${id}`]) => parameterRow(id, { name,
+    object_type: { code, name: { 20: 'project', 30: 'package', 50: 'system' }[code] } }));
+  const read = (specs, sort, direction, meta = {}) => readParameterPage(parameterPage(rows(specs), { sort, direction, ...meta }), '17',
+    { ...query, sort, direction }, metadata, display);
+  const ascending = [['1', 20], ['4', 20], ['2', 30], ['3', 50]], descending = [['3', 50], ['2', 30], ['4', 20], ['1', 20]];
+  assert.doesNotThrow(() => read(ascending, 'object_type', 'asc'));
+  assert.doesNotThrow(() => read(descending, 'object_type', 'desc'));
+  for (const [specs, direction] of [[descending, 'asc'], [ascending, 'desc'], [[['4', 20], ['1', 20]], 'asc'],
+    [[['1', 20], ['4', 20]], 'desc']]) {
+    assert.throws(() => read(specs, 'object_type', direction), ApiError);
+  }
+  // Names compare under the catalog's collation (case, accents, trailing spaces), so differing names may come in any
+  // sequence; identical neighbours tie under every collation and must follow the ID direction.
+  for (const direction of ['asc', 'desc']) {
+    assert.doesNotThrow(() => read([['2', 30, 'b'], ['1', 20, 'B '], ['3', 50, 'a']], 'name', direction));
+    assert.throws(() => read([['2', 30, 'b'], ['2', 20, 'c']], 'name', direction), ApiError);
+  }
+  assert.doesNotThrow(() => read([['1', 20, 'same'], ['3', 30, 'same'], ['2', 50, 'other']], 'name', 'asc'));
+  assert.doesNotThrow(() => read([['3', 30, 'same'], ['1', 20, 'same'], ['2', 50, 'other']], 'name', 'desc'));
+  assert.throws(() => read([['3', 30, 'same'], ['1', 20, 'same']], 'name', 'asc'), ApiError);
+  assert.throws(() => read([['1', 20, 'same'], ['3', 30, 'same']], 'name', 'desc'), ApiError);
+  assert.doesNotThrow(() => read([['3', 30, 'same'], ['1', 20, 'Same']], 'name', 'asc'));
+  // Identical names separated by a collation-equal one still go by ID.
+  assert.throws(() => read([['3', 30, 'Alpha'], ['2', 20, 'alpha'], ['1', 50, 'Alpha']], 'name', 'asc'), ApiError);
+  assert.throws(() => read([['1', 30, 'Alpha'], ['2', 20, 'alpha'], ['3', 50, 'Alpha']], 'name', 'desc'), ApiError);
+  assert.doesNotThrow(() => read([['1', 30, 'Alpha'], ['2', 20, 'alpha'], ['3', 50, 'Alpha']], 'name', 'asc'));
+  assert.doesNotThrow(() => read([['3', 30, 'Alpha'], ['2', 20, 'alpha'], ['1', 50, 'Alpha']], 'name', 'desc'));
+  for (const meta of [{ sort: 'object_type' }, { direction: 'desc' }]) {
+    assert.throws(() => read(ascending, 'name', 'asc', meta), ApiError);
+  }
+});
 
 test('selecting a parameter scope resets the page, updates the presets, and uses its own empty message', async t => {
   const dom = screen(t, async (resource, { params }) => resource.endsWith('/values') ? parameterPage(params.scope ? [] : [parameterRow()],
@@ -216,8 +290,8 @@ test('parameters page independently and share a five-read serial refresh with ex
   await run.owner.section('parameters').next(); assert.equal(run.state.parameters.pageNumber, 2); assert.equal(run.state.events.pageNumber, 1);
   const start = run.calls.length; await run.owner.refresh();
   assert.deepEqual(run.calls.slice(start).map(call => call.resource), ['executions/17','executions/17/executables','executions/17/children','executions/17/events','executions/17/values']);
-  assert.deepEqual(run.calls.at(-1).params, { section: 'parameters', limit: 50, cursor: 'parameter-next' });
-  await run.owner.section('parameters').order({ limit: 8 }); assert.deepEqual(run.calls.at(-1).params, { section: 'parameters', limit: 8 });
+  assert.deepEqual(run.calls.at(-1).params, { ...query, cursor: 'parameter-next' });
+  await run.owner.section('parameters').order({ limit: 8 }); assert.deepEqual(run.calls.at(-1).params, { ...query, limit: 8 });
   assert.equal(run.state.parameters.pageNumber, 1); await run.owner.section('parameters').next(); await run.owner.section('parameters').previous();
   assert.equal(run.state.parameters.pageNumber, 1); await run.owner.section('parameters').latest(); assert.equal(run.state.parameters.pageNumber, 1);
 });

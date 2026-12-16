@@ -19,7 +19,12 @@ function mountValueTable(root, { metadata, actions }, resource) {
     columns: parameter ? 5 : 3,
     identity,
     enabled,
-    capability: true
+    capability: true,
+    ...(parameter ? {
+      controlNames: ['toggle', 'retry', 'sort', 'previous', 'next', 'latest', 'limit', 'scroll'],
+      // Scope orders by its code (project, package, system); ties within a scope or name go by parameter ID.
+      sorts: [{ key: 'object_type', label: 'Scope', header: true }, { key: 'name', label: 'Parameter', header: true }]
+    } : {})
   }, view => {
     const { get, rows, element, text, display } = view;
     if (!parameter) requireNodes('override policy', get('policy'));

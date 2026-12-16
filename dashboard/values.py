@@ -7,8 +7,10 @@ from dashboard.timestamps import utc_now
 from dashboard.validation import InvalidInput
 
 
-QUERY_PARAMETERS = ('limit', 'cursor', 'section', 'scope')
+QUERY_PARAMETERS = ('limit', 'cursor', 'section', 'scope', 'sort', 'direction')
 SECTIONS = {'parameters': 'execution_parameter_id', 'overrides': 'property_id'}
+# Parameters sort by scope (object type) or name, each with the ID as tie-break; overrides keep one order.
+PARAMETER_SORTS = ('object_type', 'name')
 PARAMETER_SCOPES = {name: code for code, name in wire.PARAMETER_OBJECT_TYPES.items()}
 
 
@@ -56,28 +58,42 @@ def value_page(value, values, config):
         identifier = inputs.identifier(value)
         if section not in SECTIONS:
             raise InvalidInput('Unsupported value section.')
+        default_sort = 'object_type' if section == 'parameters' else SECTIONS[section]
+        sort, direction = values.get('sort', default_sort), values.get('direction', 'asc')
+        if (sort not in (PARAMETER_SORTS if section == 'parameters' else (default_sort,))
+                or direction not in (('asc', 'desc') if section == 'parameters' else ('asc',))):
+            raise InvalidInput('Unsupported value order.')
         limit = inputs.integer(values['limit']) if 'limit' in values else 50
         bound_selection = {'execution_id': value, 'section': section, 'limit': limit}
         if section == 'parameters':
-            bound_selection['order'] = ['object_type', 'execution_parameter_id']
+            bound_selection['order'] = [sort, 'execution_parameter_id']
+            # The default order keeps the selection earlier versions bound, so their cursors still continue.
+            if (sort, direction) != ('object_type', 'asc'):
+                bound_selection['direction'] = direction
             if parameter_scope is not None:
                 bound_selection['scope'] = parameter_scope
         selection = cursors.digest(bound_selection)
         scope = cursors.scope_digest(config)
         state, upper, last, as_of = paging.continuation(values, resource='v1/values', selection=selection,
                                                         scope=scope, now=now)
-        last_type = None
+        last_type = last_name = None
         if state is not None:
             key, nulls = state['sort_key'], state['sort_nulls']
             width = 2 if section == 'parameters' else 1
             if (type(key) is not list or len(key) != width or key[-1] != state['last_id']
                     or type(nulls) is not list or len(nulls) != width or any(flag is not False for flag in nulls)):
                 raise cursors.InvalidCursor()
-            if section == 'parameters':
+            if section == 'parameters' and sort == 'object_type':
                 last_type = key[0]
                 if (type(last_type) is not int or not -32768 <= last_type <= 32767
                         or object_type is not None and last_type != object_type):
                     raise cursors.InvalidCursor()
+            elif section == 'parameters':
+                last_name = key[0]
+                try:
+                    inputs.catalog_name(last_name)
+                except InvalidInput:
+                    raise cursors.InvalidCursor() from None
 
     visible_execution(value, config, as_of=now)
     query = catalog_query(config)
@@ -88,7 +104,7 @@ def value_page(value, values, config):
     if upper is not None:
         parameters = (identifier, limit + 1, upper)
         if section == 'parameters':
-            parameters += (last_type, last, object_type)
+            parameters += (last_type, last_name, last, object_type, int(sort == 'name'), int(direction == 'desc'))
         if section == 'overrides':
             parameters += (last, int(config['API_OVERRIDE_VALUES_ENABLED']))
         rows, _ = paging.observation_rows(query('api-values-' + section + '-page.sql', parameters), limit=limit,
@@ -102,9 +118,9 @@ def value_page(value, values, config):
     token = None
     if has_more:
         last_id = data[-1][identity]
-        key = [data[-1]['object_type']['code'], last_id] if section == 'parameters' else [last_id]
+        key = ([data[-1]['object_type']['code'] if sort == 'object_type' else data[-1]['name'], last_id]
+               if section == 'parameters' else [last_id])
         token = paging.next_cursor(resource='v1/values', selection=selection, scope=scope, as_of=as_of,
                                    upper=upper, last_id=last_id, key=key, nulls=[False] * len(key))
-    return data, paging.page_meta(limit=limit, sort='object_type' if section == 'parameters' else identity,
-                                  direction='asc', as_of=as_of, upper=upper, token=token, has_more=has_more,
-                                  section=section)
+    return data, paging.page_meta(limit=limit, sort=sort, direction=direction, as_of=as_of, upper=upper, token=token,
+                                  has_more=has_more, section=section)

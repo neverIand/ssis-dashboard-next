@@ -77,8 +77,9 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
   const emptyPath = () => ({ entries: [null], index: 0, cohort: null });
   const allowed = key => ['parameters', 'overrides'].includes(key)
     ? metadata.capabilities.values : key !== 'events' || metadata.capabilities.events;
-  const initialSection = key => ({ open: false, query: ['parameters', 'overrides'].includes(key)
-    ? { section: key, limit: metadata.limits.default_limit }
+  const initialSection = key => ({ open: false, query: key === 'parameters'
+    ? { section: key, sort: 'object_type', direction: 'asc', limit: metadata.limits.default_limit }
+    : key === 'overrides' ? { section: key, limit: metadata.limits.default_limit }
     : key === 'history' ? { status: allHistoryStatuses(metadata), sort: 'execution_id', direction: 'desc',
       limit: metadata.limits.default_limit }
     : { sort: key === 'events' ? 'message_time' : 'started_at', direction: 'asc',

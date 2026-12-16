@@ -390,8 +390,9 @@ paths:
     get:
       operationId: listValues
       summary: One bounded parameter or property-override section
-      description: Implemented in C6. Disabled by default; deny before SQL. Parameters page by object_type then
-        execution_parameter_id ascending and may filter by scope; overrides page by property_id ascending. Both select bounded keys before
+      description: Implemented in C6. Disabled by default; deny before SQL. Parameters page by object_type (the default) or
+        name, then execution_parameter_id, ascending by default or descending, and may filter by scope; overrides page by
+        property_id ascending. Both select bounded keys before
         value projection and retain an ID upper-bound fence. Override values default to NULL/policy-redacted; sensitive values are
         always redacted in SQL and serialization. Original parameter type labels and display strings are preserved.
       x-implementation-status: implemented
@@ -402,6 +403,8 @@ paths:
       - {$ref: '#/components/parameters/Cursor'}
       - {$ref: '#/components/parameters/Section'}
       - {$ref: '#/components/parameters/ParameterScope'}
+      - {$ref: '#/components/parameters/ValueSort'}
+      - {$ref: '#/components/parameters/ValueDirection'}
       responses:
         '200':
           description: Successful documented resource; empty visible collections remain successful.
@@ -1149,11 +1152,12 @@ components:
         limit: {type: integer, minimum: 1, maximum: 200}
         sort:
           type: string
-          enum: [object_type, property_id]
-          description: Parameters use object_type then execution_parameter_id ascending; overrides use property_id ascending.
+          enum: [object_type, name, property_id]
+          description: Parameters use object_type or name, then execution_parameter_id, in the requested direction;
+            overrides use property_id ascending.
         direction:
           type: string
-          const: asc
+          enum: [asc, desc]
         as_of: {$ref: '#/components/schemas/UtcTimestamp'}
         upper_id:
           anyOf:
@@ -1175,7 +1179,7 @@ components:
           required: [section]
         then:
           properties:
-            sort: {const: object_type}
+            sort: {enum: [object_type, name]}
       - if:
           properties:
             section: {const: overrides}
@@ -1183,6 +1187,7 @@ components:
         then:
           properties:
             sort: {const: property_id}
+            direction: {const: asc}
       - if:
           properties:
             has_more: {const: false}
@@ -2318,6 +2323,25 @@ components:
         type: string
         enum: [message_time, event_id]
         default: message_time
+    ValueSort:
+      name: sort
+      in: query
+      required: false
+      description: Parameters sort by object_type (the default) or name (the catalog collation), each with
+        execution_parameter_id as tie-break in the same direction; a continuation must keep the order. Overrides
+        accept only property_id; any other value returns 400.
+      schema:
+        type: string
+        enum: [object_type, name, property_id]
+    ValueDirection:
+      name: direction
+      in: query
+      required: false
+      description: Sort direction, asc by default; changing it starts a new cursor session. Overrides accept only asc.
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: asc
     HistorySort:
       name: sort
       in: query
@@ -2359,9 +2383,9 @@ components:
       name: section
       in: query
       required: false
-      description: One bounded values section; parameters order by object_type then execution_parameter_id ascending,
-        overrides by property_id ascending, each with its own query/cursor and ID upper-bound fence. Unknown object_type
-        codes sort numerically. Override values are policy-redacted by default.
+      description: One bounded values section; parameters order by object_type (default) or name, then
+        execution_parameter_id, in the requested direction (ascending by default); overrides by property_id ascending;
+        each with its own query/cursor and ID upper-bound fence. Unknown object_type codes sort numerically. Override values are policy-redacted by default.
       schema:
         type: string
         enum: [parameters, overrides]

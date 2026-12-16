@@ -1,6 +1,7 @@
 SET NOCOUNT ON;
 DECLARE @execution_id bigint = ?, @take int = ?, @upper bigint = ?,
-        @last_type smallint = ?, @last_id bigint = ?, @object_type smallint = ?;
+        @last_type smallint = ?, @last_name nvarchar(128) = ?, @last_id bigint = ?, @object_type smallint = ?,
+        @by_name bit = ?, @descending bit = ?;
 
 IF NOT EXISTS (SELECT 1 FROM catalog.executions WHERE execution_id = @execution_id)
 BEGIN
@@ -8,23 +9,80 @@ BEGIN
     RETURN;
 END;
 
-DECLARE @value_page TABLE (execution_parameter_id bigint NOT NULL PRIMARY KEY);
-INSERT @value_page
-SELECT TOP (@take) execution_parameter_id FROM catalog.execution_parameter_values
-WHERE execution_id = @execution_id AND execution_parameter_id <= @upper
-  AND (@object_type IS NULL OR object_type = @object_type)
-  AND (@last_type IS NULL OR object_type > @last_type
-       OR (object_type = @last_type AND execution_parameter_id > @last_id))
-ORDER BY object_type ASC, execution_parameter_id ASC;
+-- Only the bounded page is copied, in its order (position); values are converted for it alone. One fixed
+-- order per statement keeps each cached plan to its own sort. Names compare in the catalog's collation, and
+-- the ID breaks ties, including names equal under it.
+DECLARE @value_page TABLE (position int IDENTITY(1, 1) NOT NULL, execution_parameter_id bigint NOT NULL PRIMARY KEY);
+IF @by_name = 0
+BEGIN
+    -- Two ordered range seeks, each stopping at the page: the rest of the last row's scope (a continuation only),
+    -- then the following scopes, bounded by the scope filter. Earlier pages and other scopes are not read again.
+    DECLARE @low smallint = -32768, @high smallint = 32767, @after bit = 1;
+    IF @last_id IS NOT NULL
+    BEGIN
+        IF @descending = 0
+            IF @last_type = 32767 SET @after = 0 ELSE SET @low = @last_type + 1;
+        ELSE
+            IF @last_type = -32768 SET @after = 0 ELSE SET @high = @last_type - 1;
+        IF @descending = 0
+            INSERT @value_page (execution_parameter_id)
+            SELECT TOP (@take) execution_parameter_id FROM catalog.execution_parameter_values
+            WHERE execution_id = @execution_id AND object_type = @last_type
+              AND execution_parameter_id > @last_id AND execution_parameter_id <= @upper
+            ORDER BY execution_parameter_id ASC;
+        ELSE
+            INSERT @value_page (execution_parameter_id)
+            SELECT TOP (@take) execution_parameter_id FROM catalog.execution_parameter_values
+            WHERE execution_id = @execution_id AND object_type = @last_type AND execution_parameter_id < @last_id
+              AND execution_parameter_id <= @upper
+            ORDER BY execution_parameter_id DESC;
+    END;
+    IF @object_type IS NOT NULL
+    BEGIN
+        IF @object_type < @low OR @object_type > @high SET @after = 0;
+        SELECT @low = @object_type, @high = @object_type;
+    END;
+    DECLARE @rest int = @take - (SELECT COUNT(*) FROM @value_page);
+    IF @after = 1 AND @rest > 0
+        IF @descending = 0
+            INSERT @value_page (execution_parameter_id)
+            SELECT TOP (@rest) execution_parameter_id FROM catalog.execution_parameter_values
+            WHERE execution_id = @execution_id AND object_type BETWEEN @low AND @high AND execution_parameter_id <= @upper
+            ORDER BY object_type ASC, execution_parameter_id ASC;
+        ELSE
+            INSERT @value_page (execution_parameter_id)
+            SELECT TOP (@rest) execution_parameter_id FROM catalog.execution_parameter_values
+            WHERE execution_id = @execution_id AND object_type BETWEEN @low AND @high AND execution_parameter_id <= @upper
+            ORDER BY object_type DESC, execution_parameter_id DESC;
+END
+ELSE
+BEGIN
+    IF @descending = 0
+        INSERT @value_page (execution_parameter_id)
+        SELECT TOP (@take) execution_parameter_id FROM catalog.execution_parameter_values
+        WHERE execution_id = @execution_id AND execution_parameter_id <= @upper
+          AND (@object_type IS NULL OR object_type = @object_type)
+          AND (@last_id IS NULL OR parameter_name > @last_name
+               OR (parameter_name = @last_name AND execution_parameter_id > @last_id))
+        ORDER BY parameter_name ASC, execution_parameter_id ASC;
+    ELSE
+        INSERT @value_page (execution_parameter_id)
+        SELECT TOP (@take) execution_parameter_id FROM catalog.execution_parameter_values
+        WHERE execution_id = @execution_id AND execution_parameter_id <= @upper
+          AND (@object_type IS NULL OR object_type = @object_type)
+          AND (@last_id IS NULL OR parameter_name < @last_name
+               OR (parameter_name = @last_name AND execution_parameter_id < @last_id))
+        ORDER BY parameter_name DESC, execution_parameter_id DESC;
+END;
 
 DECLARE @value_rows TABLE (
-    execution_parameter_id bigint NOT NULL PRIMARY KEY, object_type smallint NOT NULL,
+    position int NOT NULL, execution_parameter_id bigint NOT NULL PRIMARY KEY, object_type smallint NOT NULL,
     name nvarchar(128) NOT NULL, sql_type nvarchar(128) NOT NULL,
     sensitive bit NOT NULL, [required] bit NOT NULL, value_set bit NOT NULL, runtime_override bit NOT NULL,
     value nvarchar(max) NULL
 );
 INSERT @value_rows
-SELECT p.execution_parameter_id, p.object_type, p.parameter_name, p.parameter_data_type,
+SELECT selected.position, p.execution_parameter_id, p.object_type, p.parameter_name, p.parameter_data_type,
        p.sensitive, p.[required], p.value_set, p.runtime_override,
        -- sql_variant is intrinsically bounded. Never fetch its raw value via ODBC.
        -- Preserve float precision and binary bytes; style 126 preserves date/time.
@@ -40,7 +98,8 @@ FROM @value_page AS selected JOIN catalog.execution_parameter_values AS p
 CROSS APPLY (SELECT CASE WHEN p.sensitive = 0 THEN p.parameter_value END AS permitted_value) AS v;
 
 SELECT CASE WHEN r.execution_parameter_id IS NULL THEN 1 ELSE 0 END AS page_empty,
-       visible.execution_id, r.*
+       visible.execution_id, r.execution_parameter_id, r.object_type, r.name, r.sql_type, r.sensitive, r.[required],
+       r.value_set, r.runtime_override, r.value
 FROM catalog.executions AS visible LEFT JOIN @value_rows AS r ON 1 = 1
 WHERE visible.execution_id = @execution_id
-ORDER BY r.object_type ASC, r.execution_parameter_id ASC;
+ORDER BY r.position ASC;

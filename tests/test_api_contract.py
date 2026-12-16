@@ -311,15 +311,23 @@ class APIContractTests(unittest.TestCase):
                          logging_level={'code': 123, 'name': 'unknown'})
         self.validator('Execution').validate(execution)
 
-    def test_value_meta_binds_section_to_its_fixed_sort(self):
+    def test_value_meta_binds_section_to_its_sorts(self):
         for example, section, sort in (('ParametersResponse', 'parameters', 'object_type'),
                                        ('OverridesResponse', 'overrides', 'property_id')):
             meta = deepcopy(self.examples[example]['value']['meta'])
             self.assertEqual((meta['section'], meta['sort'], meta['direction']), (section, sort, 'asc'))
             self.validator('ValuesPageMeta').validate(meta)
-            for wrong in ('execution_parameter_id', 'property_id' if section == 'parameters' else 'object_type'):
+            wrongs = ('execution_parameter_id', 'property_id') if section == 'parameters' else (
+                'execution_parameter_id', 'object_type', 'name')
+            for wrong in wrongs:
                 self.assertFalse(self.validator('ValuesPageMeta').is_valid({**meta, 'sort': wrong}))
-            self.assertFalse(self.validator('ValuesPageMeta').is_valid({**meta, 'direction': 'desc'}))
+            # Parameters sort by scope or name in either direction; overrides keep one ascending order.
+            if section == 'parameters':
+                for changes in ({'sort': 'name'}, {'direction': 'desc'}, {'sort': 'name', 'direction': 'desc'}):
+                    self.validator('ValuesPageMeta').validate({**meta, **changes})
+            else:
+                self.assertFalse(self.validator('ValuesPageMeta').is_valid({**meta, 'direction': 'desc'}))
+            self.assertFalse(self.validator('ValuesPageMeta').is_valid({**meta, 'direction': 'up'}))
 
     def test_sensitive_values_and_invalid_cross_field_states_are_rejected(self):
         cases = []

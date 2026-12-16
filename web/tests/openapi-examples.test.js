@@ -41,7 +41,7 @@ const readers = {
   ChildrenResponse: response => readChildPage(response, executionId, childQuery(section(response), metadata), metadata, display),
   EventsResponse: response => readEventPage(response, executionId, eventQuery({ ...section(response), kind: 'all' }, metadata),
     metadata, display),
-  ParametersResponse: response => readParameterPage(response, executionId, parameterQuery({ limit: response.meta.limit }, metadata),
+  ParametersResponse: response => readParameterPage(response, executionId, parameterQuery({ limit: response.meta.limit, sort: response.meta.sort, direction: response.meta.direction }, metadata),
     metadata, display),
   OverridesResponse: response => readOverridePage(response, executionId, overrideQuery({ limit: response.meta.limit }, metadata),
     metadata, display),

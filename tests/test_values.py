@@ -54,11 +54,16 @@ class ValueTests(unittest.TestCase):
             return {'upper_id':max((r[identity] for r in source), default=None)}
         _, take, upper, *seek = parameters
         if section == 'parameters':
-            last_type, last, object_type = seek
-            key = lambda r: (r['object_type'], r[identity])
+            # The SQL's four fixed orders: scope or name (case-insensitive here, as a CI catalog collation), each
+            # with the ID as tie-break, ascending or descending.
+            last_type, last_name, last, object_type, by_name, descending = seek
+            key = ((lambda r: (r['name'].casefold(), r[identity])) if by_name
+                   else (lambda r: (r['object_type'], r[identity])))
+            after = None if last is None else ((last_name.casefold(), last) if by_name else (last_type, last))
             selected = sorted((r for r in source if r[identity] <= upper
                                and (object_type is None or r['object_type'] == object_type)
-                               and (last_type is None or key(r) > (last_type, last))), key=key)[:take]
+                               and (after is None or (key(r) < after if descending else key(r) > after))),
+                              key=key, reverse=bool(descending))[:take]
         else:
             last, _policy = seek
             selected = sorted((r for r in source if (last or 0)<r[identity]<=upper), key=lambda r:r[identity])[:take]
@@ -94,7 +99,7 @@ class ValueTests(unittest.TestCase):
         self.assertEqual((len(page['data']), page['meta']['section'], page['meta']['sort'], page['meta']['direction']),
                          (50, 'parameters', 'object_type', 'asc'))
         self.assertEqual((page['meta']['upper_id'], page['meta']['as_of']), ('251', NOW.isoformat()))
-        self.assertEqual(self.query.call_args.args, ('api-values-parameters-page.sql', (42, 51, 251, None, None, None)))
+        self.assertEqual(self.query.call_args.args, ('api-values-parameters-page.sql', (42, 51, 251, None, None, None, None, 0, 0)))
         self.assertFalse(self.app.config['API_EVENTS_ENABLED'])
         self.assertFalse(self.app.config['API_OVERRIDE_VALUES_ENABLED'])
         self.visible.assert_called_once_with('42', self.app.config, as_of=NOW)
@@ -133,6 +138,57 @@ class ValueTests(unittest.TestCase):
                 self.assertEqual([r['execution_parameter_id'] for r in collected], ['7', '2', '4', '1', '5', '3', '6', '8'])
                 self.assertEqual([r['object_type']['code'] for r in collected], [-32768, 20, 20, 30, 30, 50, 50, 32767])
 
+    def test_parameters_sort_by_name_or_scope_in_either_direction_and_continue_in_that_order(self):
+        names = ['beta', 'Alpha', 'gamma', 'alpha', 'Delta']
+        self.rows['parameters'] = [row(identifier=i, name=name, object_type=(20, 30, 50, 30, 20)[i - 1])
+                                   for i, name in enumerate(names, 1)]
+        cases = {('name', 'asc'): ['2', '4', '1', '5', '3'], ('name', 'desc'): ['3', '5', '1', '4', '2'],
+                 ('object_type', 'asc'): ['1', '5', '2', '4', '3'], ('object_type', 'desc'): ['3', '4', '2', '5', '1']}
+        for (sort, direction), expected in cases.items():
+            with self.subTest(sort=sort, direction=direction):
+                values, seen = {'sort': sort, 'direction': direction, 'limit': '2'}, []
+                page = self.page(values)
+                self.assertEqual((page['meta']['sort'], page['meta']['direction']), (sort, direction))
+                while True:
+                    seen += [item['execution_parameter_id'] for item in page['data']]
+                    if not page['meta']['has_more']:
+                        break
+                    key = self.payload(page)['sort_key']
+                    last = next(item for item in page['data'] if item['execution_parameter_id'] == key[1])
+                    self.assertEqual(key[0], last['name'] if sort == 'name' else last['object_type']['code'])
+                    page = self.page({**values, 'cursor': page['meta']['next_cursor']})
+                    by_name, descending = self.query.call_args.args[1][-2:]
+                    self.assertEqual((by_name, descending), (int(sort == 'name'), int(direction == 'desc')))
+                self.assertEqual(seen, expected)
+        # A cursor belongs to its order: another sort or direction refuses it before any catalog work.
+        first = self.page({'sort': 'name', 'limit': '1'})
+        for changes in ({'sort': 'object_type'}, {'sort': 'name', 'direction': 'desc'}, {}):
+            self.invalid_cursor({'limit': '1', **changes, 'cursor': first['meta']['next_cursor']})
+        scope_desc = self.page({'direction': 'desc', 'limit': '1'})
+        for changes in ({}, {'sort': 'object_type'}, {'direction': 'asc'}, {'sort': 'name', 'direction': 'desc'}):
+            self.invalid_cursor({'limit': '1', **changes, 'cursor': scope_desc['meta']['next_cursor']})
+        payload = self.payload(first)
+        for key in ([None, '2'], [1, '2'], ['', '2'], ['a\0b', '2'], ['x' * 129, '2'], ['😀' * 65, '2'], [['a'], '2']):
+            self.invalid_cursor({'sort': 'name', 'limit': '1',
+                                 'cursor': cursors.seal({**payload, 'sort_key': key, 'last_id': key[1]})})
+        self.page({'sort': 'name', 'limit': '1', 'cursor': cursors.seal({**payload, 'sort_key': ['😀' * 64, '2']})})
+
+    def test_cursors_issued_before_parameter_sorts_still_continue_the_default_order(self):
+        # Before name and direction sorts, the selection bound only the scope order; such cursors stay valid for it.
+        for scope, code in ((None, None), ('package', 30)):
+            with self.subTest(scope=scope):
+                self.rows['parameters'] = [row(identifier=i, object_type=30) for i in (1, 2, 3)]
+                selection = {'execution_id': '42', 'section': 'parameters', 'limit': 1,
+                             'order': ['object_type', 'execution_parameter_id'], **({'scope': scope} if scope else {})}
+                payload = {**self.payload(self.page({'limit': '1', **({'scope': scope} if scope else {})})),
+                           'selection': cursors.digest(selection)}
+                token = cursors.seal(payload)
+                for explicit in ({}, {'sort': 'object_type', 'direction': 'asc'}):
+                    page = self.page({'limit': '1', **explicit, **({'scope': scope} if scope else {}), 'cursor': token})
+                    self.assertEqual(page['data'][0]['execution_parameter_id'], '2')
+                self.invalid_cursor({'limit': '1', 'direction': 'desc', **({'scope': scope} if scope else {}),
+                                     'cursor': token})
+
     def test_parameter_cursor_accepts_smallint_extremes_and_zero(self):
         for code in (-32768, -1, 0, 32767):
             with self.subTest(code=code):
@@ -141,7 +197,7 @@ class ValueTests(unittest.TestCase):
                 self.assertEqual(self.payload(first)['sort_key'], [code, '1'])
                 second = self.page({'limit': '1', 'cursor': first['meta']['next_cursor']})
                 self.assertEqual(second['data'][0]['execution_parameter_id'], '2')
-                self.assertEqual(self.query.call_args.args[1], (42, 2, 2, code, 1, None))
+                self.assertEqual(self.query.call_args.args[1], (42, 2, 2, code, None, 1, None, 0, 0))
 
     def test_parameter_scope_filters_keys_and_keeps_the_section_wide_fence(self):
         self.rows['parameters'] = [row(identifier=i, object_type=code)
@@ -152,11 +208,11 @@ class ValueTests(unittest.TestCase):
             with self.subTest(scope=scope):
                 values = {'limit': '1', 'scope': scope}
                 first = self.page(values)
-                self.assertEqual(self.query.call_args.args[1], (42, 2, 7, None, None, code))
+                self.assertEqual(self.query.call_args.args[1], (42, 2, 7, None, None, None, code, 0, 0))
                 self.rows['parameters'].append(row(identifier=8, object_type=code))
                 second = self.page({**values, 'cursor': first['meta']['next_cursor']})
                 self.rows['parameters'].pop()
-                self.assertEqual(self.query.call_args.args[1], (42, 2, 7, code, int(expected[0]), code))
+                self.assertEqual(self.query.call_args.args[1], (42, 2, 7, code, None, int(expected[0]), code, 0, 0))
                 self.assertEqual([r['execution_parameter_id'] for r in first['data'] + second['data']], expected)
                 self.assertEqual(second['meta']['upper_id'], '7')
                 self.assertFalse(second['meta']['has_more'])
@@ -331,7 +387,9 @@ class ValueTests(unittest.TestCase):
         for identifier in ('0', '01', '-1', '+1', '1.0', '1e3', ' 1', '١', '9223372036854775808', "1' OR 1=1"):
             self.assertEqual(self.get(identifier=identifier).status_code, 400)
         for values in ({'limit':'201'}, {'limit':'0'}, {'limit':'-1'}, {'limit':'1.5'}, {'section':'all'},
-                       {'section':'Parameters'}, {'sort':'property_id'}, {'direction':'asc'}, {'q':'private'}, {'from':'bad'}):
+                       {'section':'Parameters'}, {'sort':'property_id'}, {'sort':'Name'}, {'sort':'parameter_name'},
+                       {'direction':'up'}, {'direction':'DESC'}, {'section':'overrides', 'sort':'name'},
+                       {'section':'overrides', 'direction':'desc'}, {'q':'private'}, {'from':'bad'}):
             self.assertEqual(self.get(values).status_code, 400)
         self.assertEqual(self.get(data='private-canary').status_code, 400)
         path = '/api/v1/executions/42/values'
@@ -415,7 +473,7 @@ class ValueTests(unittest.TestCase):
                 cursor.close.assert_called_once()
                 connection.close.assert_called_once()
             seek = (pyodbc.BinaryNull, 0) if section == 'overrides' else (
-                pyodbc.BinaryNull, pyodbc.BinaryNull, 30 if scope else pyodbc.BinaryNull)
+                pyodbc.BinaryNull, pyodbc.BinaryNull, pyodbc.BinaryNull, 30 if scope else pyodbc.BinaryNull, 0, 0)
             expected = (42, 51, 1, *seek)
             self.assertEqual(cursors_used[-1].execute.call_args.args[1], expected)
 

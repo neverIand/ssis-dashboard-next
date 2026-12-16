@@ -37,7 +37,7 @@ function mount(t, tab, options = {}) {
 }
 
 for (const [section, key, start] of [['executables', 'started_at', 'asc'], ['children', 'started_at', 'asc'],
-  ['events', 'message_time', 'asc'], ['history', 'execution_id', 'desc']]) {
+  ['events', 'message_time', 'asc'], ['parameters', 'object_type', 'asc'], ['history', 'execution_id', 'desc']]) {
   test(`${section}: sortable headers send one supported server order and retain focus across refresh`, async t => {
     const run = mount(t, section); await settle();
     assert.equal(run.calls.length, 2);
@@ -86,9 +86,12 @@ for (const section of sections) test(`${section}: page-size select preserves a n
   assert.equal(run.calls.at(-1).params.limit, 37);
   const before = run.calls.length; select.value = '25'; select.dispatchEvent(new Event('change')); await settle();
   assert.equal(run.calls.length, before + 1); assert.equal(run.calls.at(-1).params.limit, 25);
-  if (['parameters', 'overrides'].includes(section)) {
+  if (section === 'overrides') {
     assert.deepEqual(run.calls.at(-1).params, { section, limit: 25 });
     assert.equal(run.get(`${section}-sort`).children.length, 0);
+  }
+  if (section === 'parameters') {
+    assert.deepEqual(run.calls.at(-1).params, { section, limit: 25, sort: 'object_type', direction: 'asc' });
   }
 });
 
