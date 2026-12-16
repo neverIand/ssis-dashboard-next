@@ -23,6 +23,64 @@ const summary = () => ({ ...envelope({ total: 3, by_status: [{ code: 1, name: 'c
   { code: 2, name: 'running', count: 3 }, { code: 4, name: 'failed', count: 0 }, { code: 7, name: 'succeeded', count: 0 }] }),
   meta: { ...envelope().meta, from, to, status_scope: 'all' } });
 
+// Header cells whose natural widths a test sets, as each page's rows would.
+function headerCells(table, widths) {
+  const cells = widths.map(width => ({ localName: 'th', width, style: { removeProperty(name) {
+    delete this[{ width: 'width', 'box-sizing': 'boxSizing' }[name]]; } },
+  getBoundingClientRect() { return { width: this.width }; } }));
+  table.tHead = { rows: [{ cells }] };
+  return { cells, natural: next => cells.forEach((cell, index) => { cell.width = next[index]; }),
+    held: () => cells.map(cell => cell.style.width ?? '') };
+}
+
+test('later pages of one selection keep the column widths of the first page; another selection measures again', async t => {
+  const dom = overviewDOM(), first = page([item('9')]);
+  first.meta = { ...first.meta, has_more: true, next_cursor: 'next' };
+  const view = mountOverview(dom.root, { metadata: settings, appBase: '/app/', api: {
+    async get(resource, { params }) {
+      if (resource !== 'executions') return summary();
+      return params.cursor ? page([item('5')]) : first;
+    },
+  } });
+  t.after(view.dispose);
+  const headers = headerCells(dom.get('execution-table'), [60, 300, 200]);
+  await view.apply(defaultSelection(settings));
+  assert.deepEqual(headers.held(), ['60px', '300px', '200px']);
+  headers.natural([70, 180, 310]);
+  dom.get('executions-next').dispatchEvent(new Event('click'));
+  assert.equal(dom.get('executions-status').textContent, 'Loading executions…', 'page one stays on view while page two loads');
+  assert.equal(dom.body.textContent.includes('9'), true);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(dom.body.textContent.includes('5'), true, 'the second page is on view');
+  assert.deepEqual(headers.held(), ['60px', '300px', '200px'], 'page two keeps the columns of page one');
+  await view.apply({ ...defaultSelection(settings), status: [2] });
+  assert.deepEqual(headers.held(), ['70px', '180px', '310px'], 'a new selection measures its own first page');
+});
+
+test('a held Overview table that overflows under the row of a failed move lets the stylesheet size it', async t => {
+  const dom = overviewDOM(), first = page([item('9')]);
+  first.meta = { ...first.meta, has_more: true, next_cursor: 'next' };
+  const view = mountOverview(dom.root, { metadata: settings, appBase: '/app/', api: {
+    async get(resource, { params }) {
+      if (resource !== 'executions') return summary();
+      if (params.cursor) throw new ApiError('http', { status: 400, code: 'invalid_parameter' });
+      return first;
+    },
+  } });
+  t.after(view.dispose);
+  const table = dom.get('execution-table'), headers = headerCells(table, [60, 100, 140]);
+  table.getBoundingClientRect = () => ({ width: headers.cells.reduce((sum, cell) =>
+    sum + Math.max(parseFloat(cell.style.width) || 0, cell.width), 0) });
+  dom.scroll.clientWidth = 300;
+  await view.apply(defaultSelection(settings));
+  assert.deepEqual(headers.held(), ['60px', '100px', '140px']);
+  headers.natural([250, 100, 50]);
+  dom.get('executions-next').dispatchEvent(new Event('click'));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(dom.body.textContent, 'Executions could not be loaded.', 'the failed move cleared the rows');
+  assert.deepEqual(headers.held(), ['', '', ''], 'released under the error row');
+});
+
 test('a failed refresh over a retained page with no rows states the error in full', async t => {
   const dom = overviewDOM();
   let fail = false;

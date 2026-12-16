@@ -7,11 +7,16 @@ import { mountSectionTable } from './section-table.js';
 import { requireNodes } from './mount-parts.js';
 import { positionPopover } from './ui.js';
 
+// The History tab's view is the execution and the package scope its read uses, not values a refresh changes.
+export const historyWidthView = execution => execution
+  && ['execution_id', 'folder_name', 'project_name', 'package_name'].map(key => execution[key]);
+
 export function mountHistory(root, { metadata, actions, navigation, executionId, showIdentity = false,
   notLoaded = 'No history loaded.', rememberChart = false }) {
   return mountSectionTable(root, { metadata, actions }, {
     resource: 'history',
     columns: 7,
+    holdWidths: historyWidthView,
     identity: 'execution_id',
     focusMode: 'removed',
     controlNames: [

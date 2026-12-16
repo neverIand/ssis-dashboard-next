@@ -130,10 +130,13 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
   let timelineCycle = null;
   // The bounds the latest list read sent, for the range editor until its page arrives.
   let requested = null;
+  // The path index of the page on view, which a page move keeps showing until its own page arrives.
+  let pageIndex = 0;
   const busy = () => ['loading-list', 'loading-summary', 'loading-timeline'].includes(state.phase);
   const show = (poll) => {
     if (!busy()) refreshCycle = false;
-    publish({ ...state, poll, busy: busy(), refreshing: refreshCycle && busy(), pageNumber: (context?.index ?? 0) + 1,
+    publish({ ...state, poll, busy: busy(), refreshing: refreshCycle && busy(),
+      pageNumber: (state.page && state.phase === 'loading-list' ? pageIndex : context?.index ?? 0) + 1,
       hasPrevious: !busy() && Boolean(context?.index),
       hasNext: !busy() && Boolean(state.page?.meta.has_more) });
   };
@@ -253,8 +256,12 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
   }
 
   async function load(index, { notice = '', operation = 'page', carrySummary = false, cycle = loop.begin(),
-    serverTime = null } = {}) {
+    serverTime = null, keepRows = false } = {}) {
     const previousPage = operation === 'refresh' ? state.page : null;
+    // A page move within one selection leaves the rows on view until the new page arrives, so the table does not
+    // collapse to a loading row; unlike a refresh's, they are not stale (the status says the page loads), and a
+    // failed move drops them.
+    const shownPage = keepRows ? state.page : previousPage;
     requested = null;
     // Counts cover all statuses of the scope and window, so a status, sort or size change keeps them on view while reloading.
     const previousSummary = operation === 'refresh' || carrySummary ? state.summary : null;
@@ -264,7 +271,7 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
     context = { ...context, entries: [...context.entries], index };
     const cursor = context.entries[index];
     const cohort = index === 0 && (operation === 'refresh' || selection.created) ? null : context.cohort;
-    emit({ phase: 'loading-list', page: previousPage, summary: previousSummary,
+    emit({ phase: 'loading-list', page: shownPage, summary: previousSummary,
       timeline:{...state.timeline,page:operation === 'refresh' ? state.timeline.page : null,error:null,
         stale:operation === 'refresh' && state.timeline.page !== null},
       pageStale: previousPage !== null, summaryStale: previousSummary !== null, operation, error: null, notice });
@@ -293,6 +300,7 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
         cohort: { from: page.meta.from, to: page.meta.to, as_of: page.meta.as_of, upper_id: page.meta.upper_id } };
       if (page.meta.has_more) context.entries.push(page.meta.next_cursor);
       remember();
+      pageIndex = index;
       await summary(current, selection, page, cycle);
     } catch (error) {
       if (disposed || current !== generation) return;
@@ -311,7 +319,7 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
   }
 
   // serverTime: the time a Today choice was checked at, which its first read uses so the two agree.
-  async function apply(selection, { restore = false, serverTime = null } = {}) {
+  async function apply(selection, { restore = false, serverTime = null, keepRows = false } = {}) {
     if (disposed) return;
     // The same selection already loading page one is not read twice, unless Today was chosen again at a newer time.
     if (busy() && state.operation === 'page' && context?.index === 0 && selection !== null && serverTime === null
@@ -332,7 +340,7 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
       && counted.every(field => state.selection[field] === selection[field]);
     context = saved ? { ...saved, entries: [...saved.entries] } : { entries: [null], index: 0, cohort: null };
     state = { ...state, selection };
-    return load(context.index, { carrySummary, serverTime });
+    return load(context.index, { carrySummary, serverTime, keepRows });
   }
 
   function refresh() {
@@ -378,7 +386,10 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
     // relative preset's window from the server-anchored clock at the time, or the retained cohort's bounds. The
     // server default window stays unknown until its page arrives, as AS_OF_DATE can fix it.
     effectiveWindow() {
-      if (state.page) return { from: state.page.meta.from, to: state.page.meta.to };
+      // A page move shows the old page while it reads, but the window it asked for (or, unknown yet, none) is the
+      // one it will show.
+      const moving = state.phase === 'loading-list' && state.operation === 'page';
+      if (state.page && !moving) return { from: state.page.meta.from, to: state.page.meta.to };
       return requested && { ...requested };
     },
     // The server-anchored time now, for presets that depend on it (Today).
@@ -397,13 +408,13 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
     streamChanged: () => loop.streamChanged(),
     togglePolling: () => loop.togglePaused(),
     next() {
-      if (!disposed && !busy() && state.page?.meta.has_more) return load(context.index + 1);
+      if (!disposed && !busy() && state.page?.meta.has_more) return load(context.index + 1, { keepRows: true });
     },
     previous() {
-      if (!disposed && !busy() && context?.index > 0) return load(context.index - 1);
+      if (!disposed && !busy() && context?.index > 0) return load(context.index - 1, { keepRows: true });
     },
     latest() {
-      if (!disposed && !busy() && state.selection !== null) return apply(state.selection);
+      if (!disposed && !busy() && state.selection !== null) return apply(state.selection, { keepRows: true });
     },
     retryList() {
       if (!disposed && !busy() && state.phase === 'list-error') {

@@ -158,7 +158,10 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
   let failedRefresh = false;
   // A base read is a full read with its own mark. A section read that continues a full read whose section was
   // cancelled carries that mark (`cycle`): the execution was read, so it completes once the sections left succeed.
-  async function run({ base = true, only = null, index, keep = true, pending = [], cycle: carried = null } = {}) {
+  // keepRows: a page move shows the section's current rows (not stale, so its status says it loads) until its page
+  // arrives; a failed move still drops them, as before.
+  async function run({ base = true, only = null, index, keep = true, keepRows = false, pending = [],
+    cycle: carried = null } = {}) {
     if (disposed || active) return;
     const current = ++generation, previous = state.response, cycle = base ? loop.begin() : carried;
     const job = { controller: null, timer: null, section: null, reset: new Set(), cycle, only,
@@ -204,7 +207,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
         if (!state[key].open) continue;
         job.section = key;
         const previousPage = key === only && !keep ? null : state[key].page;
-        updateSection(key, { page: previousPage, stale: previousPage !== null, error: null });
+        updateSection(key, { page: key === only && keepRows ? state[key].page : previousPage,
+          stale: previousPage !== null, error: null });
         const attempted = requested(job, key);
         try { await readSection(job, current, key, attempted, ''); }
         catch (error) {
@@ -295,9 +299,9 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     return restart(key, definitions[key].query({ ...state[key].query, ...changes }, metadata));
   }
   const next = key => !busy() && canNext(key)
-    ? sectionAction(key, { index: paths[key].index + 1, keep: false }) : undefined;
+    ? sectionAction(key, { index: paths[key].index + 1, keep: false, keepRows: true }) : undefined;
   const previous = key => !busy() && paths[key].index > 0
-    ? sectionAction(key, { index: paths[key].index - 1, keep: false }) : undefined;
+    ? sectionAction(key, { index: paths[key].index - 1, keep: false, keepRows: true }) : undefined;
   const latest = key => !busy() && !disposed && state.response && state[key].open ? restart(key) : undefined;
   function applySection(key, changes) {
     if (disposed || !allowed(key) || !state.response || !state[key].open) return;

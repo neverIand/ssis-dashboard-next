@@ -7,6 +7,7 @@ import { reserveLoadingSpace } from './loading-space.js';
 import { readRefreshPause, saveRefreshPause } from './refresh-pause.js';
 import { breakableText, dotStatus, inlineStatus, modified, pollingButton } from './ui.js';
 import { mountTableViewport } from './table-viewport.js';
+import { holdColumnWidths } from './column-widths.js';
 
 export function mountOverview(root, { api, metadata, appBase, serverTime = null, onSelect = () => {}, monotonicNow,
   stream = null }) {
@@ -29,6 +30,8 @@ export function mountOverview(root, { api, metadata, appBase, serverTime = null,
   const pollStatus = root.querySelector('[data-poll-status]');
   const scroll = table.parentElement;
   const reserveSpace = reserveLoadingSpace(scroll);
+  // Mounted before the viewport, so a resize measures the columns again before the sticky header's fit is checked.
+  const widths = holdColumnWidths(table);
   const viewport = mountTableViewport(table, scroll, root.querySelector('[data-executions-toolbar]'));
   const rows = new Map();
   const cards = Object.fromEntries(['total', 'running', 'succeeded', 'failed', 'other']
@@ -244,15 +247,17 @@ export function mountOverview(root, { api, metadata, appBase, serverTime = null,
     next.setAttribute('aria-disabled', String(!state.hasNext));
     latest.setAttribute('aria-disabled', String(state.busy || state.selection === null));
     pageNotice.textContent = state.notice;
-    if (page !== renderedPage) {
-      if (page) renderRows(page, state.pageNumber, state.selection,
+    if (page && page !== renderedPage) {
+      widths.before(JSON.stringify(state.selection));
+      renderRows(page, state.pageNumber, state.selection,
         state.operation === 'refresh' && !state.pageStale && renderedPage !== null);
-      else empty(state.phase === 'loading-list' ? 'Loading executions…' : 'No data loaded.');
-      renderedPage = page;
-    } else if (page === null) {
+      widths.after(page.data.length > 0);
+    } else if (!page) {
       empty(state.phase === 'loading-list' ? 'Loading executions…'
         : state.phase === 'list-error' ? 'Executions could not be loaded.' : 'No data loaded.');
+      widths.after(false);
     }
+    renderedPage = page;
     const pageDetails = page ? `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} rows` : '';
     const error = ['list-error', 'summary-error'].includes(state.phase) ? errorLabel(state.error) : '';
     const previousResults = error && state.pageStale ? 'Previous results shown.' : '';
@@ -371,6 +376,7 @@ export function mountOverview(root, { api, metadata, appBase, serverTime = null,
       owner.dispose();
       reserveSpace(false);
       viewport.dispose();
+      widths.dispose();
       timelineView.dispose();
       document.removeEventListener('visibilitychange', visibilityChanged);
       pollToggle.removeEventListener('click', togglePolling);

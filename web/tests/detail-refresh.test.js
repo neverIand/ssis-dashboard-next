@@ -400,6 +400,41 @@ test('a section page move that fails temporarily keeps its target for Retry and 
   assert.deepEqual(shown(), ['ready', 2, '2']);
 });
 
+test('a section page move shows the current rows and page number until its page arrives; a failed move drops them', async t => {
+  let held = null;
+  const at = { undefined: 1, c2: 2, c3: 3 };
+  const run = setup(t, (resource, { params }) => {
+    if (resource === 'executions/17') return detailResponse('17');
+    const index = at[params.cursor];
+    const result = eventPage([eventRow(String(index))], { ...params, has_more: index < 3, next_cursor: index < 3 ? `c${index + 1}` : null });
+    if (!held) return result;
+    const wait = held; held = null;
+    return wait.promise.then(() => result);
+  }, { metadata: eventMetadata(), initialTab: { tab: 'events', kind: 'all' }, autoRefresh: false });
+  const events = run.owner.section('events');
+  await run.owner.load();
+  const moving = async (action, from, to) => {
+    held = deferred();
+    const release = held, shown = run.state.events.page, done = action();
+    await flush();
+    const loading = run.state.events;
+    assert.deepEqual([loading.phase, loading.page, loading.pageNumber, loading.stale], ['loading', shown, from, false]);
+    release.resolve();
+    await done;
+    assert.deepEqual([run.state.events.phase, run.state.events.pageNumber], ['ready', to]);
+  };
+  await moving(() => events.next(), 1, 2);
+  await moving(() => events.next(), 2, 3);
+  await moving(() => events.previous(), 3, 2);
+  held = deferred();
+  const failing = held, moved = events.next();
+  await flush();
+  assert.equal(run.state.events.page?.data[0].event_id, '2');
+  failing.reject(new ApiError('http', { status: 503, code: 'database_unavailable' }));
+  await moved;
+  assert.deepEqual([run.state.events.phase, run.state.events.page], ['error', null]);
+});
+
 test('a page-one reset during an outage drops rows of the old path, so Next waits for a page with a following cursor', async t => {
   let outage = false, base = null;
   const at = { undefined: 1, c2: 2, c3: 3 };

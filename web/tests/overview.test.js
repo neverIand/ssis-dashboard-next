@@ -285,6 +285,54 @@ test('Next and Previous replay opaque entry cursors with exact cohort bounds and
   owner.dispose();
 });
 
+test('a page move keeps the shown rows until its page arrives; a new selection or a failed move drops them', async () => {
+  let pending = null;
+  const run = setup(async (resource, { params }) => {
+    if (resource !== 'executions') return summary();
+    if (pending) return pending.promise;
+    return params.cursor ? page([row({ execution_id: '5' })], { has_more: true, next_cursor: 'second' })
+      : page([row({ execution_id: '9' })], { has_more: true, next_cursor: 'first' });
+  });
+  const moving = async (action, expected) => {
+    pending = deferred();
+    const shown = run.states.at(-1).page, shownNumber = run.states.at(-1).pageNumber;
+    const done = action();
+    const loading = run.states.at(-1);
+    assert.equal(loading.phase, 'loading-list');
+    assert.equal(loading.page, shown, 'the previous rows stay on view');
+    assert.equal(loading.pageStale, false, 'not a refresh: the status says the page loads');
+    assert.equal(loading.hasNext, false, 'no second move while one is loading');
+    assert.equal(loading.pageNumber, shownNumber, 'the number of the page on view');
+    const next = pending; pending = null;
+    next.resolve(page([row({ execution_id: expected })], { has_more: true, next_cursor: 'later' }));
+    await done;
+    assert.deepEqual(run.states.at(-1).page.data.map(item => item.execution_id), [expected]);
+    assert.equal(run.states.at(-1).pageStale, false);
+  };
+  await run.owner.apply(selection());
+  await moving(() => run.owner.next(), '5');
+  await moving(() => run.owner.previous(), '9');
+  await moving(() => run.owner.next(), '5');
+  await moving(() => run.owner.latest(), '9');
+  // Another selection starts without the old rows.
+  pending = deferred();
+  const other = run.owner.apply(selection({ status: [2] }));
+  assert.equal(run.states.at(-1).page, null);
+  pending.resolve(page([row({ execution_id: '7' })], { has_more: true, next_cursor: 'other' })); pending = null;
+  await other;
+  // A move that fails drops the rows it kept, as before: the page number names the requested page.
+  const shown = run.states.at(-1).page;
+  pending = deferred();
+  const failing = run.owner.next();
+  assert.equal(run.states.at(-1).phase, 'loading-list');
+  assert.equal(run.states.at(-1).page, shown);
+  pending.reject(new ApiError('http', { status: 503 })); pending = null;
+  await failing;
+  assert.equal(run.states.at(-1).phase, 'list-error');
+  assert.equal(run.states.at(-1).page, null);
+  run.owner.dispose();
+});
+
 test('transient continuation failure retries that entry rather than silently starting over', async () => {
   const calls = [];
   let failures = 0;
@@ -742,6 +790,12 @@ test('before the first page of a relative preset arrives, the effective window i
   await applied;
   elapsed = 3600000;
   assert.deepEqual(owner.effectiveWindow(), window, 'the loaded page decides once it arrives, not the advancing clock');
+  // First page reads the preset's newer window over the rows on view: that window, not the rows' one, is prefilled.
+  elapsed = 26 * 3600000;
+  const again = owner.latest();
+  assert.notDeepEqual(sent.at(-1), window);
+  assert.deepEqual(owner.effectiveWindow(), sent.at(-1), 'the window First page reads');
+  await again;
   owner.dispose();
   const published = [];
   const failing = createOverview({ api: { get: async (resource, { params }) => {

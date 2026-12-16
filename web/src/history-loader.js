@@ -12,8 +12,11 @@ export function createHistoryLoader({ api, metadata, selection, publish, paused 
   // `pending` is a page move that failed temporarily: Retry and refresh read it instead of the page left.
   let query = historySelection(selection, metadata), path = [null], index = 0, cohort = null, pending = null;
   let active = null, generation = 0, disposed = false, valid = true, refreshing = false, failedRefresh = false;
+  // The index of the page on view: a page move (First page included) shows it, and its number, until its page arrives.
+  let shownIndex = 0;
   let state = empty();
-  const notify = () => publish({ ...state, query, busy: active !== null, refreshing: active !== null && refreshing, pageNumber: index + 1,
+  const notify = () => publish({ ...state, query, busy: active !== null, refreshing: active !== null && refreshing,
+    pageNumber: (state.phase === 'loading' && state.page ? shownIndex : index) + 1,
     hasPrevious: index > 0, hasNext: state.page?.meta.has_more === true, poll: loop.snapshot() });
   const loop = createRefreshLoop({ paused, visible, refresh: () => run(), publish: notify, stream, now: monotonicNow });
   const emit = changes => {
@@ -28,15 +31,18 @@ export function createHistoryLoader({ api, metadata, selection, publish, paused 
     generation += 1;
     if (active) { active.controller.abort(); clearTimeout(active.timer); active = null; }
   }
-  async function run(target = pending ?? index, reset = false) {
+  // keepRows: a page move shows the current rows (not stale, so the status says it loads) until its page arrives;
+  // a failed move still drops them, as before.
+  async function run(target = pending ?? index, reset = false, keepRows = false) {
     if (disposed || active || !valid) return;
     const current = ++generation, controller = new AbortController(), cycle = loop.begin();
     let timedOut = false, previous = reset ? null : state.page;
+    const shown = keepRows ? state.page : previous;
     // Retrying a failed refresh is a refresh, even after a failed expired-cursor fallback cleared the page.
     refreshing = !reset && target === index && (state.page !== null || failedRefresh && state.phase === 'error');
     const job = { controller, timer: setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs) };
     active = job;
-    emit({ phase: 'loading', page: previous, error: null, stale: previous !== null, notice: '' });
+    emit({ phase: 'loading', page: shown, error: null, stale: previous !== null, notice: '' });
     try {
       let response;
       for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -58,7 +64,7 @@ export function createHistoryLoader({ api, metadata, selection, publish, paused 
       if (path[target] && (page.meta.as_of !== cohort?.as_of || page.meta.upper_id !== cohort?.upper_id)) {
         throw new ApiError('invalid_response', { requestId: page.meta.request_id });
       }
-      index = target; pending = null; path = path.slice(0, index + 1);
+      index = shownIndex = target; pending = null; path = path.slice(0, index + 1);
       if (page.meta.has_more) path.push(page.meta.next_cursor);
       cohort = { as_of: page.meta.as_of, upper_id: page.meta.upper_id };
       state = { ...state, phase: 'ready', page, error: null, stale: false };
@@ -85,9 +91,9 @@ export function createHistoryLoader({ api, metadata, selection, publish, paused 
       state = empty();
       return run(0, true);
     },
-    next: () => !active && state.page?.meta.has_more ? run(index + 1, true) : undefined,
-    previous: () => !active && index > 0 ? run(index - 1, true) : undefined,
-    latest() { if (!active) { path = [null]; index = 0; cohort = null; pending = null; return run(0, true); } },
+    next: () => !active && state.page?.meta.has_more ? run(index + 1, true, true) : undefined,
+    previous: () => !active && index > 0 ? run(index - 1, true, true) : undefined,
+    latest() { if (!active) { path = [null]; index = 0; cohort = null; pending = null; return run(0, true, true); } },
     setVisible: loop.setVisible,
     // A frame from the change stream asks for a refresh; any frame it delivers may change this page.
     request: frame => loop.request(frame),

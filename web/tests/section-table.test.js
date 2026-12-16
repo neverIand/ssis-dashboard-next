@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mountSectionTable } from '../src/section-table.js';
+import { historyWidthView } from '../src/render-history.js';
 import { detailDOM, detailResponse } from './detail-fixture.js';
 import { eventMetadata, eventPage, eventRow } from './event-fixture.js';
 import { wireTime } from './fixtures.js';
@@ -45,6 +46,69 @@ function mount(t, options = {}, hooks = {}) {
 const page = data => ({ data, meta: { generated_at: wireTime } });
 const state = (data = [], changes = {}) => ({ open: true, query: { limit: 50 }, phase: 'ready',
   page: page(data), pageNumber: 1, hasPrevious: false, hasNext: false, error: null, stale: false, notice: '', ...changes });
+
+// Header cells whose natural widths a test sets, as each page's rows would.
+function headerCells(table, widths) {
+  const cells = widths.map(width => ({ localName: 'th', width, style: { removeProperty(name) {
+    delete this[{ width: 'width', 'box-sizing': 'boxSizing' }[name]]; } },
+  getBoundingClientRect() { return { width: this.width }; } }));
+  table.tHead = { rows: [{ cells }] };
+  return { cells, natural: next => cells.forEach((cell, index) => { cell.width = next[index]; }),
+    held: () => cells.map(cell => cell.style.width ?? '') };
+}
+
+test('shared table keeps the column widths of the first page through its later pages until the query changes', t => {
+  const plain = mount(t), plainHeaders = headerCells(plain.get('events-table'), [80, 400, 120]);
+  plain.view.render(state([{ id: '1' }]), false, true);
+  assert.deepEqual(plainHeaders.held(), ['', '', ''], 'a fixed-layout table holds nothing unless asked to');
+  const run = mount(t, { holdWidths: true }), headers = headerCells(run.get('events-table'), [80, 400, 120]);
+  const query = { limit: 50 };
+  run.view.render(state([], { query, page: null, phase: 'loading' }), true, true);
+  assert.deepEqual(headers.held(), ['', '', ''], 'nothing held while the first page loads');
+  run.view.render(state([{ id: '1' }], { query }), false, true);
+  assert.deepEqual(headers.held(), ['80px', '400px', '120px']);
+  headers.natural([90, 300, 210]);
+  run.view.render(state([{ id: '2' }], { query: { limit: 50 }, pageNumber: 2 }), false, true);
+  assert.deepEqual(headers.held(), ['80px', '400px', '120px'], 'an equal query is the same view');
+  run.view.render(state([{ id: '3' }], { query: { limit: 25 } }), false, true);
+  assert.deepEqual(headers.held(), ['90px', '300px', '210px'], 'another page size measures again');
+  run.view.render(state([{ id: '3' }], { query: { limit: 25 } }), false, true, '2026-10-17T00:00:00Z');
+  assert.deepEqual(headers.held(), ['90px', '300px', '210px']);
+  headers.natural([10, 20, 30]);
+  run.view.render(state([{ id: '4' }], { query: { limit: 25 } }), false, true, '2026-10-18T00:00:00Z');
+  assert.deepEqual(headers.held(), ['10px', '20px', '30px'], 'another execution is another view');
+});
+
+test('a held table that overflows under a loading or error row lets the stylesheet size it', t => {
+  const run = mount(t, { holdWidths: true }), table = run.get('events-table');
+  const headers = headerCells(table, [80, 100, 120]);
+  table.getBoundingClientRect = () => ({ width: headers.cells.reduce((sum, cell) =>
+    sum + Math.max(parseFloat(cell.style.width) || 0, cell.width), 0) });
+  table.parentElement.clientWidth = 300;
+  run.view.render(state([{ id: '1' }]), false, true);
+  assert.deepEqual(headers.held(), ['80px', '100px', '120px']);
+  headers.natural([200, 100, 50]);
+  run.view.render(state([], { page: null, phase: 'error', error: new ApiError('network') }), false, true);
+  assert.deepEqual(headers.held(), ['', '', ''], 'released under the error row');
+});
+
+test('the History tab keys its widths by execution and package scope, not by values a refresh changes', t => {
+  const run = mount(t, { holdWidths: historyWidthView }), headers = headerCells(run.get('events-table'), [10, 20, 30]);
+  const execution = { execution_id: '7', folder_name: 'F', project_name: 'P', package_name: 'A.dtsx', elapsed_seconds: 1 };
+  run.view.render(state([{ id: '5' }], { query: { limit: 25 } }), false, true, execution);
+  assert.deepEqual(headers.held(), ['10px', '20px', '30px']);
+  headers.natural([11, 22, 33]);
+  run.view.render(state([{ id: '5' }], { query: { limit: 25 } }), false, true, { ...execution, elapsed_seconds: 9 });
+  assert.deepEqual(headers.held(), ['10px', '20px', '30px'], 'a refresh of the same execution keeps the widths');
+  run.view.render(state([{ id: '6' }], { query: { limit: 25 } }), false, true, { ...execution, elapsed_seconds: 12 });
+  assert.deepEqual(headers.held(), ['10px', '20px', '30px'], 'and so does its next page');
+  // A refresh that finds the execution under another package reads that package's history.
+  run.view.render(state([{ id: '6' }], { query: { limit: 25 } }), false, true, { ...execution, package_name: 'B.dtsx' });
+  assert.deepEqual(headers.held(), ['11px', '22px', '33px'], 'another package scope measures again');
+  headers.natural([1, 2, 3]);
+  run.view.render(state([{ id: '6' }], { query: { limit: 25 } }), false, true, { ...execution, execution_id: '8', package_name: 'B.dtsx' });
+  assert.deepEqual(headers.held(), ['1px', '2px', '3px'], 'another execution measures again');
+});
 
 test('shared table reorders keyed nodes, removes missing rows and preserves moved-row focus and scroll', t => {
   const run = mount(t);

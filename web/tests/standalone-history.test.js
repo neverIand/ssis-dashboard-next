@@ -6,6 +6,7 @@ import { historyExecutionHref, historySearch, parseHistorySelection, readHistory
 import { historyMetadata, historyPage, historyRow, suggestionNodes } from './history-fixture.js';
 import { deferred, envelope, jsonResponse, wireTime } from './fixtures.js';
 import { mountHistory } from '../src/render-history.js';
+import { defaultSelection } from '../src/selection.js';
 import { mountHistoryScreen } from '../src/history-screen.js';
 import { detailDOM } from './detail-fixture.js';
 import { Node } from './overview-dom.js';
@@ -218,6 +219,31 @@ test('standalone rows show their package identity and provide a validated page-o
   assert.equal(dom.historyBody.children.length, 0);
 });
 
+test('the History tab of a detail page keeps its columns through a refresh and measures again for another package', t => {
+  const dom = detailDOM();
+  const view = mountHistory(dom.root, { metadata, actions: { toggle() {}, order() {}, retry() {},
+    previous() {}, next() {}, latest() {} }, executionId: '17',
+    navigation: { appBase: navigation.appBase, origin: navigation.origin, metadata, selection: defaultSelection(metadata) } });
+  t.after(() => view.dispose());
+  const natural = [10, 20, 30, 40, 50, 60, 70];
+  const cells = natural.map((_, index) => ({ localName: 'th', style: { removeProperty(name) {
+    delete this[{ width: 'width', 'box-sizing': 'boxSizing' }[name]]; } },
+  getBoundingClientRect: () => ({ width: natural[index] }) }));
+  dom.get('history-table').tHead = { rows: [{ cells }] };
+  const held = () => cells.map(cell => cell.style.width ?? '');
+  const execution = { execution_id: '17', folder_name: 'Folder', project_name: 'Project', package_name: 'Main.dtsx',
+    elapsed_seconds: 1 };
+  const show = changes => view.render({ open: true, phase: 'ready', page: page(defaults()), query: defaults(), pageNumber: 1,
+    hasPrevious: false, hasNext: false, error: null, stale: false, notice: '' }, false, true, { ...execution, ...changes });
+  show({});
+  assert.deepEqual(held(), natural.map(width => `${width}px`));
+  natural.fill(99);
+  show({ elapsed_seconds: 31 });
+  assert.deepEqual(held(), ['10px', '20px', '30px', '40px', '50px', '60px', '70px'], 'a refresh keeps the columns');
+  show({ package_name: 'Other.dtsx' });
+  assert.deepEqual(held(), natural.map(width => `${width}px`), 'another package measures again');
+});
+
 function screenDOM(t, search) {
   const dom = detailDOM(), extra = new Map(), calls = [];
   const suggestions = suggestionNodes(Node, dom.document, extra);
@@ -399,6 +425,45 @@ test('a clear (×) button shows while a scope field has text; it empties the fie
   dom.inputs.folder.dispatchEvent(new Event('input', { bubbles: true }));
   dom.form.dispatchEvent(new Event('input'));
   assert.equal(clear.hidden, false, 'typing shows it again');
+});
+
+test('Next, Previous and First page show the current rows and their page number until the new page arrives', async t => {
+  let pending = null;
+  const at = { undefined: 1, c2: 2, c3: 3 };
+  const run = setup(t, ({ params }) => {
+    const index = at[params.cursor], result = page(params, { has_more: index < 3, next_cursor: index < 3 ? `c${index + 1}` : null },
+      [historyRow(String(40 - 10 * index))]);
+    if (!pending) return Promise.resolve(result);
+    const held = pending; pending = null;
+    return held.promise.then(() => result);
+  });
+  await run.owner.load();
+  const moving = async (action, from, to) => {
+    pending = deferred();
+    const release = pending, shown = run.state.page, done = action();
+    assert.deepEqual([run.state.phase, run.state.page, run.state.pageNumber, run.state.stale], ['loading', shown, from, false]);
+    release.resolve();
+    await done;
+    assert.equal(run.state.pageNumber, to);
+  };
+  await moving(() => run.owner.next(), 1, 2);
+  await moving(() => run.owner.next(), 2, 3);
+  await moving(() => run.owner.previous(), 3, 2);
+  await moving(() => run.owner.next(), 2, 3);
+  await moving(() => run.owner.latest(), 3, 1);
+  // A new selection starts without rows.
+  pending = deferred();
+  const release = pending, selecting = run.owner.select(defaults());
+  assert.equal(run.state.page, null);
+  release.resolve();
+  await selecting;
+  // A failed move drops the rows it kept, as before.
+  pending = deferred();
+  const failing = pending, moved = run.owner.next();
+  assert.equal(run.state.page?.data[0].execution_id, '30');
+  failing.reject(new ApiError('http', { status: 503, code: 'database_unavailable' }));
+  await moved;
+  assert.deepEqual([run.state.phase, run.state.page], ['error', null]);
 });
 
 test('a page move that fails temporarily keeps its target for Retry and refresh; Latest, a new selection and lasting failures drop it', async t => {

@@ -2,6 +2,7 @@ import { createDisplay, errorLabel, observationTitle } from './display.js';
 import { mountTableOrder } from './table-order.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { mountTableViewport } from './table-viewport.js';
+import { holdColumnWidths } from './column-widths.js';
 import { mountParts, requireNodes } from './mount-parts.js';
 
 // Own the DOM lifetime; adapters supply cells, filters and wording, never requests. The adapter's `build` receives
@@ -10,7 +11,7 @@ import { mountParts, requireNodes } from './mount-parts.js';
 export function mountSectionTable(root, { metadata, actions }, {
   resource, columns, identity, sorts = [], enabled = true, capability = false,
   controlNames = ['toggle', 'retry', 'previous', 'next', 'latest', 'limit', 'scroll'],
-  pagingBusy = false, focusMode = 'hidden',
+  pagingBusy = false, focusMode = 'hidden', holdWidths = false,
 }, build) {
   return mountParts((own, disposeParts) => {
     const document = root.ownerDocument;
@@ -24,6 +25,10 @@ export function mountSectionTable(root, { metadata, actions }, {
     const display = createDisplay({ timeZone: metadata.display_timezone });
     const reserveSpace = reserveLoadingSpace(scroll);
     own(() => { for (const [node, event, handler] of listeners.splice(0)) node.removeEventListener(event, handler); });
+    // Automatic-layout tables keep their first page's columns (holdWidths: true, or a function naming the view's
+    // part that the execution decides); mounted before the viewport, so a resize measures the columns again before
+    // the sticky header's fit is checked.
+    const widths = holdWidths ? own(holdColumnWidths(table)) : null;
     const viewport = own(mountTableViewport(table, scroll, panel.querySelector('.table-toolbar')));
     const order = own(mountTableOrder(root, { resource, metadata, onOrder(changes) {
       if (changes.limit !== undefined && changes.limit !== state.query.limit) viewport.pageChange();
@@ -111,9 +116,18 @@ export function mountSectionTable(root, { metadata, actions }, {
         const error = state.error;
         const errorText = errorLabel(error);
         if (page !== rendered || page === null || executionStart !== renderedStart) {
-          if (page) paint(page, executionStart, view);
+          if (page) {
+            // One view is one query of one execution (or none, standalone); later pages keep the first's columns.
+            widths?.before(JSON.stringify([state.query,
+              typeof holdWidths === 'function' ? holdWidths(executionStart) : executionStart]));
+            paint(page, executionStart, view);
+            widths?.after(page.data.length > 0);
+          }
           // With nothing to show, a failed read is stated in full where the rows would be.
-          else empty(state.phase === 'loading' ? view.loading : errorText || view.notLoaded);
+          else {
+            empty(state.phase === 'loading' ? view.loading : errorText || view.notLoaded);
+            widths?.after(false);
+          }
           rendered = page;
           renderedStart = executionStart;
         }
