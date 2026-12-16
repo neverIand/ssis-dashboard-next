@@ -51,7 +51,8 @@ Alpha does not change the homepage, retire legacy pages, lift the hosting hold o
 - Small design improvements (icons, alignment), checked on that test instance by a model with interactive browser access; update the collaboration contract so that such a model checks the UI.
 - Chart library research (a lightweight library with interactive legends), including whether one could help the tree view (on hold; any library beyond a very small one needs a lazy chunk).
 - Tree view research: whether an uploaded `.dtsx` package could render a view like Visual Studio's debug-mode package view and make the tree more accurate. The tree view will be lazy loaded.
-- Table layout when changing pages: the table shifts while a page loads, and later pages size their columns differently from the first.
+- Table layout when changing pages: the table shifts while a page loads, and later pages size their columns differently from the first. Found 16 December: the Overview replaces its rows with one loading row on a page move (detail sections and History keep the old rows until the new page arrives), and every table sizes columns from the rows it shows, so each page sizes its name and duration columns anew.
+- Tables: every column sortable, at least in the code (the readers, API and SQL accept each column as a sort key), with the sort control in the column header instead of the Sort dropdown.
 - Duration forecasting beyond the current estimates; richer table/chart interaction and package-call navigation when measured use justifies them.
 - Package reruns from the UI would need a new write and identity scope; outside the current read-only roadmap.
 - Hosting, when the user lifts the hold (optional).
