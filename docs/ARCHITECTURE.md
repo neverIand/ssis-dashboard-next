@@ -104,7 +104,7 @@ The active tab (Events, Executables, Package calls, Parameters, Overrides or His
 
 | Section | Boundary |
 | --- | --- |
-| Executables | Statistics-ID invocations with exact paths, nullable timings and their own result vocabulary. |
+| Executables | Statistics-ID invocations with exact paths, nullable timings and their own result vocabulary; every column sorts from its header (`executableSorts` in `executables.js`). |
 | Package calls | Start-event observations; Start/end recorded versus End unconfirmed describes pairing, never child success. |
 | Events | Category plus applied literal search over the full source; text and coverage stay exact. |
 | Parameters / Overrides | Independent pages; parameters ordered by `object_type` or name, then `execution_parameter_id`, either direction; overrides by `property_id` or property path, then `property_id`, either direction (a path page finds the last row's path by its ID). Sensitive, redacted, NULL, empty and truncated stay distinct. `values` gates both; `override_values` also gates override values. |

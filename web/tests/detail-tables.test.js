@@ -57,6 +57,24 @@ for (const [section, key, start] of [['executables', 'started_at', 'asc'], ['chi
   });
 }
 
+test('executables: every column header sorts both ways and the Sort select offers each order', async t => {
+  const run = mount(t, 'executables'); await settle();
+  const options = run.get('executables-sort').children.map(option => option.value);
+  assert.deepEqual(options, ['started_at', 'statistics_id', 'name', 'ended_at', 'duration_seconds', 'result']
+    .flatMap(key => [`${key}:asc`, `${key}:desc`]));
+  for (const key of ['name', 'ended_at', 'duration_seconds', 'result']) {
+    const header = run.get(`executables-header-${key}`);
+    for (const [direction, label] of [['asc', 'ascending'], ['desc', 'descending']]) {
+      header.focus(); header.dispatchEvent(new Event('click')); await settle();
+      assert.deepEqual([run.calls.at(-1).params.sort, run.calls.at(-1).params.direction], [key, direction]);
+      assert.equal(header.parentElement.getAttribute('aria-sort'), label);
+      assert.equal(run.get('executables-header-started_at').parentElement.getAttribute('aria-sort'), null);
+      assert.equal(run.get('executables-sort').value, `${key}:${direction}`);
+      assert.equal(run.document.activeElement, header);
+    }
+  }
+});
+
 test('ID sorts without visible ID columns retain a readable combined sort choice and never claim another header is sorted', async t => {
   for (const [section, idKey, visibleKey] of [['events', 'event_id', 'message_time'], ['children', 'observation_id', 'started_at']]) {
     const run = mount(t, section); await settle();

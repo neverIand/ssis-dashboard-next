@@ -1,7 +1,8 @@
 SET NOCOUNT ON;
 DECLARE @execution_id bigint = ?, @take int = ?, @upper bigint = ?, @last bigint = ?,
-        @last_time datetimeoffset(7) = CONVERT(datetimeoffset(7), ?), @last_null bit = ?,
-        @by_time bit = ?, @descending bit = ?;
+        @last_time datetimeoffset(7) = CONVERT(datetimeoffset(7), ?), @last_number bigint = ?, @last_null bit = ?,
+        @order tinyint = ?, @descending bit = ?;
+-- @order: 0 statistics ID, 1 start, 2 end, 3 duration, 4 result, 5 executable name.
 
 IF NOT EXISTS (SELECT 1 FROM catalog.executions WHERE execution_id = @execution_id)
 BEGIN
@@ -9,24 +10,28 @@ BEGIN
     RETURN;
 END;
 
--- Copy only the bounded candidate page; paths and executable metadata follow.
+-- Copy only the bounded page, in its order (position); paths and executable metadata follow.
 DECLARE @executable_page TABLE (
-    statistics_id bigint NOT NULL, executable_id bigint NOT NULL,
-    start_time datetimeoffset(7) NULL, end_time datetimeoffset(7) NULL, execution_result smallint NULL
+    position int IDENTITY(1, 1) NOT NULL, statistics_id bigint NOT NULL PRIMARY KEY, executable_id bigint NOT NULL,
+    start_time datetimeoffset(7) NULL, end_time datetimeoffset(7) NULL, execution_result smallint NULL,
+    -- A name page returns the names it was ordered by, even if the metadata changes before it is read again.
+    name nvarchar(4000) NULL
 );
+DECLARE @last_rank int, @anchor_missing bit = 0;
 
--- Fixed orders keep ID range seeks usable in cached plans. CASE-based ordering
--- across both sort keys would sort/read the whole scope even for an ID page.
-IF @by_time = 0
+-- Fixed orders keep ID range seeks usable in cached plans; every other order reads the execution's rows once and
+-- keeps the page's rows in a top-N sort. Missing keys sort last in either direction; the ID breaks ties in the
+-- order's direction.
+IF @order = 0
 BEGIN
     IF @descending = 0
-        INSERT @executable_page
+        INSERT @executable_page (statistics_id, executable_id, start_time, end_time, execution_result)
         SELECT TOP (@take) s.statistics_id, s.executable_id, s.start_time, s.end_time, s.execution_result
         FROM catalog.executable_statistics AS s
         WHERE s.execution_id = @execution_id AND s.statistics_id <= @upper AND s.statistics_id > ISNULL(@last, CONVERT(bigint, 0))
         ORDER BY s.statistics_id ASC;
     ELSE
-        INSERT @executable_page
+        INSERT @executable_page (statistics_id, executable_id, start_time, end_time, execution_result)
         SELECT TOP (@take) s.statistics_id, s.executable_id, s.start_time, s.end_time, s.execution_result
         FROM catalog.executable_statistics AS s
         -- One clamped upper boundary keeps descending continuation a range seek.
@@ -34,24 +39,101 @@ BEGIN
           AND s.statistics_id <= CASE WHEN @last IS NULL OR @last > @upper THEN @upper ELSE @last - 1 END
         ORDER BY s.statistics_id DESC;
 END
-ELSE
+ELSE IF @order IN (1, 2)
 BEGIN
     IF @descending = 0
-        INSERT @executable_page
+        INSERT @executable_page (statistics_id, executable_id, start_time, end_time, execution_result)
         SELECT TOP (@take) s.statistics_id, s.executable_id, s.start_time, s.end_time, s.execution_result
         FROM catalog.executable_statistics AS s
+        CROSS APPLY (SELECT CASE WHEN @order = 1 THEN s.start_time ELSE s.end_time END AS value) AS k
         WHERE s.execution_id = @execution_id AND s.statistics_id <= @upper
-          AND (@last IS NULL OR (@last_null = 0 AND (s.start_time IS NULL OR s.start_time > @last_time))
-               OR (((@last_null = 1 AND s.start_time IS NULL) OR s.start_time = @last_time) AND s.statistics_id > @last))
-        ORDER BY CASE WHEN s.start_time IS NULL THEN 1 ELSE 0 END ASC, s.start_time ASC, s.statistics_id ASC;
+          AND (@last IS NULL OR (@last_null = 0 AND (k.value IS NULL OR k.value > @last_time))
+               OR (((@last_null = 1 AND k.value IS NULL) OR k.value = @last_time) AND s.statistics_id > @last))
+        ORDER BY CASE WHEN k.value IS NULL THEN 1 ELSE 0 END ASC, k.value ASC, s.statistics_id ASC;
     ELSE
-        INSERT @executable_page
+        INSERT @executable_page (statistics_id, executable_id, start_time, end_time, execution_result)
         SELECT TOP (@take) s.statistics_id, s.executable_id, s.start_time, s.end_time, s.execution_result
         FROM catalog.executable_statistics AS s
+        CROSS APPLY (SELECT CASE WHEN @order = 1 THEN s.start_time ELSE s.end_time END AS value) AS k
         WHERE s.execution_id = @execution_id AND s.statistics_id <= @upper
-          AND (@last IS NULL OR (@last_null = 0 AND (s.start_time IS NULL OR s.start_time < @last_time))
-               OR (((@last_null = 1 AND s.start_time IS NULL) OR s.start_time = @last_time) AND s.statistics_id < @last))
-        ORDER BY CASE WHEN s.start_time IS NULL THEN 1 ELSE 0 END ASC, s.start_time DESC, s.statistics_id DESC;
+          AND (@last IS NULL OR (@last_null = 0 AND (k.value IS NULL OR k.value < @last_time))
+               OR (((@last_null = 1 AND k.value IS NULL) OR k.value = @last_time) AND s.statistics_id < @last))
+        ORDER BY CASE WHEN k.value IS NULL THEN 1 ELSE 0 END ASC, k.value DESC, s.statistics_id DESC;
+END
+ELSE IF @order IN (3, 4)
+BEGIN
+    -- Duration in 100-ns ticks: whole seconds plus fractional ticks (no nanosecond BIGINT overflow), NULL without
+    -- both times or for an end before its start, as the API reports it; the result is its code. DATEDIFF and the
+    -- comparison use UTC and offsets are whole minutes, so no conversion is needed (measured cheaper than one).
+    IF @descending = 0
+        INSERT @executable_page (statistics_id, executable_id, start_time, end_time, execution_result)
+        SELECT TOP (@take) s.statistics_id, s.executable_id, s.start_time, s.end_time, s.execution_result
+        FROM catalog.executable_statistics AS s
+        CROSS APPLY (SELECT s.start_time AS started, s.end_time AS ended) AS t
+        CROSS APPLY (SELECT CASE WHEN @order = 4 THEN CONVERT(bigint, s.execution_result)
+                                 WHEN t.ended >= t.started THEN DATEDIFF_BIG(second, t.started, t.ended) * CONVERT(bigint, 10000000)
+                                      + (DATEPART(nanosecond, t.ended) - DATEPART(nanosecond, t.started)) / 100 END AS value) AS k
+        WHERE s.execution_id = @execution_id AND s.statistics_id <= @upper
+          AND (@last IS NULL OR (@last_null = 0 AND (k.value IS NULL OR k.value > @last_number))
+               OR (((@last_null = 1 AND k.value IS NULL) OR k.value = @last_number) AND s.statistics_id > @last))
+        ORDER BY CASE WHEN k.value IS NULL THEN 1 ELSE 0 END ASC, k.value ASC, s.statistics_id ASC;
+    ELSE
+        INSERT @executable_page (statistics_id, executable_id, start_time, end_time, execution_result)
+        SELECT TOP (@take) s.statistics_id, s.executable_id, s.start_time, s.end_time, s.execution_result
+        FROM catalog.executable_statistics AS s
+        CROSS APPLY (SELECT s.start_time AS started, s.end_time AS ended) AS t
+        CROSS APPLY (SELECT CASE WHEN @order = 4 THEN CONVERT(bigint, s.execution_result)
+                                 WHEN t.ended >= t.started THEN DATEDIFF_BIG(second, t.started, t.ended) * CONVERT(bigint, 10000000)
+                                      + (DATEPART(nanosecond, t.ended) - DATEPART(nanosecond, t.started)) / 100 END AS value) AS k
+        WHERE s.execution_id = @execution_id AND s.statistics_id <= @upper
+          AND (@last IS NULL OR (@last_null = 0 AND (k.value IS NULL OR k.value < @last_number))
+               OR (((@last_null = 1 AND k.value IS NULL) OR k.value = @last_number) AND s.statistics_id < @last))
+        ORDER BY CASE WHEN k.value IS NULL THEN 1 ELSE 0 END ASC, k.value DESC, s.statistics_id DESC;
+END
+ELSE
+BEGIN
+    -- Names compare in the catalog column's collation: rank the execution's names there once (names that compare
+    -- equal share a rank) and page by rank. Joining the view for each statistics row would read the execution's
+    -- statistics again per row. The page statements recompile: a plan cached for an execution with few names scans
+    -- the whole table variable for every statistics row of a larger one (measured: 504,504 rows read for 2,000).
+    DECLARE @names TABLE (executable_id bigint NOT NULL PRIMARY KEY, name nvarchar(4000) NULL, name_rank int NULL);
+    INSERT @names (executable_id, name, name_rank)
+    SELECT e.executable_id, e.executable_name,
+           CASE WHEN e.executable_name IS NOT NULL THEN DENSE_RANK() OVER (ORDER BY e.executable_name) END
+    FROM catalog.executables AS e
+    WHERE e.execution_id = @execution_id;
+    -- Executable names reach 4,000 characters, so a name order continues from the last row's ID: its rank is read
+    -- here rather than a name carried in the cursor.
+    IF @last IS NOT NULL
+    BEGIN
+        SELECT @last_rank = n.name_rank
+        FROM catalog.executable_statistics AS s
+        LEFT JOIN @names AS n ON n.executable_id = s.executable_id
+        WHERE s.execution_id = @execution_id AND s.statistics_id = @last AND s.statistics_id <= @upper;
+        -- The row the cursor continues from is gone: the caller restarts the order.
+        IF @@ROWCOUNT = 0 SET @anchor_missing = 1;
+        SET @last_null = CASE WHEN @last_rank IS NULL THEN 1 ELSE 0 END;
+    END;
+    IF @anchor_missing = 0 AND @descending = 0
+        INSERT @executable_page (statistics_id, executable_id, start_time, end_time, execution_result, name)
+        SELECT TOP (@take) s.statistics_id, s.executable_id, s.start_time, s.end_time, s.execution_result, n.name
+        FROM catalog.executable_statistics AS s
+        LEFT JOIN @names AS n ON n.executable_id = s.executable_id
+        WHERE s.execution_id = @execution_id AND s.statistics_id <= @upper
+          AND (@last IS NULL OR (@last_null = 0 AND (n.name_rank IS NULL OR n.name_rank > @last_rank))
+               OR (((@last_null = 1 AND n.name_rank IS NULL) OR n.name_rank = @last_rank) AND s.statistics_id > @last))
+        ORDER BY CASE WHEN n.name_rank IS NULL THEN 1 ELSE 0 END ASC, n.name_rank ASC, s.statistics_id ASC
+        OPTION (RECOMPILE);
+    ELSE IF @anchor_missing = 0
+        INSERT @executable_page (statistics_id, executable_id, start_time, end_time, execution_result, name)
+        SELECT TOP (@take) s.statistics_id, s.executable_id, s.start_time, s.end_time, s.execution_result, n.name
+        FROM catalog.executable_statistics AS s
+        LEFT JOIN @names AS n ON n.executable_id = s.executable_id
+        WHERE s.execution_id = @execution_id AND s.statistics_id <= @upper
+          AND (@last IS NULL OR (@last_null = 0 AND (n.name_rank IS NULL OR n.name_rank < @last_rank))
+               OR (((@last_null = 1 AND n.name_rank IS NULL) OR n.name_rank = @last_rank) AND s.statistics_id < @last))
+        ORDER BY CASE WHEN n.name_rank IS NULL THEN 1 ELSE 0 END ASC, n.name_rank DESC, s.statistics_id DESC
+        OPTION (RECOMPILE);
 END;
 
 -- Fetch metadata once per selected executable. Inlining these public views can
@@ -70,19 +152,19 @@ WHERE e.execution_id = @execution_id
 
 -- A visible execution with an exhausted/empty page returns one internal marker;
 -- no visible execution returns no rows, including revocation between queries.
-SELECT CASE WHEN p.statistics_id IS NULL THEN 1 ELSE 0 END AS page_empty,
+SELECT CASE WHEN p.statistics_id IS NULL THEN 1 ELSE 0 END AS page_empty, @anchor_missing AS anchor_missing,
        p.statistics_id, visible.execution_id, p.executable_id,
        e.package_name, e.package_path,
-       LEFT(s.execution_path, 32769) AS execution_path, e.name AS name,
+       s.execution_path, CASE WHEN @order = 5 THEN p.name ELSE e.name END AS name,
        p.start_time AS started_at, p.end_time AS ended_at, p.execution_result
 FROM catalog.executions AS visible
 LEFT JOIN @executable_page AS p ON 1 = 1
-LEFT JOIN catalog.executable_statistics AS s
-    ON s.execution_id = visible.execution_id AND s.statistics_id = p.statistics_id
+-- One seek per page row: a join to the catalog view checks permission for every statistics row of the execution.
+-- A row gone since the page was selected keeps a NULL path, as the join did.
+OUTER APPLY (
+    SELECT TOP (1) LEFT(o.execution_path, 32769) AS execution_path
+    FROM catalog.executable_statistics AS o
+    WHERE o.execution_id = @execution_id AND o.statistics_id = p.statistics_id) AS s
 LEFT JOIN @executable_metadata AS e ON e.executable_id = p.executable_id
 WHERE visible.execution_id = @execution_id
-ORDER BY CASE WHEN @by_time = 1 AND p.start_time IS NULL THEN 1 ELSE 0 END ASC,
-         CASE WHEN @by_time = 1 AND @descending = 0 THEN p.start_time END ASC,
-         CASE WHEN @by_time = 1 AND @descending = 1 THEN p.start_time END DESC,
-         CASE WHEN @descending = 0 THEN p.statistics_id END ASC,
-         CASE WHEN @descending = 1 THEN p.statistics_id END DESC;
+ORDER BY p.position ASC;

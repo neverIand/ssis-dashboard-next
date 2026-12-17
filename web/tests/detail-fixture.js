@@ -80,7 +80,7 @@ export function detailDOM() {
     bodies[section] = body;
     get(`${section}-table`).append(body);
     const head = new Node(document, 'thead');
-    const headerKeys = { executables: ['statistics_id', 'started_at'], children: ['started_at'], events: ['message_time'],
+    const headerKeys = { executables: ['statistics_id', 'name', 'started_at', 'ended_at', 'duration_seconds', 'result'], children: ['started_at'], events: ['message_time'],
       parameters: ['name', 'object_type'], overrides: ['property_path'], history: ['execution_id'] }[section];
     for (const key of headerKeys) {
       const cell = new Node(document, 'th'), button = new Node(document, 'button');

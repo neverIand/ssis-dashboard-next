@@ -1,4 +1,5 @@
 import { formatCode, formatId } from './display.js';
+import { executableSorts } from './executables.js';
 import { mountSectionTable } from './section-table.js';
 
 export function mountObservationTable(root, { metadata, actions, resource = 'executables' }) {
@@ -14,11 +15,8 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
     pagingBusy: true,
     focusMode: 'moved',
     controlNames: ['toggle', 'retry', 'sort', 'limit', 'previous', 'next', 'latest', 'scroll'],
-    sorts: [{ key: 'started_at', label: 'Started', header: true }, {
-      key: child ? 'observation_id' : 'statistics_id',
-      label: child ? 'Observation ID' : 'Statistics ID',
-      header: !child
-    }]
+    sorts: child ? [{ key: 'started_at', label: 'Started', header: true }, { key: 'observation_id', label: 'Observation ID' }]
+      : executableSorts
   }, view => {
     const { rows, display, element, text } = view;
     const literal = (value) => value === null ? '—' : value === '' ? '(empty)' : value;

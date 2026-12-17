@@ -1,9 +1,9 @@
 import { formatId } from './display.js';
 import { safeRequestId } from './api.js';
 
-export function observationQuery(value, metadata, idSort, timeSort = 'started_at') {
+export function observationQuery(value, metadata, sorts) {
   const query = { sort: value.sort, direction: value.direction, limit: value.limit };
-  if (![timeSort, idSort].includes(query.sort) || !['asc', 'desc'].includes(query.direction)
+  if (!sorts.includes(query.sort) || !['asc', 'desc'].includes(query.direction)
       || !Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > metadata.limits.max_limit) {
     throw new TypeError('Invalid observation order or page size.');
   }
@@ -26,6 +26,33 @@ export function readObservationMeta({ data, meta }, query, metadata, display, { 
   }
   if (meta.upper_id === null) { if (data.length) throw new TypeError(); }
   else formatId(meta.upper_id);
+}
+
+// A page's order check: call it per row with the row's ID (BigInt) and sort value (null when missing). Missing values
+// come last in either direction, and the ID breaks ties in the order's direction. Values compare with < unless
+// `collated` (names follow the catalog's collation, which the browser cannot reproduce). Under any collation a value
+// that repeats ties with every row between its two occurrences, so that whole span must follow the ID order.
+export function observationOrder(descending, { collated = false } = {}) {
+  const ids = [], lastIndexByValue = new Map(), before = (a, b) => descending ? a > b : a < b;
+  let previous = null;
+  return (id, value) => {
+    const missing = value === null, index = ids.length;
+    if (previous) {
+      if (previous.missing && !missing) throw new TypeError();
+      const tie = missing ? previous.missing : !collated && !previous.missing && value === previous.value;
+      if (!collated && !missing && !previous.missing && value !== previous.value && before(value, previous.value)) {
+        throw new TypeError();
+      }
+      if (tie && !before(previous.id, id)) throw new TypeError();
+    }
+    ids.push(id);
+    if (collated && !missing) {
+      const start = lastIndexByValue.get(value);
+      if (start !== undefined) for (let k = start + 1; k <= index; k++) if (!before(ids[k - 1], ids[k])) throw new TypeError();
+      lastIndexByValue.set(value, index);
+    }
+    previous = { id, value, missing };
+  };
 }
 
 // Code points in a string, or -1 for a lone surrogate. Scans in place: messages and

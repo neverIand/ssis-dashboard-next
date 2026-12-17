@@ -80,6 +80,7 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 - A repeated executable ID shows each invocation separately. Result and duration are separate, and what is recorded depends on the execution's logging level.
 - **Start/end recorded** means a matched start and end. **End unconfirmed** means no unambiguous end was seen. Neither is the child package's result.
 - Starts without an identity are left out of paging.
+- Executables open ordered by start time. Each column header orders by that column (**Executable** by name, **Result** by its code) and a second press reverses it; **Sort** offers the same orders. Missing times, durations, results and names come last in either direction, and a duration counts only an end at or after its start. Names compare as the catalog's collation does; rows that tie go by statistics ID.
 
 ### Events
 

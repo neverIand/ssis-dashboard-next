@@ -2296,11 +2296,15 @@ components:
       name: sort
       in: query
       required: false
-      description: Global order within this execution; NULL starts last in both directions, with a same-direction
-        statistics-ID tie-breaker. Both keys and all seven fractional timestamp digits survive continuation.
+      description: Global order within this execution, with a same-direction statistics-ID tie-breaker. A missing
+        key sorts last in both directions (a NULL start or end, a duration without both times or with an end before
+        its start, a NULL result or executable name). `name` sorts executable names under the catalog collation;
+        `duration_seconds` compares exact 100-ns ticks; `result` compares the numeric code. Keys and all seven
+        fractional timestamp digits survive continuation; a name page continues from the last row's ID and returns
+        400 `cursor_expired` when that row no longer exists.
       schema:
         type: string
-        enum: [started_at, statistics_id]
+        enum: [started_at, statistics_id, name, ended_at, duration_seconds, result]
         default: started_at
     ChildSort:
       name: sort

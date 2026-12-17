@@ -3,7 +3,7 @@ import { formatId } from './display.js';
 import { codePointCount, observationQuery, readObservationMeta, observationText } from './observation-page.js';
 
 export function eventQuery(value, metadata) {
-  const query = observationQuery(value, metadata, 'event_id', 'message_time');
+  const query = observationQuery(value, metadata, ['message_time', 'event_id']);
   const q = value.q === '' || value.q === undefined ? null : value.q;
   if (!metadata.event_kinds.includes(value.kind) || (q !== null &&
       (typeof q !== 'string' || q.includes('\0') || q.length > metadata.limits.max_search_characters * 2))) throw new TypeError();

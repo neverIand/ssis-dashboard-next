@@ -112,9 +112,9 @@ function detail(t, response, executables = () => executablePage()) {
 
 test('executable rows name their parent container, and the package only for child packages', async t => {
   const dom = detail(t, detailResponse('17'), () => executablePage([
-    executable('3', { execution_path: '\\Main', name: 'Main' }),
+    executable('1', { execution_path: '\\Main', name: 'Main' }),
     executable('2', { execution_path: '\\Main\\Load City Dimension\\Get Lineage Key', name: 'Get Lineage Key' }),
-    executable('1', { execution_path: '\\Main\\Run Child\\Probe\\ProbeWork', name: 'ProbeWork', package_name: 'Probe.dtsx' })]));
+    executable('3', { execution_path: '\\Main\\Run Child\\Probe\\ProbeWork', name: 'ProbeWork', package_name: 'Probe.dtsx' })]));
   await flush(); await flush();
   const lines = dom.body.children.map(row => row.children[1].children[2].textContent);
   assert.deepEqual(lines, ['', 'in Load City Dimension', 'in Probe · package Probe.dtsx']);

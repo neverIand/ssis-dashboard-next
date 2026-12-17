@@ -2,7 +2,7 @@ import { badResponse } from './api.js';
 import { formatId } from './display.js';
 import { observationQuery, readObservationMeta, observationText } from './observation-page.js';
 
-export const childQuery = (value, metadata) => observationQuery(value, metadata, 'observation_id');
+export const childQuery = (value, metadata) => observationQuery(value, metadata, ['started_at', 'observation_id']);
 
 export function readChildPage(response, executionId, query, metadata, display) {
   try {

@@ -212,7 +212,7 @@ class DetailSectionTests:
     def test_invalid_ids_inputs_methods_and_bodies_do_no_catalog_work(self):
         for identifier in ('0','01','-1','+1','1.0','1e3',' 1','١','9223372036854775808',"1' OR 1=1"):
             self.assertEqual(self.get(identifier=identifier).status_code,400)
-        for values in ({'limit':'201'},{'limit':'0'},{'limit':'-1'},{'limit':'1.5'},{'sort':'name'},
+        for values in ({'limit':'201'},{'limit':'0'},{'limit':'-1'},{'limit':'1.5'},{'sort':'Name'},{'sort':''},
                        {'sort':'execution_id'},{'direction':'ASC'},{'from':'bad'},{'status':'2'},self.invalid_extra):
             self.assertEqual(self.get(values).status_code,400)
         self.assertEqual(self.get(data='private-canary').status_code,400)
