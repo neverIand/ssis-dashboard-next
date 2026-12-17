@@ -400,6 +400,103 @@ test('a preset consumes an open Custom draft without an intermediate request', a
   assert.equal(dom.document.activeElement, running); assert.equal(!dom.get('history-status-options').matches(':popover-open'), true);
 });
 
+test('a refresh that drops earlier History rows keeps focus on a remaining row link', async t => {
+  let ids = ['3', '2', '1'];
+  const dom = historyTabScreen(t, { read: () => historyPage(ids.map(id => historyRow(id))) }); await flush();
+  const link = dom.get('history-table').querySelector('tbody').children[1].children[0].children[0];
+  assert.equal(link.textContent, '2');
+  link.focus(); ids = ['2', '1'];
+  clickNode(dom.get('detail-refresh')); await flush(); await flush();
+  assert.deepEqual(dom.get('history-table').querySelector('tbody').children.map(row => row.children[0].children[0].textContent), ['2', '1']);
+  assert.equal(dom.document.activeElement, link);
+});
+
+test('a sort header pressed with a Custom draft open sends the draft and the new order as one request', async t => {
+  const dom = historyTabScreen(t); await flush(); const count = dom.calls.length;
+  const header = dom.get('history-header-execution_id');
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['4', '7']);
+  dispatch(dom.document, 'pointerdown', header); dispatch(dom.document, 'focusin', header);
+  assert.equal(dom.calls.length, count, 'Focus moving to the header does not commit the draft on its own');
+  dom.get('history-status-options').hidePopover(); await flush();
+  assert.equal(dom.calls.length, count, 'Native dismissal before the header click sends nothing');
+  clickNode(header); dispatch(dom.document, 'click', header); await flush();
+  assert.equal(dom.calls.length, count + 1);
+  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.direction], ['4,7', 'asc']);
+  // A press dragged off the header still sends the draft, alone.
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['2']);
+  dispatch(dom.document, 'pointerdown', header); dom.get('history-status-options').hidePopover(); await flush();
+  dispatch(dom.document, 'click', dom.get('history-table')); await flush();
+  assert.equal(dom.calls.length, count + 2);
+  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.direction], ['2', 'asc']);
+  // An unchanged draft leaves the header's order alone.
+  clickNode(dom.get('history-custom'));
+  dispatch(dom.document, 'pointerdown', header); dom.get('history-status-options').hidePopover();
+  clickNode(header); dispatch(dom.document, 'click', header); await flush();
+  assert.equal(dom.calls.length, count + 3);
+  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.direction], ['2', 'desc']);
+  // A middle press on the header does not hold the draft: closing sends it at once, and a later Rows change
+  // carries only the status now applied.
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['4']);
+  const middle = new Event('pointerdown'); Object.defineProperties(middle, { target: { value: header }, button: { value: 1 } });
+  dom.document.dispatchEvent(middle); dom.get('history-status-options').hidePopover(); await flush();
+  assert.equal(dom.calls.length, count + 4);
+  assert.equal(dom.calls.at(-1).params.status, '4');
+  dom.get('history-limit').value = '25'; dom.get('history-limit').dispatchEvent(new Event('change')); await flush();
+  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.limit], ['4', 25]);
+  // A held draft goes only with a header's order: a Rows change in between drops it and restores the boxes.
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['7']);
+  dispatch(dom.document, 'pointerdown', header); dom.get('history-status-options').hidePopover(); await flush();
+  dom.get('history-limit').value = '50'; dom.get('history-limit').dispatchEvent(new Event('change')); await flush();
+  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.limit], ['4', 50]);
+  dispatch(dom.document, 'click', dom.get('history-table')); await flush();
+  assert.equal(dom.calls.length, count + 6, 'the dropped draft is not sent later');
+  assert.deepEqual(dom.get('history-choices').children.map(label => label.firstChild).filter(input => input.checked)
+    .map(input => input.value), ['4']);
+  // A press that never clicks holds the draft only until the next press, which sends it alone first.
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['2']);
+  dispatch(dom.document, 'pointerdown', header); dom.get('history-status-options').hidePopover(); await flush();
+  dispatch(dom.document, 'pointerdown', dom.get('history-table')); await flush();
+  assert.equal(dom.calls.length, count + 7);
+  assert.equal(dom.calls.at(-1).params.status, '2');
+  clickNode(header); await flush();
+  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.direction], ['2', 'asc']);
+  // A press that leaves Custom open ends with its click: keyboard focus elsewhere closes the popover again.
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['4']);
+  dispatch(dom.document, 'pointerdown', header); dispatch(dom.document, 'click', dom.get('history-table'));
+  dispatch(dom.document, 'focusin', dom.get('history-limit')); await flush();
+  assert.equal(dom.get('history-status-options').matches(':popover-open'), false);
+  // A press that ends in auxclick or pointercancel sends its draft alone.
+  for (const [end, code] of [['auxclick', '7'], ['pointercancel', '2']]) {
+    const before = dom.calls.length;
+    clickNode(dom.get('history-custom')); chooseStatuses(dom, [code]);
+    dispatch(dom.document, 'pointerdown', header); dom.get('history-status-options').hidePopover(); await flush();
+    dispatch(dom.document, end, dom.get('history-table')); await flush();
+    assert.equal(dom.calls.length, before + 1, end);
+    assert.equal(dom.calls.at(-1).params.status, code, end);
+  }
+  // With no click at all, a key ends the press: Tab away closes Custom and sends the draft.
+  const before = dom.calls.length;
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['4']);
+  dispatch(dom.document, 'pointerdown', header);
+  dispatch(dom.document, 'keydown', header, 'Tab'); dispatch(dom.document, 'focusin', dom.get('history-limit')); await flush();
+  assert.equal(dom.get('history-status-options').matches(':popover-open'), false);
+  assert.equal(dom.calls.length, before + 1);
+  assert.equal(dom.calls.at(-1).params.status, '4');
+  // An abandoned press on a preset ends with the next key too: Tab away closes Custom.
+  clickNode(dom.get('history-custom'));
+  dispatch(dom.document, 'pointerdown', preset(dom, 'failed'));
+  dispatch(dom.document, 'keydown', header, 'Tab'); dispatch(dom.document, 'focusin', dom.get('history-limit')); await flush();
+  assert.equal(dom.get('history-status-options').matches(':popover-open'), false);
+  // A draft held after native dismissal goes out alone on the next key.
+  const held = dom.calls.length;
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['7']);
+  dispatch(dom.document, 'pointerdown', header); dom.get('history-status-options').hidePopover(); await flush();
+  assert.equal(dom.calls.length, held);
+  dispatch(dom.document, 'keydown', header, 'Tab'); await flush();
+  assert.equal(dom.calls.length, held + 1);
+  assert.equal(dom.calls.at(-1).params.status, '7');
+});
+
 test('busy refresh preserves icon names/focus, and closing Custom cannot dispatch while busy', async t => {
   const wait = deferred(); let slow = false;
   const dom = historyTabScreen(t, { response: () => runningDetailResponse('17'), read: () => slow ? wait.promise : historyPage() }); await flush();

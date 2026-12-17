@@ -13,12 +13,22 @@ export const historyWidthView = execution => execution
 
 export function mountHistory(root, { metadata, actions, navigation, executionId, showIdentity = false,
   notLoaded = 'No history loaded.', rememberChart = false }) {
-  return mountSectionTable(root, { metadata, actions }, {
+  // A Custom draft dismissed by a primary press on a sort header goes out with that header's order, as one request.
+  // Only the header's order takes it; it lives until that press ends and never outlasts a change of query.
+  let pendingStatus = null;
+  const ordered = { ...actions, order(changes) {
+    // Another order (Rows) leaves the draft to be dropped when its query arrives.
+    if (pendingStatus === null || changes.sort === undefined || changes.status !== undefined) return actions.order(changes);
+    const status = pendingStatus;
+    pendingStatus = null;
+    actions.order({ status, ...changes });
+  } };
+  return mountSectionTable(root, { metadata, actions: ordered }, {
     resource: 'history',
     columns: 7,
     holdWidths: historyWidthView,
     identity: 'execution_id',
-    focusMode: 'removed',
+    focusMode: 'moved',
     controlNames: [
       'toggle',
       'retry',
@@ -41,7 +51,16 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       if (href) document.defaultView.location.assign(href);
     };
     const chart = view.own(mountHistoryChart(root, { metadata, remember: rememberChart, openExecution }));
-    let appliedStatus = null, commitOnClose = true, presetPointer = false;
+    let appliedStatus = null, commitOnClose = true, presetPointer = false, headerPointer = false;
+    let shownQuery = null, shownScope = null, unscoped = false;
+    const sortHeader = target => Boolean(get('header-execution_id')?.contains(target));
+    const commitPending = () => {
+      const status = pendingStatus;
+      if (status === null) return;
+      pendingStatus = null;
+      if (view.busy || panel.hidden || unscoped) restoreChoices();
+      else actions.order({ status });
+    };
     const statusesOpen = () => statusOptions.matches(':popover-open');
     for (const [key, label, status] of [
       ['all', 'All', allHistoryStatuses(metadata)],
@@ -161,14 +180,17 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
         presetPointer = false;
         return;
       }
-      const commit = commitOnClose && !presetPointer;
-      commitOnClose = true; presetPointer = false;
+      const commit = commitOnClose && !presetPointer, deferred = headerPointer;
+      commitOnClose = true; presetPointer = headerPointer = false;
       const status = [...choices].filter(([, input]) => input.checked).map(([code]) => code).join(',');
-      if (!commit || view.busy) restoreChoices();
+      if (!commit || view.busy || unscoped) restoreChoices();
       else if (!status) {
         restoreChoices();
         notice.textContent = 'Choose at least one history status.';
-      } else if (status !== appliedStatus) actions.order({ status });
+      } else if (status !== appliedStatus) {
+        if (deferred) pendingStatus = status;
+        else actions.order({ status });
+      }
     });
     listen(statusOptions, 'toggle', positionStatuses);
     listen(statusOptions, 'keydown', (event) => {
@@ -178,10 +200,21 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       }
     });
     listen(document, 'pointerdown', (event) => {
+      // A draft is held for one press: one left from a press that ended without a click goes out alone first.
+      commitPending();
       presetPointer = statusesOpen() && [...presets.values()].some(({ button }) => button.contains(event.target));
+      headerPointer = (event.button ?? 0) === 0 && statusesOpen() && sortHeader(event.target);
     });
+    // The press ends here: the header's own click handler ran first and took the draft; any other click (a press
+    // dragged off the header, or an order the busy table refused) sends it alone, and keyboard focus closes the
+    // popover again.
+    const pressEnded = () => { headerPointer = presetPointer = false; commitPending(); };
+    for (const type of ['pointercancel', 'click', 'auxclick']) listen(document, type, pressEnded);
+    listen(document, 'keydown', pressEnded);
     listen(document, 'focusin', (event) => {
-      if (!presetPointer && !statusOptions.contains(event.target) && !custom.contains(event.target)) closeStatuses();
+      if (!presetPointer && !headerPointer && !statusOptions.contains(event.target) && !custom.contains(event.target)) {
+        closeStatuses();
+      }
     });
     listen(document.defaultView, 'resize', positionStatuses);
     listen(document, 'scroll', positionStatuses);
@@ -216,7 +249,13 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       emptyMessage: (page, number) => number > 1 ? 'No executions remain on this page. Use Previous or First page.'
         : 'No executions match this package and status scope.',
       hide: () => closeStatuses({ commit: false }),
-      filters(state) {
+      filters(state, scope) {
+        // A header press under way, or the draft it holds, belongs to the query and package scope on view when it began:
+        // another one, or a hidden panel, ends it and drops the draft.
+        if ((pendingStatus !== null || headerPointer) && (panel.hidden || state.query !== shownQuery || scope !== shownScope)) {
+          pendingStatus = null; headerPointer = false; restoreChoices();
+        } else if (state.unscoped) restoreChoices();   // without a scope no draft can apply: the boxes show the applied statuses
+        shownQuery = state.query; shownScope = scope; unscoped = state.unscoped === true;
         if (appliedStatus !== state.query.status) {
           const chosen = state.query.status.split(',');
           for (const [code, input] of choices) input.checked = chosen.includes(code);
@@ -235,8 +274,9 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
           + (identities > 1 ? ` · ${display.count(identities)} packages` : '');
       },
       afterStatus: positionStatuses,
-      beforeDispose: () => closeStatuses({ commit: false }),
+      beforeDispose: () => { pendingStatus = null; closeStatuses({ commit: false }); },
       clear() {
+        pendingStatus = null;
         closeStatuses({ commit: false });
         get('choices').replaceChildren();
         get('presets').replaceChildren();

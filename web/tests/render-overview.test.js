@@ -5,7 +5,7 @@ import { ApiError } from '../src/api.js';
 import { mountOverview } from '../src/render-overview.js';
 import { mountDetail } from '../src/render-detail.js';
 import { defaultSelection, parseSelection, validateSelection } from '../src/selection.js';
-import { deferred, envelope, metadata, requestId, wireTime } from './fixtures.js';
+import { activeListeners, deferred, envelope, metadata, requestId, wireTime } from './fixtures.js';
 import { detailDOM, detailResponse } from './detail-fixture.js';
 import { overviewDOM } from './overview-dom.js';
 import { executable, executablePage } from './executable-fixture.js';
@@ -923,4 +923,41 @@ test('overview refresh keeps keyed rows while announcing previous counts, then c
   assert.equal(row.isConnected, false);
   assert.equal(dom.scroll.style.minHeight ?? '', '');
   assert.equal(dom.get('cohort-tip-window').textContent, '');
+});
+
+test('an Overview mount missing a node throws and leaves no listener behind', t => {
+  const count = activeListeners(t);
+  // The table's own nodes are checked before anything listens; the timeline checks its own after the table parts mounted.
+  for (const [missing, error] of [['[data-list-retry]', /Missing overview markup/],
+    ['[data-executions-latest]', /Missing overview markup/], ['[data-status-card="other"]', /Missing overview markup/],
+    ['[data-summary]', /Missing overview markup/], ['[data-executions-toolbar]', /Missing overview markup/],
+    ['[data-timeline-table]', /Missing timeline markup/], ['[data-timeline-retry]', /Missing timeline markup/],
+    ['[data-timeline-scope]', /Missing timeline markup/]]) {
+    const dom = overviewDOM(), query = dom.root.querySelector;
+    dom.root.querySelector = selector => selector === missing ? null : query(selector);
+    const before = count();
+    assert.throws(() => mountOverview(dom.root, { metadata: settings, appBase: '/app/', api: { get: async () => summary() } }),
+      error, missing);
+    assert.equal(count(), before, `${missing}: every listener is removed`);
+  }
+  // The Hour option the first render needs, and a registration that fails after other listeners attached.
+  const late = [['hour option', dom => { dom.get('timeline-bucket').querySelector = () => null; }, /Missing timeline markup/],
+    ['timeline retry', dom => { dom.get('timeline-retry').addEventListener = () => { throw new Error('late'); }; }, /late/],
+    ['list retry', dom => { dom.get('list-retry').addEventListener = () => { throw new Error('late'); }; }, /late/],
+    ['chart keydown', dom => {
+      const chart = dom.get('timeline-chart'), add = chart.addEventListener.bind(chart);
+      chart.addEventListener = (type, ...rest) => { if (type === 'keydown') throw new Error('late'); return add(type, ...rest); };
+    }, /late/]];
+  for (const [name, breakIt, error] of late) {
+    const dom = overviewDOM(), before = count();
+    breakIt(dom);
+    assert.throws(() => mountOverview(dom.root, { metadata: settings, appBase: '/app/', api: { get: async () => summary() } }),
+      error, name);
+    assert.equal(count(), before, `${name}: every listener is removed`);
+  }
+  const dom = overviewDOM(), before = count();
+  const view = mountOverview(dom.root, { metadata: settings, appBase: '/app/', api: { get: async () => summary() } });
+  assert.ok(count() > before, 'a full mount listens');
+  view.dispose();
+  assert.equal(count(), before, 'and its dispose removes them all');
 });

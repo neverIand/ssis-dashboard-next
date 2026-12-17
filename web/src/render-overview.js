@@ -8,14 +8,20 @@ import { readRefreshPause, saveRefreshPause } from './refresh-pause.js';
 import { breakableText, dotStatus, inlineStatus, modified, pollingButton } from './ui.js';
 import { mountTableViewport } from './table-viewport.js';
 import { holdColumnWidths } from './column-widths.js';
+import { mountParts, requireNodes } from './mount-parts.js';
 
-export function mountOverview(root, { api, metadata, appBase, serverTime = null, onSelect = () => {}, monotonicNow,
-  stream = null }) {
+// Every node is checked before anything listens, and a mount that still throws releases what it already holds.
+export function mountOverview(root, options) {
+  return mountParts(own => buildOverview(root, options, own));
+}
+
+function buildOverview(root, { api, metadata, appBase, serverTime = null, onSelect = () => {}, monotonicNow,
+  stream = null }, own) {
   const document = root.ownerDocument;
   const window = document.defaultView;
   const display = createDisplay({ timeZone: metadata.display_timezone });
   const table = root.querySelector('[data-execution-table]');
-  const body = table.querySelector('tbody');
+  const body = table?.querySelector('tbody');
   const listStatus = root.querySelector('[data-executions-status]');
   const otherNote = root.querySelector('[data-summary-other-note]');
   const listRetry = root.querySelector('[data-list-retry]');
@@ -28,21 +34,24 @@ export function mountOverview(root, { api, metadata, appBase, serverTime = null,
   const refresh = root.querySelector('[data-overview-refresh]');
   const pollToggle = root.querySelector('[data-poll-toggle]');
   const pollStatus = root.querySelector('[data-poll-status]');
-  const scroll = table.parentElement;
-  const reserveSpace = reserveLoadingSpace(scroll);
-  // Mounted before the viewport, so a resize measures the columns again before the sticky header's fit is checked.
-  const widths = holdColumnWidths(table);
-  const viewport = mountTableViewport(table, scroll, root.querySelector('[data-executions-toolbar]'));
-  const rows = new Map();
+  const scroll = table?.parentElement, summary = root.querySelector('[data-summary]');
+  const toolbar = root.querySelector('[data-executions-toolbar]');
   const cards = Object.fromEntries(['total', 'running', 'succeeded', 'failed', 'other']
     .map((key) => [key, root.querySelector(`[data-count="${key}"]`)]));
+  const cardLinks = Object.fromEntries(Object.keys(cards).map(key => [key, root.querySelector(`[data-status-card="${key}"]`)]));
+  requireNodes('overview', table, body, listStatus, otherNote, listRetry, tipWindow, previous, next, latest, pageNotice, refresh,
+    pollToggle, pollStatus, scroll, summary, toolbar, ...Object.values(cards), ...Object.values(cardLinks));
+  const reserveSpace = reserveLoadingSpace(scroll);
+  // Mounted before the viewport, so a resize measures the columns again before the sticky header's fit is checked.
+  const widths = own(holdColumnWidths(table));
+  const viewport = own(mountTableViewport(table, scroll, toolbar));
+  const rows = new Map();
   // Failed also counts status 6 (ended unexpectedly), which would otherwise hide under Other. Counts,
   // links and Other share these sets, so a code the server does not list stays under Other everywhere.
   const failedCodes = [4, 6].filter(code => metadata.execution_statuses.some(item => item.code === code));
   const carded = [2, 7, ...failedCodes];
   const statusSets = { total: [], running: [2], succeeded: [7], failed: failedCodes,
     other: metadata.execution_statuses.map(item => item.code).filter(code => !carded.includes(code)).sort((a,b) => a-b) };
-  const cardLinks = Object.fromEntries(Object.keys(cards).map(key => [key, root.querySelector(`[data-status-card="${key}"]`)]));
   let appliedSelection = null, summaryAvailable = false;
   let renderedPage = null;
   let autoPaused = readRefreshPause(window);
@@ -54,6 +63,7 @@ export function mountOverview(root, { api, metadata, appBase, serverTime = null,
       drill:range=>{if(!appliedSelection)return;
         const fromTimeline=root.querySelector('[data-timeline-panel]')?.contains(document.activeElement);
         onSelect({created:null,from:range.from,to:range.to});if(fromTimeline)scroll.focus({preventScroll:true});}}});
+  own(timelineView);
 
   function position() {
     return { x: window.scrollX, y: window.scrollY, left: scroll.scrollLeft, top: scroll.scrollTop };
@@ -103,6 +113,7 @@ export function mountOverview(root, { api, metadata, appBase, serverTime = null,
       else event.preventDefault();
     };
     node.addEventListener('click', action);
+    own(() => node.removeEventListener('click', action));
     return [node, action];
   });
 
@@ -216,7 +227,7 @@ export function mountOverview(root, { api, metadata, appBase, serverTime = null,
     }
   }
 
-  const owner = createOverview({ api, metadata, serverTime, monotonicNow, stream, autoRefresh: !autoPaused,
+  const owner = own(createOverview({ api, metadata, serverTime, monotonicNow, stream, autoRefresh: !autoPaused,
     visible: document.visibilityState !== 'hidden', publish(state) {
     const page = state.page;
     phase = state.phase;
@@ -227,7 +238,7 @@ export function mountOverview(root, { api, metadata, appBase, serverTime = null,
     const focused = document.activeElement;
     const rowFocus = body.contains(focused);
     table.setAttribute('aria-busy', String(state.phase === 'loading-list'));
-    root.querySelector('[data-summary]').setAttribute('aria-busy', String(state.phase === 'loading-summary'
+    summary.setAttribute('aria-busy', String(state.phase === 'loading-summary'
       || (refreshing && state.busy)));
     refresh.disabled = state.selection === null;
     refresh.setAttribute('aria-disabled', String(state.busy));
@@ -338,7 +349,7 @@ export function mountOverview(root, { api, metadata, appBase, serverTime = null,
     }
     if (currentPosition) restorePosition(currentPosition);
     viewport.update(page, { busy: state.busy, reveal: !state.pageStale && state.phase !== 'list-error' });
-  } });
+  } }));
   const retryList = () => { void owner.retryList(); };
   const pageAction = (control, action) => () => {
     if (!control.disabled && control.getAttribute('aria-disabled') !== 'true') viewport.pageChange();
@@ -353,13 +364,13 @@ export function mountOverview(root, { api, metadata, appBase, serverTime = null,
     saveRefreshPause(window, autoPaused);
   };
   const visibilityChanged = () => owner.setVisible(document.visibilityState !== 'hidden');
-  document.addEventListener('visibilitychange', visibilityChanged);
-  pollToggle.addEventListener('click', togglePolling);
-  refresh.addEventListener('click', refreshPage);
-  previous.addEventListener('click', previousPage);
-  next.addEventListener('click', nextPage);
-  latest.addEventListener('click', latestPage);
-  listRetry.addEventListener('click', retryList);
+  // Owned too, so a registration that fails leaves none of the others behind.
+  for (const [node, event, handler] of [[document, 'visibilitychange', visibilityChanged], [pollToggle, 'click', togglePolling],
+    [refresh, 'click', refreshPage], [previous, 'click', previousPage], [next, 'click', nextPage], [latest, 'click', latestPage],
+    [listRetry, 'click', retryList]]) {
+    node.addEventListener(event, handler);
+    own(() => node.removeEventListener(event, handler));
+  }
   return {
     apply(selection, options) {
       if (!options?.restore && selection && appliedSelection && selection.limit !== appliedSelection.limit) viewport.pageChange();

@@ -1,7 +1,7 @@
 import { createDisplay, formatCode } from './display.js';
 import { chartAttribute as attribute, durationTick, mountChartInteraction, renderChartAxes } from './chart-view.js';
 import { reserveLoadingSpace } from './loading-space.js';
-import { requireNodes } from './mount-parts.js';
+import { mountParts, requireNodes } from './mount-parts.js';
 
 const chartKey = 'sd-history-chart';
 // Standalone History opens the chart by default and remembers the reader's last choice in this browser only.
@@ -10,7 +10,12 @@ function storedOpen(window) {
   catch { return null; }
 }
 
-export function mountHistoryChart(root, { metadata, remember = false, openExecution = null }) {
+// A mount that throws partway releases what it already holds.
+export function mountHistoryChart(root, options) {
+  return mountParts(own => buildHistoryChart(root, options, own));
+}
+
+function buildHistoryChart(root, { metadata, remember = false, openExecution = null }, own) {
   const document = root.ownerDocument, get = (key) => root.querySelector(`[data-history-chart-${key}]`);
   const toggle = get('toggle'), panel = get('panel'), svg = get('plot'), selectedText = get('selected'), scale = get('scale'),
     empty = get('empty');
@@ -62,14 +67,16 @@ export function mountHistoryChart(root, { metadata, remember = false, openExecut
     for (let node = event.target; node && node !== svg && id === null; node = node.parentElement) id = node.dataset?.executionId ?? null;
     if (id !== null && rows.has(id)) openExecution(id);
   };
-  svg.addEventListener('keydown', activate);
-  svg.addEventListener('dblclick', activate);
-  const disposeInteraction = mountChartInteraction(svg, {
+  for (const type of ['keydown', 'dblclick']) {
+    svg.addEventListener(type, activate);
+    own(() => svg.removeEventListener(type, activate));
+  }
+  const disposeInteraction = own(mountChartInteraction(svg, {
     field: 'executionId',
     keys: () => order,
     node: (id) => rows.get(id)?.group,
     select
-  });
+  }));
   function paint(page) {
     // The table keeps its server order; only this loaded-page projection is chronological.
     const data = page.data.toSorted((a,
@@ -182,6 +189,7 @@ export function mountHistoryChart(root, { metadata, remember = false, openExecut
     render(current);
   };
   toggle.addEventListener('click', toggled);
+  own(() => toggle.removeEventListener('click', toggled));
   return {
     render,
     dispose() {

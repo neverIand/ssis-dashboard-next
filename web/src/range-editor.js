@@ -1,6 +1,7 @@
 import { presetHours, SelectionError, validateSelection } from './selection.js';
 import { calendarBound, defaultRangePreset, localCandidates, presetRange, projectTime } from './time-range.js';
 import { mountClearButton } from './ui.js';
+import { requireNodes } from './mount-parts.js';
 
 export function mountRangeEditor(form, { metadata, listen, onChoose }) {
   const get = selector => form.querySelector(selector);
@@ -10,6 +11,10 @@ export function mountRangeEditor(form, { metadata, listen, onChoose }) {
     date: get(`#${key}-date`), time: get(`#${key}-time`), exact: get(`#${key}`),
     occurrence: get(`#${key}-occurrence`), occurrenceLabel: get(`[data-occurrence-label="${key}"]`),
   }]));
+  requireNodes('created range', include, notice, use, get('[data-custom-window]'), get('[data-time-fields]'),
+    get('[data-time-help]'), ...Object.values(fields).flatMap(Object.values),
+    ...Object.values(fields).flatMap(field => [0, 1].map(index => field.occurrence?.querySelector(`option[value="${index}"]`))),
+    ...['from', 'to'].map(key => get(`[data-clear-exact="${key}"]`)));
   // A clear (×) button in each exact timestamp field; an emptied field means that bound uses the server default.
   for (const [key, field] of Object.entries(fields)) {
     field.clear = mountClearButton(get(`[data-clear-exact="${key}"]`), field.exact, listen);

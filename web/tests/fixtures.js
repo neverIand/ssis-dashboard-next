@@ -56,3 +56,19 @@ export function trackStorageWrites(window) {
   }
   return writes;
 }
+
+// Counts the listeners added through EventTarget and not yet removed.
+export function activeListeners(t) {
+  const { addEventListener: add, removeEventListener: remove } = EventTarget.prototype, active = [];
+  EventTarget.prototype.addEventListener = function (type, handler, options) {
+    active.push({ target: this, type, handler });
+    return add.call(this, type, handler, options);
+  };
+  EventTarget.prototype.removeEventListener = function (type, handler, options) {
+    const index = active.findIndex(entry => entry.target === this && entry.type === type && entry.handler === handler);
+    if (index >= 0) active.splice(index, 1);
+    return remove.call(this, type, handler, options);
+  };
+  t.after(() => Object.assign(EventTarget.prototype, { addEventListener: add, removeEventListener: remove }));
+  return () => active.length;
+}

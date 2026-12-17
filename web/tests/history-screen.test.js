@@ -55,6 +55,48 @@ test('standalone History reveals new pages and Rows while Refresh, sorting and i
   assert.equal(fresh.window.scrollY, 280);
 });
 
+test('Load history or a restored URL while Next loads, even for the same scope, does not take the move\'s scroll', async t => {
+  for (const restart of ['submit', 'popstate']) {
+    let hold = null;
+    const dom = screen(t, scoped, { respond: params => {
+      const page = jsonResponse(historyPage([historyRow(params.cursor ? '4' : '5')], { direction: params.direction,
+        limit: Number(params.limit), has_more: !params.cursor, next_cursor: params.cursor ? null : 'page-two' }));
+      return hold && params.cursor ? hold.promise.then(() => page) : page;
+    } });
+    await settle();
+    const head = dom.get('history-table').querySelector('thead'), scrolls = [];
+    dom.window.scrollY = 700;
+    head.getBoundingClientRect = () => ({ top: -120, bottom: -90 });
+    dom.window.scrollTo = request => { scrolls.push(request); dom.window.scrollY = request.top; };
+    hold = deferred();
+    dom.click('history-next'); await settle();
+    if (restart === 'submit') dom.form.dispatchEvent(new Event('submit', { cancelable: true }));
+    else { dom.window.location.search = `${scoped}&limit=50`; dom.window.dispatchEvent(new Event('popstate')); }
+    hold.resolve(); await settle();
+    assert.deepEqual(scrolls, [], `${restart}: page one of the same scope keeps the window where it is`);
+    dom.mounted.dispose();
+  }
+  // A scope the form refuses reads nothing, so the move still loading keeps its scroll.
+  let hold = null;
+  const dom = screen(t, scoped, { respond: params => {
+    const page = jsonResponse(historyPage([historyRow(params.cursor ? '4' : '5')], { direction: params.direction,
+      limit: Number(params.limit), has_more: !params.cursor, next_cursor: params.cursor ? null : 'page-two' }));
+    return hold && params.cursor ? hold.promise.then(() => page) : page;
+  } });
+  await settle();
+  const scrolls = [];
+  dom.window.scrollY = 700;
+  dom.get('history-table').querySelector('thead').getBoundingClientRect = () => ({ top: -120, bottom: -90 });
+  dom.window.scrollTo = request => { scrolls.push(request); dom.window.scrollY = request.top; };
+  hold = deferred();
+  dom.click('history-next'); await settle();
+  dom.inputs.folder.value = 'F'.repeat(129);
+  dom.form.dispatchEvent(new Event('submit', { cancelable: true }));
+  assert.match(dom.get('history-scope-notice').textContent, /^Enter valid history names/);
+  hold.resolve(); await settle();
+  assert.equal(scrolls.length, 1, 'page two is revealed');
+});
+
 test('standalone History keeps its refresh state during a pending refresh, with the time in the title', async t => {
   const pending = deferred();
   let delayed = false;
@@ -401,6 +443,9 @@ test('an unscoped page hides results controls and refresh until a scope is loade
   assert.equal(new URL(dom.history()[0], 'https://example.test').searchParams.get('match'), 'exact');
   assert.equal(dom.get('history-results').getAttribute('data-idle'), null);
   for (const key of ['history-poll-status', 'history-refresh', 'history-poll-toggle']) assert.equal(dom.get(key).hidden, false, key);
+  const header = dom.get('history-header-execution_id');
+  assert.equal(header.disabled, false);
+  assert.equal(header.parentElement.getAttribute('aria-sort'), 'descending');
 });
 
 test('URLs without match= still mean LIKE, so existing bookmarks keep their scope', async t => {
@@ -483,6 +528,19 @@ test('the chart choice is remembered, and Enter or double click opens the execut
 test('while idle, header sort, an open Custom popover and an invalid URL cannot start the broad read', async t => {
   const dom = rowsScreen(t, '');
   await settleOnce();
+  // Nothing is loaded, so nothing is sorted and the order controls are off.
+  const header = dom.get('history-header-execution_id');
+  // Closing Custom without a scope applies nothing and leaves no unapplied boxes checked.
+  const boxes = () => dom.get('history-choices').children.map(label => label.firstChild);
+  const shown = boxes().map(input => input.checked);
+  dom.get('history-custom').dispatchEvent(new Event('click'));
+  for (const input of boxes()) input.checked = input.value === '4';
+  dom.get('history-status-options').hidePopover(); await settleOnce();
+  assert.deepEqual(boxes().map(input => input.checked), shown);
+  assert.equal(dom.history().length, 0);
+  assert.equal(header.disabled, true);
+  assert.equal(header.parentElement.getAttribute('aria-sort'), null);
+  assert.equal(dom.get('history-limit').disabled, true);
   dom.get('history-header-execution_id').dispatchEvent(new Event('click'));
   await settleOnce();
   dom.get('history-custom').dispatchEvent(new Event('click'));
@@ -496,6 +554,22 @@ test('while idle, header sort, an open Custom popover and an invalid URL cannot 
   await settleOnce();
   assert.equal(invalid.history().length, 0);
   assert.match(invalid.get('history-scope-notice').textContent, /^Invalid history link/);
+});
+
+test('Back to the idle page restores Custom boxes to the applied statuses, so Forward shows them', async t => {
+  const dom = rowsScreen(t, scoped);
+  await settleOnce();
+  const boxes = () => dom.get('history-choices').children.map(label => label.firstChild);
+  const checked = () => boxes().filter(input => input.checked).map(input => input.value);
+  const applied = checked();
+  dom.get('history-custom').dispatchEvent(new Event('click'));
+  for (const input of boxes()) input.checked = input.value === '4';
+  Object.assign(dom.window.location, { search: '' });
+  dom.window.dispatchEvent(new Event('popstate')); await settleOnce();
+  assert.deepEqual(checked(), applied);
+  Object.assign(dom.window.location, { search: scoped });
+  dom.window.dispatchEvent(new Event('popstate')); await settleOnce();
+  assert.deepEqual(checked(), applied);
 });
 
 test('the History tab title follows direct URLs, Back/Forward and the idle page', async t => {

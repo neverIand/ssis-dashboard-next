@@ -282,7 +282,12 @@ test('Overview sorts in run column order and History has a separate trailing Sta
     ['warning_count', 'Warn'], ['error_count', 'Err'], ['status', 'Status'],
   ]);
   assert.match(overview, /key in \('warning_count', 'error_count'\) %\} class="number-cell count-cell"/);
-  assert.match(overview, /<th scope="col" aria-sort="none"[^\n]+<button type="button" data-sort="\{\{ key \}\}" disabled>/);
+  assert.match(overview, /<th scope="col"[^\n]+<button type="button" data-sort="\{\{ key \}\}" disabled>/);
+  // Only the sorted column states aria-sort, which the scripts set; the arrow is drawn with empty alternative text.
+  for (const name of ['index', 'execution', 'history-panel']) assert.doesNotMatch(template(name), /aria-sort/, name);
+  for (const [state, arrow] of [['ascending', '↑'], ['descending', '↓']]) {
+    assert.ok(css.includes(`th[aria-sort="${state}"] button::after { content: ' ${arrow}'; content: ' ${arrow}' / ''; }`), state);
+  }
   const sheet = await loadStylesheet(), count = '[data-execution-table] .count-cell';
   const width = await sheet.get(count, 'width');
   assert.match(width, /^[\d.]+rem$/);

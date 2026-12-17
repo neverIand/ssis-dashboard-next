@@ -101,10 +101,10 @@ test('Parameter and Scope headers sort by name or scope, toggle direction, and s
   const name = dom.get('parameters-header-name'), scope = dom.get('parameters-header-object_type');
   const sorted = () => [name, scope].map(header => header.parentElement.getAttribute('aria-sort'));
   assert.deepEqual(dom.calls.at(-1).params, query);
-  assert.deepEqual(sorted(), ['none', 'ascending']);
-  for (const [header, sort, direction, expected] of [[name, 'name', 'asc', ['ascending', 'none']],
-    [name, 'name', 'desc', ['descending', 'none']], [scope, 'object_type', 'asc', ['none', 'ascending']],
-    [scope, 'object_type', 'desc', ['none', 'descending']], [name, 'name', 'asc', ['ascending', 'none']]]) {
+  assert.deepEqual(sorted(), [null, 'ascending']);
+  for (const [header, sort, direction, expected] of [[name, 'name', 'asc', ['ascending', null]],
+    [name, 'name', 'desc', ['descending', null]], [scope, 'object_type', 'asc', [null, 'ascending']],
+    [scope, 'object_type', 'desc', [null, 'descending']], [name, 'name', 'asc', ['ascending', null]]]) {
     header.focus(); click(header); await flush();
     assert.deepEqual(dom.calls.at(-1).params, { ...query, sort, direction });
     assert.deepEqual(sorted(), expected);
@@ -119,7 +119,7 @@ test('Parameter and Scope headers sort by name or scope, toggle direction, and s
   assert.equal(dom.parameterBody.children[0].dataset.scope, 'system');
   click(scopeButton(dom, 'all')); await flush();
   assert.deepEqual(dom.calls.at(-1).params, { ...query, sort: 'name', direction: 'desc' });
-  assert.deepEqual(sorted(), ['descending', 'none']);
+  assert.deepEqual(sorted(), ['descending', null]);
   assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameters');
   assert.equal(dom.parameterBody.children[0].dataset.scope, 'package');
 });

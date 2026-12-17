@@ -10,7 +10,7 @@ export function mountTableOrder(root, { resource, metadata, onOrder, sorts = [] 
   // Checked before anything is mounted, so markup without one of them leaves no listener behind.
   requireNodes(`${resource} order`, limit, notice, ...(sorts.length > 1 ? [sort] : []), ...Object.values(headers));
   const listeners = [];
-  let current = null, blocked = true, sizesKey = null;
+  let current = null, shown = null, blocked = true, sizesKey = null;
   function listen(node, event, handler) {
     node.addEventListener(event, handler); listeners.push([node, event, handler]);
   }
@@ -25,14 +25,16 @@ export function mountTableOrder(root, { resource, metadata, onOrder, sorts = [] 
     const key = sizes.join(',');
     if (key !== sizesKey) { limit.replaceChildren(...sizes.map(value => option(value))); sizesKey = key; }
     limit.value = String(query.limit);
-    if (sort) sort.value = `${query.sort}:${query.direction}`;
+    if (sort) sort.value = query.sort ? `${query.sort}:${query.direction}` : '';
     for (const item of sorts.filter(item => item.header)) {
-      headers[`header-${item.key}`].parentElement.setAttribute('aria-sort', query.sort !== item.key ? 'none'
-        : query.direction === 'asc' ? 'ascending' : 'descending');
+      // Only the sorted column carries aria-sort (WAI-ARIA sortable table pattern).
+      const cell = headers[`header-${item.key}`].parentElement;
+      if (query.sort === item.key) cell.setAttribute('aria-sort', query.direction === 'asc' ? 'ascending' : 'descending');
+      else cell.removeAttribute('aria-sort');
     }
   }
   function change(changes) {
-    if (blocked || !current) { if (current) sync(current); return; }
+    if (blocked || !current) { if (shown) sync(shown); return; }
     const size = changes.limit ?? current.limit;
     if (!Number.isSafeInteger(size) || size < 1 || size > metadata.limits.max_limit) {
       notice.textContent = `Rows per page must be between 1 and ${metadata.limits.max_limit}.`; return;
@@ -52,16 +54,16 @@ export function mountTableOrder(root, { resource, metadata, onOrder, sorts = [] 
       ? current.direction === 'asc' ? 'desc' : 'asc' : item.initialDirection ?? 'asc' });
   });
   return {
-    render(query, busy, hidden) {
-      current = query; blocked = busy || hidden; sync(query);
+    render(query, busy, hidden, inactive = false) {
+      current = query; blocked = busy || hidden || inactive; shown = inactive ? { ...query, sort: null } : query; sync(shown);
       for (const node of [limit, sort, ...Object.values(headers)].filter(Boolean)) {
-        node.disabled = hidden; node.setAttribute('aria-disabled', String(blocked));
+        node.disabled = hidden || inactive; node.setAttribute('aria-disabled', String(blocked));
       }
     },
     dispose() {
       for (const [node, event, handler] of listeners) node.removeEventListener(event, handler);
       for (const node of [limit, sort, ...Object.values(headers)].filter(Boolean)) node.disabled = true;
-      current = null; blocked = true;
+      current = shown = null; blocked = true;
     },
   };
 }

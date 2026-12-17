@@ -15,7 +15,8 @@ export function createHistoryLoader({ api, metadata, selection, publish, paused 
   // The index of the page on view: a page move (First page included) shows it, and its number, until its page arrives.
   let shownIndex = 0;
   let state = empty();
-  const notify = () => publish({ ...state, query, busy: active !== null, refreshing: active !== null && refreshing,
+  // `unscoped`: no scope is loaded (cleared), so nothing may be ordered either.
+  const notify = () => publish({ ...state, query, unscoped: !valid, busy: active !== null, refreshing: active !== null && refreshing,
     pageNumber: (state.phase === 'loading' && state.page ? shownIndex : index) + 1,
     hasPrevious: index > 0, hasNext: state.page?.meta.has_more === true, poll: loop.snapshot() });
   const loop = createRefreshLoop({ paused, visible, refresh: () => run(), publish: notify, stream, now: monotonicNow });

@@ -3,20 +3,29 @@ import { hourBucketsFit, timelineSeries } from './timeline.js';
 import { chartAttribute as attribute, mountChartInteraction, renderChartAxes } from './chart-view.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { timestampTicks } from './selection.js';
+import { mountParts, requireNodes } from './mount-parts.js';
 
-export function mountTimeline(root, { metadata, actions }) {
+// Every node is checked before anything listens, and a mount that still throws releases what it already holds.
+export function mountTimeline(root, options) {
+  return mountParts(own => buildTimeline(root, options, own));
+}
+
+function buildTimeline(root, { metadata, actions }, own) {
   const document = root.ownerDocument, get = (key) => root.querySelector(`[data-timeline-${key}]`);
   const controls = Object.fromEntries(['toggle', 'bucket', 'choice', 'retry', 'scroll'].map((key) => [key, get(key)]));
   const { toggle, bucket, choice, retry, scroll } = controls;
   const panel = get('panel'), status = get('status'), scope = get('scope'), svg = get('chart'), values = get('values');
-  const xAxis = get('x-axis'), yAxis = get('y-axis'), drill = get('drill');
+  const xAxis = get('x-axis'), yAxis = get('y-axis'), drill = get('drill'), table = get('table');
+  requireNodes('timeline', ...Object.values(controls), panel, status, scope, svg, values, xAxis, yAxis, drill, table,
+    table?.querySelector('tbody'), get('selected'), get('scale'), get('zero'), bucket?.querySelector('option[value="hour"]'));
+  const hour = bucket.querySelector('option[value="hour"]');
   function hideDrill() {
     if (!drill || drill.hidden) return;
     const focused = document.activeElement === drill;
     drill.hidden = true;
     if (focused) (toggle.disabled ? root.querySelector('[data-execution-scroll]') : toggle)?.focus({ preventScroll: true });
   }
-  const body = get('table').querySelector('tbody'), rows = new Map(), listeners = [];
+  const body = table.querySelector('tbody'), rows = new Map(), listeners = [];
   const display = createDisplay({ timeZone: metadata.display_timezone });
   const label = (instant) => display.timestamp(instant);
   const reserveSpace = reserveLoadingSpace(panel);
@@ -77,12 +86,12 @@ export function mountTimeline(root, { metadata, actions }) {
       mark();
     }
   };
-  const disposeInteraction = mountChartInteraction(svg, {
+  const disposeInteraction = own(mountChartInteraction(svg, {
     field: 'bucketStart',
     keys: () => order,
     node: (start) => rows.get(start)?.group,
     select
-  });
+  }));
   function plot() {
     const maximum = Math.max(0, ...[...rows.values()].map((row) => row.item.created_count));
     // Bars stay at most 60 of 1000 units wide, and zero markers show only up to a month of buckets.
@@ -186,6 +195,7 @@ export function mountTimeline(root, { metadata, actions }) {
   const listen = (node, event, handler) => {
     node.addEventListener(event, handler);
     listeners.push([node, event, handler]);
+    own(() => node.removeEventListener(event, handler));
   };
   // Drill-down filters the list to the bucket, clamped to the applied window so edge buckets never widen it.
   function showBucket(start) {
@@ -240,7 +250,7 @@ export function mountTimeline(root, { metadata, actions }) {
       toggle.title = state.open ? 'Hide timeline' : 'Show timeline';
       panel.hidden = !state.open || selection === null || !page && !busy;
       toggle.setAttribute('aria-expanded', String(!panel.hidden));
-      const hour = bucket.querySelector('option[value="hour"]'), hourFits = !page || hourBucketsFit(page, metadata);
+      const hourFits = !page || hourBucketsFit(page, metadata);
       hour.disabled = !hourFits;
       hour.title = hourFits ? '' : `Hour needs a creation range of ${display.count(metadata.limits.max_timeline_buckets)} hours or less.`;
       bucket.value = state.bucket;

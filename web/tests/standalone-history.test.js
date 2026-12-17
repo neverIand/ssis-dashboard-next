@@ -4,7 +4,7 @@ import { ApiError } from '../src/api.js';
 import { createHistoryLoader } from '../src/history-loader.js';
 import { historyExecutionHref, historySearch, parseHistorySelection, readHistoryReturn } from '../src/history-navigation.js';
 import { historyMetadata, historyPage, historyRow, suggestionNodes } from './history-fixture.js';
-import { deferred, envelope, jsonResponse, wireTime } from './fixtures.js';
+import { activeListeners, deferred, envelope, jsonResponse, wireTime } from './fixtures.js';
 import { mountHistory } from '../src/render-history.js';
 import { defaultSelection } from '../src/selection.js';
 import { mountHistoryScreen } from '../src/history-screen.js';
@@ -242,6 +242,97 @@ test('the History tab of a detail page keeps its columns through a refresh and m
   assert.deepEqual(held(), ['10px', '20px', '30px', '40px', '50px', '60px', '70px'], 'a refresh keeps the columns');
   show({ package_name: 'Other.dtsx' });
   assert.deepEqual(held(), natural.map(width => `${width}px`), 'another package measures again');
+});
+
+test('a held Custom draft is dropped when a detail read moves the History tab to another package', t => {
+  const dom = detailDOM(), orders = [];
+  const view = mountHistory(dom.root, { metadata, actions: { toggle() {}, order: changes => orders.push(changes), retry() {},
+    previous() {}, next() {}, latest() {} }, executionId: '17',
+    navigation: { appBase: navigation.appBase, origin: navigation.origin, metadata, selection: defaultSelection(metadata) } });
+  t.after(() => view.dispose());
+  const query = defaults(), execution = { execution_id: '17', folder_name: 'Folder', project_name: 'Project',
+    package_name: 'Main.dtsx' };
+  const show = (packageName, shownQuery = query) => view.render({ open: true, phase: 'ready', page: page(shownQuery),
+    query: shownQuery, pageNumber: 1,
+    hasPrevious: false, hasNext: false, error: null, stale: false, notice: '' }, false, true,
+    { ...execution, package_name: packageName });
+  show('Main.dtsx');
+  const boxes = () => dom.get('history-choices').children.map(label => label.firstChild);
+  const applied = boxes().filter(input => input.checked).map(input => input.value);
+  const header = dom.get('history-header-execution_id'), press = (type, target, key) => {
+    const event = new Event(type); Object.defineProperty(event, 'target', { value: target });
+    if (key) Object.defineProperty(event, 'key', { value: key });
+    dom.document.dispatchEvent(event);
+  };
+  dom.get('history-custom').dispatchEvent(new Event('click'));
+  for (const input of boxes()) input.checked = input.value === '4';
+  press('pointerdown', header); dom.get('history-status-options').hidePopover();
+  assert.deepEqual(orders, [], 'the draft is held for the header');
+  show('Other.dtsx');
+  press('keydown', dom.document.body ?? header, 'Tab');
+  assert.deepEqual(orders, [], "the old package's draft is not sent to the new one");
+  assert.deepEqual(boxes().filter(input => input.checked).map(input => input.value), applied);
+  // A refresh that lands between the press and the dismissal drops the draft as well.
+  dom.get('history-custom').dispatchEvent(new Event('click'));
+  for (const input of boxes()) input.checked = input.value === '4';
+  press('pointerdown', header);
+  show('Main.dtsx');
+  dom.get('history-status-options').hidePopover();
+  press('keydown', header, 'Tab'); header.dispatchEvent(new Event('click'));
+  assert.equal(orders.some(changes => changes.status !== undefined), false, 'no request carries the old draft');
+  assert.deepEqual(boxes().filter(input => input.checked).map(input => input.value), applied);
+  // So does another query in the same package, and a press that is then cancelled sends nothing on the next key.
+  for (const [packageName, nextQuery, end] of [['Main.dtsx', { ...query }, 'pointercancel'], ['Other.dtsx', query, 'pointercancel'],
+    ['Main.dtsx', { ...query }, null]]) {
+    dom.get('history-custom').dispatchEvent(new Event('click'));
+    for (const input of boxes()) input.checked = input.value === '4';
+    press('pointerdown', header);
+    show(packageName, nextQuery);
+    if (end) press(end, header);
+    else dom.get('history-status-options').hidePopover();
+    press('keydown', header, 'Tab'); press('focusin', dom.get('history-limit'));
+    if (dom.get('history-status-options').matches(':popover-open')) dom.get('history-status-options').hidePopover();
+    assert.equal(orders.some(changes => changes.status !== undefined), false, `${packageName} ${end}: no old draft`);
+  }
+  // A change of scope ends the press at once: the next focus move closes Custom without any other event.
+  dom.get('history-custom').dispatchEvent(new Event('click'));
+  press('pointerdown', header);
+  show('Other.dtsx');
+  press('focusin', dom.get('history-limit'));
+  assert.equal(dom.get('history-status-options').matches(':popover-open'), false);
+  // A held draft is dropped when the panel hides, and survives a refresh of the same query and scope.
+  const hold = () => {
+    dom.get('history-custom').dispatchEvent(new Event('click'));
+    for (const input of boxes()) input.checked = input.value === '4';
+    press('pointerdown', header); dom.get('history-status-options').hidePopover();
+  };
+  const render = (open, shownQuery = query) => view.render({ open, phase: 'ready', page: page(shownQuery), query: shownQuery,
+    pageNumber: 1, hasPrevious: false, hasNext: false, error: null, stale: false, notice: '' }, false, true,
+  { ...execution, package_name: 'Other.dtsx' });
+  orders.length = 0;
+  hold(); render(false); render(true); header.dispatchEvent(new Event('click'));
+  assert.equal(orders.at(-1).status, undefined, 'a hidden panel drops the draft');
+  orders.length = 0;
+  hold(); render(true); header.dispatchEvent(new Event('click'));
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].status, '4', 'a refresh of the same view keeps the draft for its header');
+  assert.equal(orders[0].sort, 'execution_id');
+});
+
+test('a History chart registration that fails leaves no listener of the History view behind', t => {
+  const count = activeListeners(t), dom = detailDOM(), before = count();
+  const plot = dom.get('history-chart-plot'), add = plot.addEventListener.bind(plot);
+  plot.addEventListener = (type, ...rest) => { if (type === 'focusin') throw new Error('late'); return add(type, ...rest); };
+  const mount = root => mountHistory(root, { metadata, actions: { toggle() {}, order() {}, retry() {},
+    previous() {}, next() {}, latest() {} }, executionId: '17',
+    navigation: { appBase: navigation.appBase, origin: navigation.origin, metadata, selection: defaultSelection(metadata) } });
+  assert.throws(() => mount(dom.root), /late/);
+  assert.equal(count(), before);
+  // The chart's last registration, after its interaction mounted.
+  const other = detailDOM(), toggle = other.get('history-chart-toggle');
+  toggle.addEventListener = () => { throw new Error('late'); };
+  assert.throws(() => mount(other.root), /late/);
+  assert.equal(count(), before);
 });
 
 function screenDOM(t, search) {

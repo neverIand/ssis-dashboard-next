@@ -4,7 +4,7 @@ import test from 'node:test';
 import { expectStyle, loadStylesheet } from './css-rules.js';
 import { mountFilters } from '../src/filters.js';
 import { ApiError } from '../src/api.js';
-import { deferred, envelope, metadata } from './fixtures.js';
+import { activeListeners, deferred, envelope, metadata } from './fixtures.js';
 import { filtersDOM } from './filters-dom.js';
 import { parseSelection } from '../src/selection.js';
 import { readOverviewReturn } from '../src/detail-navigation.js';
@@ -451,14 +451,14 @@ test('table headers toggle aria-sort, additional keys remain visible and page si
   const id = get('[data-sort="execution_id"]'), created = get('[data-sort="created_at"]');
   assert.equal(id.parentElement.getAttribute('aria-sort'), 'descending');
   created.click(); assert.equal(created.parentElement.getAttribute('aria-sort'), 'descending');
-  assert.equal(id.parentElement.getAttribute('aria-sort'), 'none');
+  assert.equal(id.parentElement.getAttribute('aria-sort'), null);
   created.click(); assert.equal(created.parentElement.getAttribute('aria-sort'), 'ascending');
   for (const key of ['ended_at','environment','logging_level']) {
     const sort = get('[data-order="sort"]'); sort.value = `${key}:asc`; sort.dispatchEvent(new Event('change'));
     assert.equal(dom.applied.at(-1).sort, key);
     assert.equal(get('[data-order="sort"]').value, `${key}:asc`);
     assert.ok(get('[data-order="sort"]').children.some(option => option.value === `${key}:asc` && /Ended|Environment|Logging level/.test(option.textContent)));
-    assert.equal(created.parentElement.getAttribute('aria-sort'), 'none');
+    assert.equal(created.parentElement.getAttribute('aria-sort'), null);
   }
   size.value = '100'; size.dispatchEvent(new Event('change'));
   assert.equal(dom.applied.at(-1).limit, 100);
@@ -639,6 +639,8 @@ test('a fragment-only history entry keeps the applied selection; a changed query
   assert.equal(dom.applied.length, applied + 1);
   assert.deepEqual([...dom.applied.at(-1).status], [2]);
   dom.restore('?status=bad'); assert.equal(dom.applied.at(-1), null);
+  // No selection is applied, so no column is marked sorted.
+  for (const button of dom.root.querySelectorAll('[data-sort]')) assert.equal(button.parentElement.getAttribute('aria-sort'), null);
   dom.window.dispatchEvent(new Event('popstate'));
   assert.equal(dom.applied.at(-1), null, 'an invalid URL is still reported on every entry');
 });
@@ -748,4 +750,42 @@ test('the capped 180-day preset leaves the flow while the remaining presets keep
   await expectStyle(assert, sheet, '.creation-presets > button', 'white-space', 'nowrap');
   await expectStyle(assert, sheet, '.catalog-choice[aria-pressed="true"]', 'background', 'var(--sd-action-soft)');
   await expectStyle(assert, sheet, '[hidden]', 'display', 'none !important');
+});
+
+test('a filter mount missing a node throws and leaves no listener behind', t => {
+  const count = activeListeners(t);
+  // The form's main nodes are checked first; a panel control missing later fails after other listeners were added.
+  for (const [missing, error] of [['[data-order-notice]', /Missing filter markup/], ['[data-recover-filters]', /Missing filter markup/],
+    ['[data-filter-label="folder"]', /Missing filter markup/], ['[data-open-filter="created"]', /Missing filter markup/],
+    ['[data-package-status]', /Missing filter markup/], ['[data-catalog-more="project"]', /Missing filter markup/],
+    ['[data-use-range]', /Missing created range markup/], ['[data-time-help]', /Missing created range markup/],
+    ['[data-custom-window]', /Missing created range markup/], ['[data-time-fields]', /Missing created range markup/],
+    ['[data-occurrence-label="from"]', /Missing created range markup/], ['[data-occurrence-label="to"]', /Missing created range markup/],
+    ...['from', 'to'].flatMap(key => ['0', '1'].map(value => [`#${key}-occurrence option ${value}`, /Missing created range markup/])),
+    ['[data-status-done]', TypeError]]) {
+    const dom = filtersDOM(settings, ''), form = dom.root.querySelector('#overview-filters');
+    const option = /^(#\w+-occurrence) option (\d)$/.exec(missing);
+    if (option) {
+      const select = form.querySelector(option[1]);
+      select.children = select.children.filter(node => node.value !== option[2]);
+    }
+    for (const node of [dom.root, form]) {
+      const query = node.querySelector.bind(node);
+      node.querySelector = selector => selector === missing ? null : query(selector);
+    }
+    const before = count();
+    assert.throws(() => mountFilters(dom.root, { metadata: settings, appBase: '/dashboard/app/', api: { get: async () => envelope() } }),
+      error, missing);
+    assert.equal(count(), before, `${missing}: every listener is removed`);
+  }
+});
+
+test('a filter mount whose first apply throws reports that error and leaves no listener or observer behind', t => {
+  const count = activeListeners(t), dom = filtersDOM(settings, ''), before = count(), observed = [];
+  dom.window.ResizeObserver = class { observe() {} disconnect() { observed.push('disconnected'); } };
+  const failure = new Error('applied failed');
+  assert.throws(() => mountFilters(dom.root, { metadata: settings, appBase: '/dashboard/app/',
+    api: { get: async () => envelope() }, onApplied: () => { throw failure; } }), error => error === failure);
+  assert.equal(count(), before);
+  assert.deepEqual(observed, ['disconnected']);
 });

@@ -8,15 +8,22 @@ import { catalogName, createSelectionSession, packageNameUnits, SelectionError, 
   from './selection.js';
 import { rangeLabel } from './time-range.js';
 import { mountClearButton, positionPopover } from './ui.js';
+import { mountParts, requireNodes } from './mount-parts.js';
 
 // Enter that confirms an input-method candidate (isComposing, or keyCode 229) is not a submit.
 const submitKey = event => event.key === 'Enter' && !event.isComposing && event.keyCode !== 229;
 
-export function mountFilters(root, { metadata, api, appBase, onApplied = () => {}, effectiveWindow = () => null,
+// The main nodes are checked before anything listens; a mount that still throws removes what it added.
+export function mountFilters(root, options) {
+  return mountParts(own => buildFilters(root, options, own));
+}
+
+function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effectiveWindow = () => null,
   serverTime = () => null,
-  isRefreshPaused }) {
+  isRefreshPaused }, own) {
   const document = root.ownerDocument, window = document.defaultView;
   const form = root.querySelector('#overview-filters');
+  requireNodes('filter form', form);
   const get = selector => form.querySelector(selector);
   const fieldset = get('fieldset'), notice = get('[data-filter-notice]');
   const reset = get('[data-reset-filters]');
@@ -24,6 +31,14 @@ export function mountFilters(root, { metadata, api, appBase, onApplied = () => {
   const order = Object.fromEntries(['sort', 'limit']
     .map(key => [key, root.querySelector(`[data-order="${key}"]`)]));
   const orderNotice = root.querySelector('[data-order-notice]');
+  requireNodes('filter', fieldset, notice, reset, recover, status, order.sort, order.limit, orderNotice,
+    ...['folder', 'project', 'package', 'status', 'created'].flatMap(key => [get(`[data-filter-label="${key}"]`),
+      get(`[data-open-filter="${key}"]`), get(`[data-filter-panel="${key}"]`)]),
+    // Panel controls used only once a panel opens are checked now too, so a page never fails on first use.
+    get('#package-name'), get('[data-package-status]'), get('[data-apply-package]'), get('[data-status-done]'),
+    ...['folder', 'project', 'package'].map(key => get(`[data-clear-picker="${key}"]`)),
+    ...['folder', 'project'].flatMap(key => [get(`#${key}-search`), ...['catalog-choices', 'catalog-status', 'catalog-more',
+      'catalog-retry', 'exact-scope', 'all-scope'].map(name => get(`[data-${name}="${key}"]`))]));
   const headers = [...root.querySelectorAll('[data-sort]')];
   const sortNames = { execution_id: 'ID', created_at: 'Created', started_at: 'Started', ended_at: 'Ended',
     project_name: 'Project', package_name: 'Entry package', environment: 'Environment', status: 'Status',
@@ -31,10 +46,12 @@ export function mountFilters(root, { metadata, api, appBase, onApplied = () => {
   const session = createSelectionSession(metadata), removers = [];
   const pickers = new Map();
   const geometry = new window.ResizeObserver(position);
+  own(() => geometry.disconnect());
   let opened = null, searchTimer = null;
   function listen(element, event, handler) {
     element.addEventListener(event, handler);
-    removers.push(() => element.removeEventListener(event, handler));
+    const remove = () => element.removeEventListener(event, handler);
+    removers.push(remove); own(remove);
   }
   order.sort.replaceChildren(...metadata.execution_sorts.flatMap(key => ['desc', 'asc'].map(direction => {
     const option = document.createElement('option');
@@ -87,8 +104,10 @@ export function mountFilters(root, { metadata, api, appBase, onApplied = () => {
     for (const button of headers) {
       const supported = metadata.execution_sorts.includes(button.dataset.sort);
       button.disabled = !supported;
-      button.parentElement.setAttribute('aria-sort', !supported || button.dataset.sort !== selection.sort ? 'none'
-        : selection.direction === 'asc' ? 'ascending' : 'descending');
+      // Only the sorted column carries aria-sort (WAI-ARIA sortable table pattern).
+      if (supported && button.dataset.sort === selection.sort) {
+        button.parentElement.setAttribute('aria-sort', selection.direction === 'asc' ? 'ascending' : 'descending');
+      } else button.parentElement.removeAttribute('aria-sort');
     }
     orderNotice.textContent = '';
     onApplied(selection, options);
@@ -188,6 +207,7 @@ export function mountFilters(root, { metadata, api, appBase, onApplied = () => {
         }
       } });
     const searchNow = () => { void owner.search(search.value, key === 'project' ? session.applied.folder : null); };
+    own(owner);
     pickers.set(key, {
       cancel: owner.cancel, dispose: owner.dispose,
       open() {
@@ -334,20 +354,21 @@ export function mountFilters(root, { metadata, api, appBase, onApplied = () => {
   });
   function restore({ reusePage = true } = {}) {
     close({ commitStatus: false });
-    try {
-      const selection = session.restore(window.location.search);
-      fieldset.disabled = false; reset.disabled = false; recover.hidden = true;
-      for (const control of Object.values(order)) control.disabled = false;
-      showDraft(); writeUrl(selection, true); showApplied(selection, { restore: reusePage });
-    } catch (error) {
+    // Only reading the URL can fail as an invalid filter; a rendering error is not reported as one.
+    let selection;
+    try { selection = session.restore(window.location.search); } catch (error) {
       fieldset.disabled = true; recover.hidden = false;
       for (const control of Object.values(order)) control.disabled = true;
-      for (const button of headers) button.disabled = true;
+      for (const button of headers) { button.disabled = true; button.parentElement.removeAttribute('aria-sort'); }
       orderNotice.textContent = '';
       notice.textContent = `${error instanceof SelectionError ? error.message
         : 'Filters could not be restored.'} Reset invalid filters to start again.`;
       onApplied(null);
+      return;
     }
+    fieldset.disabled = false; reset.disabled = false; recover.hidden = true;
+    for (const control of Object.values(order)) control.disabled = false;
+    showDraft(); writeUrl(selection, true); showApplied(selection, { restore: reusePage });
   }
   listen(recover, 'click', () => { window.history.replaceState(window.history.state, '', appBase); restore({ reusePage: false }); });
   // A fragment-only history entry leaves the applied selection in place: nothing to restore or reload.

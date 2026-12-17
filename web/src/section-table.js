@@ -8,6 +8,9 @@ import { mountParts, requireNodes } from './mount-parts.js';
 // Own the DOM lifetime; adapters supply cells, filters and wording, never requests. The adapter's `build` receives
 // the shared table and returns its view; a table whose markup lacks a node, or whose adapter throws, leaves nothing
 // mounted.
+// Queries hold plain values; a refresh may publish an equal copy.
+const sameQuery = (a, b) => a === b || (a && b && Object.keys({ ...a, ...b }).every(key => a[key] === b[key]));
+
 export function mountSectionTable(root, { metadata, actions }, {
   resource, columns, identity, sorts = [], enabled = true, capability = false,
   controlNames = ['toggle', 'retry', 'previous', 'next', 'latest', 'limit', 'scroll'],
@@ -30,12 +33,16 @@ export function mountSectionTable(root, { metadata, actions }, {
     // the sticky header's fit is checked.
     const widths = holdWidths ? own(holdColumnWidths(table)) : null;
     const viewport = own(mountTableViewport(table, scroll, panel.querySelector('.table-toolbar')));
+    // A page move reveals its new page; a new page size counts as one and may change the query once. Any other new
+    // query (a filter, or a scope chosen while a move loads) drops the pending reveal.
+    let expectQuery = false;
     const order = own(mountTableOrder(root, { resource, metadata, onOrder(changes) {
-      if (changes.limit !== undefined && changes.limit !== state.query.limit) viewport.pageChange();
+      expectQuery = changes.limit !== undefined && changes.limit !== state.query.limit;
+      if (expectQuery) viewport.pageChange();
       else viewport.cancelPageChange();
       actions.order(changes);
     }, sorts }));
-    let rendered = null, renderedStart = null, state = null, busy = true;
+    let rendered = null, renderedStart = null, renderedScope = null, state = null, busy = true;
     const element = (tag, value, className) => {
       const node = document.createElement(tag);
       if (value !== undefined) node.textContent = value;
@@ -54,7 +61,7 @@ export function mountSectionTable(root, { metadata, actions }, {
         retrying = true; retryQuery = state?.query ?? null;
       }
       if (['previous', 'next', 'latest'].includes(key) && !busy && !panel.hidden
-          && controls[key].getAttribute('aria-disabled') !== 'true') viewport.pageChange();
+          && controls[key].getAttribute('aria-disabled') !== 'true') { expectQuery = false; viewport.pageChange(); }
       actions[key](event);
     });
     function empty(message) {
@@ -84,7 +91,16 @@ export function mountSectionTable(root, { metadata, actions }, {
       get busy() { return busy; },
     });
     return {
+      // An explicit new read of the same query (Load history, a restored URL) is not the page move either.
+      cancelPageChange() { expectQuery = false; viewport.cancelPageChange(); },
       render(nextState, isBusy, authorized, executionStart = null) {
+        // The view's scope counts as part of the query: a detail read may move History to another package.
+        const scope = typeof holdWidths === 'function' ? JSON.stringify(holdWidths(executionStart)) : null;
+        if (state && (!sameQuery(nextState.query, state.query) || scope !== renderedScope)) {
+          if (expectQuery) expectQuery = false;
+          else viewport.cancelPageChange();
+        }
+        renderedScope = scope;
         state = nextState;
         busy = isBusy;
         const focused = document.activeElement, rowFocused = body.contains(focused), panelFocused = panel.contains(focused);
@@ -92,7 +108,8 @@ export function mountSectionTable(root, { metadata, actions }, {
         if (capability) get('unavailable').hidden = enabled;
         view.availability?.();
         panel.hidden = !state.open || !permitted;
-        if (panel.hidden) view.hide?.();
+        // A move whose section was hidden, busy or not, no longer reveals anything when it comes back.
+        if (panel.hidden) { expectQuery = false; viewport.cancelPageChange(); view.hide?.(); }
         const disabled = [retry, previous, next, latest, ...(view.disabled ?? [])];
         for (const node of disabled) {
           node.disabled = panel.hidden;
@@ -107,8 +124,9 @@ export function mountSectionTable(root, { metadata, actions }, {
         if (pagingBusy) showRetry();
         table.setAttribute('aria-busy', String(busy));
         if (!pagingBusy) showRetry();
-        order.render(state.query, busy, panel.hidden);
-        view.filters?.(state);
+        // Nothing to order without a scope (standalone History before one loads): no sorted column, no controls.
+        order.render(state.query, busy, panel.hidden, state.unscoped === true);
+        view.filters?.(state, scope);
         notice.textContent = state.notice;
         const page = panel.hidden ? null : state.page;
         reserveSpace(!panel.hidden && state.phase === 'loading' && page === null, rendered !== null);
@@ -148,9 +166,7 @@ export function mountSectionTable(root, { metadata, actions }, {
         if (panel.hidden && panelFocused && permitted) toggle.focus({ preventScroll: true });
         else if (focused === retry && retry.hidden) (toggle.hidden ? scroll : toggle).focus({ preventScroll: true });
         else if (rowFocused && permitted) {
-          if (focusMode === 'removed') {
-            if (!focused.isConnected) scroll.focus({ preventScroll: true });
-          } else if (focusMode === 'moved') {
+          if (focusMode === 'moved') {
             if (document.activeElement !== focused) (focused.isConnected ? focused : scroll).focus({ preventScroll: true });
           } else {
             let hidden = !focused.isConnected;

@@ -51,6 +51,8 @@ export function mountChartInteraction(svg, { field, keys, node, select }) {
   };
   // Hover only previews (outline and native title); a click, focus or key selects, so it is not replaced on the way out.
   const listeners = [['click', pointed], ['focusin', pointed], ['keydown', keydown]];
-  for (const [event, handler] of listeners) svg.addEventListener(event, handler);
-  return () => { for (const [event, handler] of listeners) svg.removeEventListener(event, handler); };
+  const remove = () => { for (const [event, handler] of listeners) svg.removeEventListener(event, handler); };
+  // A registration that fails takes the ones before it back with it.
+  try { for (const [event, handler] of listeners) svg.addEventListener(event, handler); } catch (error) { remove(); throw error; }
+  return remove;
 }

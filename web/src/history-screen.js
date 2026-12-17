@@ -74,10 +74,13 @@ export function mountHistoryScreen(root) {
         status.hidden = refresh.hidden = toggle.hidden = idle;
       };
       fields.disabled = false; refresh.disabled = toggle.disabled = false;
-      const select = (value, push = true, keepDraft = false) => {
+      // `restart`: Load history reads the scope afresh, so a page move still loading gets no scroll; a scope refused
+      // here leaves that move alone.
+      const select = (value, push = true, keepDraft = false, restart = false) => {
         try {
           const drafts = keepDraft ? Object.fromEntries(Object.entries(controls).map(([key, input]) => [key, input.value])) : null;
           selection = historySelection(value, metadata); navigation.historySelection = selection; show();
+          if (restart) view.cancelPageChange();
           notice.textContent = persistent = '';
           if (drafts) for (const [key, input] of Object.entries(controls)) input.value = drafts[key];
           loaded = true; showIdle(false); showTitle();
@@ -100,7 +103,7 @@ export function mountHistoryScreen(root) {
         // Only an edited exact name gets the extension; a name restored from a link is kept as it was.
         const unchanged = selection.match === 'exact' && draft.package === selection.package;
         if (draft.match === 'exact' && !unchanged) draft.package = withPackageExtension(draft.package);
-        select({ ...selection, ...draft });
+        select({ ...selection, ...draft }, true, false, true);
       };
       // Without a valid scope, offer an empty Exact form and wait for Load history. URLs without match= keep meaning LIKE.
       const pop = event => {
@@ -111,6 +114,7 @@ export function mountHistoryScreen(root) {
         // A fragment-only history entry keeps the same query: nothing to reload.
         if (event && search === shown) return;
         shown = search;
+        view.cancelPageChange();
         persistent = '';
         let scoped = null;
         try { scoped = scopedHistorySelection(search, metadata); } catch { persistent = invalid; }

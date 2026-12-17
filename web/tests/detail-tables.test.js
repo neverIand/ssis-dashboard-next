@@ -64,12 +64,12 @@ test('ID sorts without visible ID columns retain a readable combined sort choice
     assert.equal(run.calls.length, 3); assert.equal(run.calls.at(-1).params.sort, idKey);
     assert.equal(run.get(`${section}-sort`).value, `${idKey}:asc`);
     assert.ok(run.get(`${section}-sort`).children.some(option => option.value === `${idKey}:asc` && /ID ↑/.test(option.textContent)));
-    assert.equal(run.get(`${section}-header-${visibleKey}`).parentElement.getAttribute('aria-sort'), 'none');
+    assert.equal(run.get(`${section}-header-${visibleKey}`).parentElement.getAttribute('aria-sort'), null);
   }
   const run = mount(t, 'executables'); await settle();
   run.get('executables-header-statistics_id').dispatchEvent(new Event('click')); await settle();
   assert.equal(run.calls.at(-1).params.sort, 'statistics_id');
-  assert.equal(run.get('executables-header-started_at').parentElement.getAttribute('aria-sort'), 'none');
+  assert.equal(run.get('executables-header-started_at').parentElement.getAttribute('aria-sort'), null);
 });
 
 for (const section of sections) test(`${section}: page-size select preserves a nonstandard metadata default`, async t => {

@@ -380,8 +380,10 @@ main {
 }
 /* Sortable column headers in the overview and detail tables. */
 :is([data-execution-table], .detail-table) th button { min-height: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; }
-:is([data-execution-table], .detail-table) th[aria-sort="ascending"] button::after { content: ' ↑'; }
-:is([data-execution-table], .detail-table) th[aria-sort="descending"] button::after { content: ' ↓'; }
+/* The arrow is decoration: aria-sort states the order, and the empty alternative keeps it out of the button's name
+   (browsers without the alternative syntax keep the first declaration). */
+:is([data-execution-table], .detail-table) th[aria-sort="ascending"] button::after { content: ' ↑'; content: ' ↑' / ''; }
+:is([data-execution-table], .detail-table) th[aria-sort="descending"] button::after { content: ' ↓'; content: ' ↓' / ''; }
 
 .filter-fields {
   margin: 0;

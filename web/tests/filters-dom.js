@@ -20,7 +20,8 @@ class Control extends EventTarget {
     return this.queries.get(selector) ?? (selector === 'input:checked' ? this.children.filter(node => node.checked) : this.children);
   }
   setAttribute(key, value) { this.attributes.set(key, String(value)); }
-  getAttribute(key) { return this.attributes.get(key); }
+  getAttribute(key) { return this.attributes.get(key) ?? null; }
+  removeAttribute(key) { this.attributes.delete(key); }
   closest(selector) {
     return selector.split(', ').some(part => {
       const key = { '[data-selection-link]':'selectionLink', '[data-sort]':'sort', '[data-execution-link]':'executionLink',

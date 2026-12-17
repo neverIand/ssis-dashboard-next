@@ -139,13 +139,13 @@ test('shared table detects focused content hidden inside a retained row', t => {
   assert.equal(run.document.activeElement, run.scroll);
 });
 
-for (const focusMode of ['moved', 'removed']) test(`shared table preserves the ${focusMode} row-focus policy`, t => {
-  const run = mount(t, { focusMode });
+test('shared table keeps focus on a moved row and falls back to the region when it goes', t => {
+  const run = mount(t, { focusMode: 'moved' });
   run.view.render(state([{ id: '1' }, { id: '2' }]), false, true);
   const summary = run.rows.get('2').summary;
   summary.focus();
   run.view.render(state([{ id: '2' }, { id: '1' }]), false, true);
-  assert.equal(run.document.activeElement, focusMode === 'moved' ? summary : null);
+  assert.equal(run.document.activeElement, summary);
   summary.focus();
   run.view.render(state([{ id: '1' }]), false, true);
   assert.equal(run.document.activeElement, run.scroll);
@@ -399,6 +399,24 @@ for (const resource of ['executables', 'children', 'events', 'parameters', 'over
     await Promise.resolve();
     assert.equal(measured.calls.length, 3, 'the unchanged Rows value is not a page change');
 
+    // Another query that arrives while a move loads (a filter, a scope, Back) drops that move's reveal.
+    click(dom.get(`${resource}-next`));
+    view.render(readyState({ query: { limit: 25 }, page: null, phase: 'loading' }), true, true);
+    view.render(readyState({ query: { limit: 25, scope: 'other' } }), false, true);
+    await Promise.resolve();
+    assert.equal(measured.calls.length, 3, "a new query does not take the page move's reveal");
+    limit.value = '50'; limit.dispatchEvent(new Event('change'));
+    view.render(readyState({ query: { limit: 50, scope: 'other' }, page: null, phase: 'loading' }), true, true);
+    view.render(readyState({ query: { limit: 50 } }), false, true);
+    await Promise.resolve();
+    assert.equal(measured.calls.length, 3, 'only the new page size itself counts as the move');
+    // A section hidden while its move loads, busy or not, reveals nothing when it is shown again.
+    click(dom.get(`${resource}-next`));
+    view.render(readyState({ query: { limit: 50 }, open: false, page: null, phase: 'loading' }), true, true);
+    view.render(readyState({ query: { limit: 50 }, pageNumber: 2 }), false, true);
+    await Promise.resolve();
+    assert.equal(measured.calls.length, 3, 'a hidden move is cancelled');
+
     click(next);
     view.render(readyState({ phase: 'error', error: { message: 'Failed.' } }), false, true);
     view.render(readyState(), false, true);
@@ -431,4 +449,44 @@ test('rejected busy paging keeps the current scroll position and focus', async t
   assert.equal(scroll.scrollLeft, 28);
   assert.equal(scroll.scrollTop, 16);
   assert.equal(dom.document.activeElement, next);
+});
+
+test('order controls go off only for an unscoped table, not for a loaded one left idle by a failed read', t => {
+  const dom = detailDOM();
+  const actions = Object.fromEntries(['toggle', 'retry', 'previous', 'next', 'latest', 'order'].map(key => [key, () => {}]));
+  const view = mountSectionTable(dom.root, { metadata: timelineMetadata(), actions }, { resource: 'history', columns: 7,
+    identity: 'execution_id', sorts: [{ key: 'execution_id', label: 'Execution', header: true }] },
+    () => ({ loading: 'Loading…', notLoaded: 'Not loaded.', previousPage: 'Previous page shown.',
+      emptyMessage: () => 'Empty.', pageInfo: () => 'Page loaded.' }));
+  t.after(view.dispose);
+  const header = dom.get('history-header-execution_id'), limit = dom.get('history-limit');
+  const query = { limit: 50, sort: 'execution_id', direction: 'desc' };
+  view.render(readyState({ query, page: null, phase: 'idle', error: { code: 'timeout' } }), false, true);
+  assert.deepEqual([header.disabled, limit.disabled, header.parentElement.getAttribute('aria-sort')], [false, false, 'descending']);
+  view.render(readyState({ query, page: null, phase: 'idle', unscoped: true }), false, true);
+  assert.deepEqual([header.disabled, limit.disabled, header.parentElement.getAttribute('aria-sort')], [true, true, null]);
+  header.dispatchEvent(new Event('click'));
+  assert.equal(header.parentElement.getAttribute('aria-sort'), null, 'a refused press does not mark the column again');
+});
+
+test('a page move drops its reveal when the view moves to another scope under an equal query', async t => {
+  const dom = detailDOM(), table = dom.get('history-table'), scroll = dom.get('history-scroll');
+  const measured = geometry(dom.window, table, scroll, dom.get('history-toolbar'));
+  const actions = Object.fromEntries(['toggle', 'retry', 'previous', 'next', 'latest', 'order'].map(key => [key, () => {}]));
+  const view = mountSectionTable(dom.root, { metadata: timelineMetadata(), actions }, { resource: 'history', columns: 1,
+    identity: 'id', holdWidths: execution => execution && [execution.package_name] },
+    () => ({ loading: 'Loading…', notLoaded: 'Not loaded.', previousPage: 'Previous page shown.',
+      emptyMessage: () => 'Empty.', pageInfo: () => 'Page loaded.' }));
+  t.after(view.dispose);
+  view.render(readyState(), false, true, { package_name: 'A.dtsx' });
+  click(dom.get('history-next'));
+  view.render(readyState({ page: null, phase: 'loading' }), true, true, { package_name: 'A.dtsx' });
+  view.render(readyState(), false, true, { package_name: 'B.dtsx' });
+  await Promise.resolve();
+  assert.equal(measured.calls.length, 0, "the other package's page one is not the move's page");
+  click(dom.get('history-next'));
+  view.render(readyState({ page: null, phase: 'loading' }), true, true, { package_name: 'B.dtsx' });
+  view.render(readyState({ pageNumber: 2 }), false, true, { package_name: 'B.dtsx' });
+  await Promise.resolve();
+  assert.equal(measured.calls.length, 1, 'a move within the scope is still revealed');
 });
