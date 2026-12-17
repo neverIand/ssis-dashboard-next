@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ApiError } from '../src/api.js';
 import { createDetailLoader } from '../src/detail.js';
@@ -14,7 +15,7 @@ import { parameterPage, parameterRow } from './parameter-fixture.js';
 import { overrideMetadata, overridePage, overrideRow } from './override-fixture.js';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
-const metadata = overrideMetadata(), query = { section: 'overrides', limit: 50 };
+const metadata = overrideMetadata(), query = { section: 'overrides', limit: 50, sort: 'property_id', direction: 'asc' };
 const display = createDisplay({ timeZone: metadata.display_timezone });
 const response = (resource, { params } = {}) => resource.endsWith('/values') ? (params.section === 'overrides' ? overridePage() : parameterPage())
   : resource.endsWith('/events') ? eventPage() : resource.endsWith('/children') ? childPage()
@@ -34,10 +35,41 @@ function screen(t, get = async (...args) => response(...args), { hash = '', ...o
 }
 const click = (dom, key) => dom.get(key).dispatchEvent(new Event('click'));
 
-test('overrides use a bounded property-ID order and cannot borrow parameter section or sort controls', () => {
-  assert.deepEqual(overrideQuery({ limit: 8 }, metadata), { section: 'overrides', limit: 8 });
-  for (const changes of [{ limit: 0 }, { limit: 201 }, { limit: 1.5 }, { section: 'parameters' }, { sort: 'property_path' }, { direction: 'asc' }]) {
+test('overrides name a property ID or path order in either direction and cannot borrow parameter section, scope or sorts', () => {
+  for (const sort of ['property_id', 'property_path']) {
+    for (const direction of ['asc', 'desc']) {
+      assert.deepEqual(overrideQuery({ limit: 8, sort, direction }, metadata), { section: 'overrides', limit: 8, sort, direction });
+    }
+  }
+  for (const changes of [{ limit: 0 }, { limit: 201 }, { limit: 1.5 }, { section: 'parameters' }, { sort: undefined },
+    { direction: undefined }, { sort: 'name' }, { sort: 'object_type' }, { sort: 'Property_Path' }, { direction: 'DESC' },
+    { scope: 'package' }]) {
     assert.throws(() => overrideQuery({ ...query, ...changes }, metadata));
+  }
+});
+
+test('the override reader checks ID order in either direction and leaves path order to the catalog collation', () => {
+  const read = (specs, sort, direction, meta = {}) => readOverridePage(overridePage(specs.map(([id, path = `p${id}`]) =>
+    overrideRow(id, { property_path: path })), { sort, direction, ...meta }), '17', { ...query, sort, direction }, metadata, display);
+  assert.doesNotThrow(() => read([['1'], ['2'], ['4']], 'property_id', 'asc'));
+  assert.doesNotThrow(() => read([['4'], ['2'], ['1']], 'property_id', 'desc'));
+  for (const [ids, direction] of [[['2', '1'], 'asc'], [['1', '2'], 'desc'], [['2', '2'], 'asc'], [['2', '2'], 'desc']]) {
+    assert.throws(() => read(ids.map(id => [id]), 'property_id', direction), ApiError);
+  }
+  // Paths compare under the catalog's collation (case, accents, trailing spaces), so differing paths may come in any
+  // sequence; identical ones tie under every collation and their IDs must follow the direction.
+  for (const direction of ['asc', 'desc']) {
+    assert.doesNotThrow(() => read([['2', '\\b'], ['1', '\\B '], ['3', '\\a']], 'property_path', direction));
+  }
+  // Identical paths separated by a collation-equal one still go by ID.
+  assert.doesNotThrow(() => read([['1', 'same'], ['3', 'Same'], ['2', 'same']], 'property_path', 'asc'));
+  assert.throws(() => read([['1', 'same'], ['3', 'Same'], ['2', 'same']], 'property_path', 'desc'), ApiError);
+  assert.throws(() => read([['2', 'same'], ['3', 'Same'], ['1', 'same']], 'property_path', 'asc'), ApiError);
+  assert.doesNotThrow(() => read([['2', 'same'], ['3', 'Same'], ['1', 'same']], 'property_path', 'desc'));
+  assert.throws(() => read([['1', 'same'], ['3', 'same']], 'property_path', 'desc'), ApiError);
+  assert.doesNotThrow(() => read([['1', 'same'], ['3', 'same']], 'property_path', 'asc'));
+  for (const meta of [{ sort: 'property_id' }, { direction: 'desc' }]) {
+    assert.throws(() => read([['1']], 'property_path', 'asc', meta), ApiError);
   }
 });
 
@@ -106,7 +138,7 @@ test('parameters and overrides page independently within one six-read serial ref
   assert.deepEqual(run.calls.slice(start).map(call => call.params?.section ?? call.resource.split('/').at(-1)),
     ['17','executables','children','events','parameters','overrides']);
   assert.deepEqual(run.calls.at(-1).params, { ...query, cursor: 'overrides-next' }); assert.equal(peak, 1);
-  await run.owner.section('overrides').order({ limit: 8 }); assert.deepEqual(run.calls.at(-1).params, { section: 'overrides', limit: 8 });
+  await run.owner.section('overrides').order({ limit: 8 }); assert.deepEqual(run.calls.at(-1).params, { ...query, limit: 8 });
   assert.equal(run.state.parameters.pageNumber, 2); await run.owner.section('overrides').next(); await run.owner.section('overrides').previous();
   await run.owner.section('overrides').latest(); assert.equal(run.state.overrides.pageNumber, 1);
 });
@@ -258,4 +290,70 @@ test('policy violations clear previous override DOM text and invalid sizes/busy 
   mode = 'invalid'; click(dom, 'detail-refresh'); await flush(); assert.doesNotMatch(dom.overrideBody.textContent, /1\.2300|forbidden-override-canary/);
   assert.equal(dom.field('package').textContent, 'Main.dtsx'); dom.mounted.dispose(); const closed = dom.calls.length;
   click(dom, 'overrides-toggle'); assert.equal(dom.calls.length, closed); assert.equal(dom.overrideBody.textContent, '');
+});
+
+test('the Property header sorts by path and toggles direction; the Sort select also orders by property ID', async t => {
+  const dom = screen(t, async (resource, options) => options.params?.section === 'overrides'
+    ? overridePage([overrideRow('1')], { sort: options.params.sort, direction: options.params.direction }) : response(resource, options));
+  await flush(); click(dom, 'overrides-toggle'); await flush();
+  const header = dom.get('overrides-header-property_path'), select = dom.get('overrides-sort');
+  const sorted = () => header.parentElement.getAttribute('aria-sort');
+  assert.deepEqual(dom.calls.at(-1).params, query); assert.equal(sorted(), null); assert.equal(select.value, 'property_id:asc');
+  for (const [direction, expected] of [['asc', 'ascending'], ['desc', 'descending'], ['asc', 'ascending']]) {
+    header.focus(); click(dom, 'overrides-header-property_path'); await flush();
+    assert.deepEqual(dom.calls.at(-1).params, { ...query, sort: 'property_path', direction });
+    assert.equal(sorted(), expected); assert.equal(select.value, `property_path:${direction}`);
+    assert.equal(dom.get('overrides-status').textContent, 'Page 1 · 1 overrides');
+    assert.equal(dom.document.activeElement, header);
+  }
+  select.value = 'property_id:desc'; select.dispatchEvent(new Event('change')); await flush();
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, direction: 'desc' });
+  assert.equal(sorted(), null); assert.equal(select.value, 'property_id:desc');
+  // From the ID order the header starts with the path ascending.
+  click(dom, 'overrides-header-property_path'); await flush();
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, sort: 'property_path', direction: 'asc' });
+});
+
+test('Overrides markup names the Property header button and a Sort select instead of a fixed-order tip', () => {
+  const template = readFileSync(new URL('../../dashboard/templates/app/execution.html', import.meta.url), 'utf8');
+  const panel = template.slice(template.indexOf('data-overrides-panel'), template.indexOf('data-detail-tab-panel="history"'));
+  assert.match(panel, /<label>Sort<select data-overrides-sort><\/select><\/label>/);
+  assert.match(panel, /<th scope="col"><button type="button" data-overrides-header-property_path>Property<\/button> \/ ID<\/th>/);
+  assert.doesNotMatch(panel, /Fixed order|aria-sort/);
+});
+
+test('a new order from page two starts page one, continues in that order, and an expired path cursor resets once keeping it', async t => {
+  let expire = false;
+  const run = setup(t, async (resource, options) => {
+    if (!resource.endsWith('/values')) return response(resource, options);
+    const { sort, direction, cursor } = options.params;
+    if (expire && cursor) throw new ApiError('http', { status: 400, code: 'cursor_expired' });
+    // Paths that do not follow the IDs, sorted in the requested direction: path asc 3, 1, 2 and desc 2, 1, 3.
+    const paths = { 1: 'pB', 2: 'pC', 3: 'pA' }, key = id => sort === 'property_path' ? paths[id] : Number(id);
+    const ids = ['1', '2', '3'].sort((a, b) => (key(a) < key(b) ? -1 : 1) * (direction === 'desc' ? -1 : 1));
+    const start = cursor ? Number(cursor.split(':').at(-1)) : 0, end = start + options.params.limit;
+    return overridePage(ids.slice(start, end).map(id => overrideRow(id, { property_path: paths[id] })),
+      { sort, direction, limit: options.params.limit, has_more: end < ids.length,
+        next_cursor: end < ids.length ? `${sort}:${direction}:${end}` : null });
+  });
+  const section = () => run.owner.section('overrides');
+  await run.owner.load(); await section().select();
+  assert.equal(run.state.overrides.error, null);
+  assert.deepEqual(run.state.overrides.page.data.map(row => row.property_id), ['1', '2', '3']);
+  assert.equal(run.state.overrides.page.meta.has_more, false); assert.equal(run.state.overrides.hasNext, false);
+  await section().order({ limit: 1 }); assert.equal(run.state.overrides.page.meta.limit, 1); await section().next();
+  assert.equal(run.state.overrides.pageNumber, 2); assert.equal(run.state.overrides.page.data[0].property_id, '2');
+  await section().order({ sort: 'property_path', direction: 'desc' });
+  assert.deepEqual(run.calls.at(-1).params, { ...query, limit: 1, sort: 'property_path', direction: 'desc' });
+  assert.equal(run.state.overrides.pageNumber, 1); assert.equal(run.state.overrides.page.data[0].property_id, '2');
+  await section().next();
+  assert.deepEqual(run.calls.at(-1).params, { ...query, limit: 1, sort: 'property_path', direction: 'desc', cursor: 'property_path:desc:1' });
+  assert.equal(run.state.overrides.pageNumber, 2); assert.equal(run.state.overrides.page.data[0].property_id, '1');
+  expire = true; const start = run.calls.length; await run.owner.refresh();
+  const reads = run.calls.slice(start).filter(call => call.resource.endsWith('/values')).map(call => call.params);
+  assert.deepEqual(reads, [{ ...query, limit: 1, sort: 'property_path', direction: 'desc', cursor: 'property_path:desc:1' },
+    { ...query, limit: 1, sort: 'property_path', direction: 'desc' }]);
+  assert.equal(run.state.overrides.pageNumber, 1); assert.equal(run.state.overrides.page.data[0].property_id, '2');
+  assert.match(run.state.overrides.notice, /override page link expired or is no longer valid\. Reset to page one\./);
+  assert.deepEqual(run.state.overrides.query, { ...query, limit: 1, sort: 'property_path', direction: 'desc' });
 });

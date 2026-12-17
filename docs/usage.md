@@ -90,6 +90,7 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 ### Parameters and overrides
 
 - Parameters open ordered by scope code (Project 20, Package 30, System 50, an unknown code at its numeric place), then by ID within each scope. The **Parameter** and **Scope** headers (or **Sort**) order by name or scope, and a second press reverses the order. Names compare as the catalog's collation does (with the usual case-insensitive collation, letter case and trailing spaces do not separate them); names that compare equal go by ID. A scope filter keeps the chosen order.
+- Overrides open ordered by property ID. The **Property** header orders them by property path and a second press reverses it; **Sort** also offers the property ID in either direction. Paths compare as the catalog's collation does; paths that compare equal go by ID.
 - **Redacted (sensitive)** hides a sensitive value; **NULL (unredacted)** and **(empty)** are real values. **Redacted (policy)** appears on Overrides when the server's override-value display is off; metadata then stays visible with a hint, and a sensitive value still shows as sensitive.
 - A value redacted by a later refresh disappears, including expanded text.
 - Values and paths stay out of the URL, browser history and storage.

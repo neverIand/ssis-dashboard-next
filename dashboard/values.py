@@ -9,8 +9,8 @@ from dashboard.validation import InvalidInput
 
 QUERY_PARAMETERS = ('limit', 'cursor', 'section', 'scope', 'sort', 'direction')
 SECTIONS = {'parameters': 'execution_parameter_id', 'overrides': 'property_id'}
-# Parameters sort by scope (object type) or name, each with the ID as tie-break; overrides keep one order.
-PARAMETER_SORTS = ('object_type', 'name')
+# Parameters sort by scope (object type) or name, overrides by property ID or path; the ID breaks ties.
+SORTS = {'parameters': ('object_type', 'name'), 'overrides': ('property_id', 'property_path')}
 PARAMETER_SCOPES = {name: code for code, name in wire.PARAMETER_OBJECT_TYPES.items()}
 
 
@@ -58,10 +58,9 @@ def value_page(value, values, config):
         identifier = inputs.identifier(value)
         if section not in SECTIONS:
             raise InvalidInput('Unsupported value section.')
-        default_sort = 'object_type' if section == 'parameters' else SECTIONS[section]
+        default_sort = SORTS[section][0]
         sort, direction = values.get('sort', default_sort), values.get('direction', 'asc')
-        if (sort not in (PARAMETER_SORTS if section == 'parameters' else (default_sort,))
-                or direction not in (('asc', 'desc') if section == 'parameters' else ('asc',))):
+        if sort not in SORTS[section] or direction not in ('asc', 'desc'):
             raise InvalidInput('Unsupported value order.')
         limit = inputs.integer(values['limit']) if 'limit' in values else 50
         bound_selection = {'execution_id': value, 'section': section, 'limit': limit}
@@ -72,6 +71,9 @@ def value_page(value, values, config):
                 bound_selection['direction'] = direction
             if parameter_scope is not None:
                 bound_selection['scope'] = parameter_scope
+        elif (sort, direction) != (default_sort, 'asc'):
+            # Overrides bound no order before their sorts; the default keeps that selection, so its cursors continue.
+            bound_selection.update(order=[sort, 'property_id'], direction=direction)
         selection = cursors.digest(bound_selection)
         scope = cursors.scope_digest(config)
         state, upper, last, as_of = paging.continuation(values, resource='v1/values', selection=selection,
@@ -106,9 +108,16 @@ def value_page(value, values, config):
         if section == 'parameters':
             parameters += (last_type, last_name, last, object_type, int(sort == 'name'), int(direction == 'desc'))
         if section == 'overrides':
-            parameters += (last, int(config['API_OVERRIDE_VALUES_ENABLED']))
-        rows, _ = paging.observation_rows(query('api-values-' + section + '-page.sql', parameters), limit=limit,
-                                          execution_id=value, identity=identity, label='values')
+            parameters += (last, int(config['API_OVERRIDE_VALUES_ENABLED']), int(sort == 'property_path'),
+                           int(direction == 'desc'))
+        # A path page continues from the last row's path, which the SQL reads by its ID (paths stay out of cursors).
+        rows, anchor_missing = paging.observation_rows(
+            query('api-values-' + section + '-page.sql', parameters), limit=limit, execution_id=value,
+            identity=identity, label='values', flag='anchor_missing' if section == 'overrides' else None)
+        if anchor_missing:
+            if state is None or sort != 'property_path' or rows:
+                raise ValueError('Unexpected override anchor.')
+            raise cursors.InvalidCursor(expired=True)
     if object_type is not None and any(row['object_type'] != object_type for row in rows):
         raise ValueError('Unexpected parameter scope.')
     serialized = paging.unique([_serialize(row, section, upper, config) for row in rows], identity,

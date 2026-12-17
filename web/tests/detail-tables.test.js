@@ -87,8 +87,10 @@ for (const section of sections) test(`${section}: page-size select preserves a n
   const before = run.calls.length; select.value = '25'; select.dispatchEvent(new Event('change')); await settle();
   assert.equal(run.calls.length, before + 1); assert.equal(run.calls.at(-1).params.limit, 25);
   if (section === 'overrides') {
-    assert.deepEqual(run.calls.at(-1).params, { section, limit: 25 });
-    assert.equal(run.get(`${section}-sort`).children.length, 0);
+    assert.deepEqual(run.calls.at(-1).params, { section, limit: 25, sort: 'property_id', direction: 'asc' });
+    assert.deepEqual(run.get(`${section}-sort`).children.map(node => [node.value, node.textContent]), [
+      ['property_id:asc', 'Property ID ↑'], ['property_id:desc', 'Property ID ↓'],
+      ['property_path:asc', 'Property ↑'], ['property_path:desc', 'Property ↓']]);
   }
   if (section === 'parameters') {
     assert.deepEqual(run.calls.at(-1).params, { section, limit: 25, sort: 'object_type', direction: 'asc' });

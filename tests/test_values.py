@@ -25,7 +25,7 @@ NOW = parse_timestamp('2026-10-16T14:00:00.1234567Z')
 def row(section='parameters', identifier=1, **changes):
     metadata = ({'object_type':30, 'name':'Dummy', 'sql_type':'String', 'required':False,
                  'value_set':True, 'runtime_override':False} if section=='parameters'
-                else {'property_path':r'\Package.Properties[Description]'})
+                else {'property_path':r'\Package.Properties[Description]', 'anchor_missing':0})
     return {'page_empty':0, 'execution_id':42, SECTIONS[section]:identifier,
             'sensitive':False, 'value':'<value>ordinary', **metadata, **changes}
 
@@ -65,10 +65,20 @@ class ValueTests(unittest.TestCase):
                                and (after is None or (key(r) < after if descending else key(r) > after))),
                               key=key, reverse=bool(descending))[:take]
         else:
-            last, _policy = seek
-            selected = sorted((r for r in source if (last or 0)<r[identity]<=upper), key=lambda r:r[identity])[:take]
+            # The SQL's four fixed orders: property ID, or path (case-insensitive here) with the ID as tie-break,
+            # ascending or descending. A path page reads the last row's path by its ID and reports a missing row.
+            last, _policy, by_path, descending = seek
+            key = (lambda r: (r['property_path'].casefold(), r[identity])) if by_path else (lambda r: r[identity])
+            anchor = None if last is None else next((r for r in source if r[identity] == last and r[identity] <= upper), None)
+            if by_path and last is not None and anchor is None:
+                return [{'execution_id':parameters[0], identity:None, 'page_empty':1, 'anchor_missing':1}]
+            after = None if last is None else key(anchor) if by_path else last
+            selected = sorted((r for r in source if r[identity] <= upper
+                               and (after is None or (key(r) < after if descending else key(r) > after))),
+                              key=key, reverse=bool(descending))[:take]
         # This deliberately supplies raw forbidden values to test serializer enforcement.
-        return deepcopy(selected) or [{'execution_id':parameters[0], identity:None, 'page_empty':1}]
+        return deepcopy(selected) or [{'execution_id':parameters[0], identity:None, 'page_empty':1,
+                                       **({'anchor_missing':0} if section == 'overrides' else {})}]
 
     def get(self, values=None, identifier='42', **kwargs):
         return self.client.get('/api/v1/executions/'+quote(identifier, safe='')+'/values', query_string=values or {}, **kwargs)
@@ -172,6 +182,88 @@ class ValueTests(unittest.TestCase):
             self.invalid_cursor({'sort': 'name', 'limit': '1',
                                  'cursor': cursors.seal({**payload, 'sort_key': key, 'last_id': key[1]})})
         self.page({'sort': 'name', 'limit': '1', 'cursor': cursors.seal({**payload, 'sort_key': ['😀' * 64, '2']})})
+
+    def test_overrides_sort_by_id_or_path_in_either_direction_and_continue_in_that_order(self):
+        self.app.config['API_OVERRIDE_VALUES_ENABLED'] = True
+        paths = [r'\P.Variables[b]', r'\P.Variables[A]', r'\P.Variables[a]', r'\p.variables[a]', r'\P.Connections[x]']
+        self.rows['overrides'] = [row('overrides', i, property_path=path) for i, path in enumerate(paths, 1)]
+        cases = {('property_path', 'asc'): ['5', '2', '3', '4', '1'], ('property_path', 'desc'): ['1', '4', '3', '2', '5'],
+                 ('property_id', 'asc'): ['1', '2', '3', '4', '5'], ('property_id', 'desc'): ['5', '4', '3', '2', '1']}
+        for (sort, direction), expected in cases.items():
+            for limit in ('1', '2'):
+                with self.subTest(sort=sort, direction=direction, limit=limit):
+                    values, seen = {'section': 'overrides', 'sort': sort, 'direction': direction, 'limit': limit}, []
+                    page = self.page(values)
+                    self.assertEqual((page['meta']['sort'], page['meta']['direction']), (sort, direction))
+                    while True:
+                        seen += [item['property_id'] for item in page['data']]
+                        self.assertEqual(self.query.call_args.args[1][-2:],
+                                         (int(sort == 'property_path'), int(direction == 'desc')))
+                        if not page['meta']['has_more']:
+                            break
+                        # The cursor keeps only the last ID; the SQL reads that row's path.
+                        payload = self.payload(page)
+                        self.assertEqual((payload['sort_key'], payload['sort_nulls']), ([page['data'][-1]['property_id']], [False]))
+                        self.assertNotIn('Variables', json.dumps(payload))
+                        page = self.page({**values, 'cursor': page['meta']['next_cursor']})
+                        self.assertEqual(self.query.call_args.args[1][3], int(seen[-1]))
+                    self.assertEqual(seen, expected)
+        # A cursor belongs to its order: another sort or direction refuses it before any catalog work.
+        base = {'section': 'overrides', 'limit': '1'}
+        path_asc = self.page({**base, 'sort': 'property_path'})
+        for changes in ({}, {'sort': 'property_id'}, {'sort': 'property_path', 'direction': 'desc'}):
+            self.invalid_cursor({**base, **changes, 'cursor': path_asc['meta']['next_cursor']})
+        id_desc = self.page({**base, 'direction': 'desc'})
+        for changes in ({}, {'direction': 'asc'}, {'sort': 'property_path', 'direction': 'desc'}):
+            self.invalid_cursor({**base, **changes, 'cursor': id_desc['meta']['next_cursor']})
+        payload = self.payload(path_asc)
+        for key in (['\\P.Variables[A]', '2'], ['2', '2'], [2], ['3'], []):
+            self.invalid_cursor({**base, 'sort': 'property_path',
+                                 'cursor': cursors.seal({**payload, 'sort_key': key, 'sort_nulls': [False] * len(key)})})
+
+    def test_cursors_issued_before_override_sorts_still_continue_the_default_order(self):
+        # Before path and direction sorts, the selection bound no order; such cursors stay valid for ID ascending.
+        self.rows['overrides'] = [row('overrides', i) for i in (1, 2, 3)]
+        # Built as the pre-S2 code sealed it, not from a page of this version.
+        token = cursors.seal({'v': 2, 'resource': 'v1/values', 'as_of': NOW.isoformat(), 'upper_id': '3', 'last_id': '1',
+                              'selection': cursors.digest({'execution_id': '42', 'section': 'overrides', 'limit': 1}),
+                              'scope': cursors.scope_digest(self.app.config), 'sort_key': ['1'], 'sort_nulls': [False]})
+        for explicit in ({}, {'sort': 'property_id', 'direction': 'asc'}):
+            page = self.page({'section': 'overrides', 'limit': '1', **explicit, 'cursor': token})
+            self.assertEqual(page['data'][0]['property_id'], '2')
+        for changes in ({'direction': 'desc'}, {'sort': 'property_path'}):
+            self.invalid_cursor({'section': 'overrides', 'limit': '1', **changes, 'cursor': token})
+
+    def test_a_path_page_whose_last_row_vanished_reports_an_expired_cursor(self):
+        values = {'section': 'overrides', 'sort': 'property_path', 'limit': '1'}
+        first = self.page(values)
+        self.rows['overrides'] = [r for r in self.rows['overrides'] if r['property_id'] != 1]
+        response = self.get({**values, 'cursor': first['meta']['next_cursor']})
+        self.assertEqual((response.status_code, response.json['code']), (400, 'cursor_expired'))
+        self.assertEqual(self.query.call_args.args[0], 'api-values-overrides-page.sql')
+        # The ID order needs no anchor row: it continues after the vanished ID.
+        id_first = self.page({'section': 'overrides', 'limit': '1'})
+        self.rows['overrides'] = [r for r in self.rows['overrides'] if r['property_id'] != 2]
+        self.assertEqual(self.page({'section': 'overrides', 'limit': '1', 'cursor': id_first['meta']['next_cursor']})
+                         ['data'][0]['property_id'], '3')
+
+    def test_an_anchor_report_the_request_cannot_cause_fails_safely(self):
+        sentinel = {'execution_id': 42, 'property_id': None, 'page_empty': 1, 'anchor_missing': 1}
+        fence = {'upper_id': 5}
+        first = self.page({'section': 'overrides', 'sort': 'property_path', 'limit': '1'})
+        by_id = self.page({'section': 'overrides', 'limit': '1'})
+        # Only a path continuation reads an anchor: a first page or an ID page cannot report one missing.
+        cases = (({'sort': 'property_path'}, [sentinel]), ({'cursor': by_id['meta']['next_cursor']}, [sentinel]),
+                 ({'sort': 'property_path', 'cursor': first['meta']['next_cursor']},
+                  [row('overrides', 2, anchor_missing=1), row('overrides', 3, anchor_missing=1)]),
+                 ({'sort': 'property_path', 'cursor': first['meta']['next_cursor']},
+                  [row('overrides', 2, anchor_missing=0), row('overrides', 3, anchor_missing=1)]),
+                 ({}, [sentinel]))
+        for values, rows in cases:
+            with self.subTest(values=values, rows=len(rows)):
+                self.query.side_effect = lambda resource, *a, rows=rows, **kw: fence if resource.endswith('fence.sql') else deepcopy(rows)
+                with self.assertLogs(self.app.logger, level='ERROR'):
+                    self.assertEqual(self.get({'section': 'overrides', 'limit': '1', **values}).status_code, 500)
 
     def test_cursors_issued_before_parameter_sorts_still_continue_the_default_order(self):
         # Before name and direction sorts, the selection bound only the scope order; such cursors stay valid for it.
@@ -296,14 +388,23 @@ class ValueTests(unittest.TestCase):
         self.app.config['API_OVERRIDE_VALUES_ENABLED'] = True
         self.rows['overrides'] = [row('overrides', i, execution_id=9007199254740993, property_path='😀'*2000)
                                   for i in (9007199254740993, 9223372036854775807)]
-        first = self.page({'section':'overrides', 'limit':'1'}, identifier='9007199254740993')
-        self.assertEqual(first['data'][0]['property_path'], '😀'*2000)
-        self.assertEqual(first['meta']['upper_id'], '9223372036854775807')
-        payload = self.payload(first)
-        self.assertEqual(payload['sort_key'], ['9007199254740993'])
-        self.assertNotIn('property_path', payload)
-        last = self.page({'section':'overrides', 'limit':'1', 'cursor':first['meta']['next_cursor']}, identifier='9007199254740993')
-        self.assertEqual(last['data'][0]['property_id'], '9223372036854775807')
+        # Every order, the path orders included, continues from the ID alone: the 4,000-unit path stays out of the cursor.
+        for sort, direction, ids in (('property_id', 'asc', ('9007199254740993', '9223372036854775807')),
+                                     ('property_id', 'desc', ('9223372036854775807', '9007199254740993')),
+                                     ('property_path', 'asc', ('9007199254740993', '9223372036854775807')),
+                                     ('property_path', 'desc', ('9223372036854775807', '9007199254740993'))):
+            with self.subTest(sort=sort, direction=direction):
+                values = {'section':'overrides', 'limit':'1', 'sort':sort, 'direction':direction}
+                first = self.page(values, identifier='9007199254740993')
+                self.assertEqual(first['data'][0]['property_path'], '😀'*2000)
+                self.assertEqual(first['meta']['upper_id'], '9223372036854775807')
+                payload = self.payload(first)
+                self.assertEqual(payload['sort_key'], [ids[0]])
+                self.assertNotIn('😀', json.dumps(payload, ensure_ascii=False))
+                self.assertLess(len(first['meta']['next_cursor']), 1024)
+                last = self.page({**values, 'cursor':first['meta']['next_cursor']}, identifier='9007199254740993')
+                self.assertEqual(last['data'][0]['property_id'], ids[1])
+                self.assertEqual(self.query.call_args.args[1][3], int(ids[0]))
 
     def test_unicode_value_truncation_preserves_complete_characters(self):
         self.app.config['API_OVERRIDE_VALUES_ENABLED'] = True
@@ -389,7 +490,9 @@ class ValueTests(unittest.TestCase):
         for values in ({'limit':'201'}, {'limit':'0'}, {'limit':'-1'}, {'limit':'1.5'}, {'section':'all'},
                        {'section':'Parameters'}, {'sort':'property_id'}, {'sort':'Name'}, {'sort':'parameter_name'},
                        {'direction':'up'}, {'direction':'DESC'}, {'section':'overrides', 'sort':'name'},
-                       {'section':'overrides', 'direction':'desc'}, {'q':'private'}, {'from':'bad'}):
+                       {'section':'overrides', 'sort':'object_type'}, {'section':'overrides', 'sort':'Property_Path'},
+                       {'sort':'property_path'}, {'section':'overrides', 'direction':'up'}, {'q':'private'},
+                       {'from':'bad'}):
             self.assertEqual(self.get(values).status_code, 400)
         self.assertEqual(self.get(data='private-canary').status_code, 400)
         path = '/api/v1/executions/42/values'
@@ -446,7 +549,7 @@ class ValueTests(unittest.TestCase):
                 self.assertEqual(page['data'][0]['value'], '<script>private-value-canary</script>')
             else:
                 self.assertNotIn('private-value-canary', str(page))
-                self.assertEqual(self.query.call_args.args[1][-1], 0)
+                self.assertEqual(self.query.call_args.args[1][4], 0)
 
     def test_native_boundary_binds_section_policy_and_closes_owned_connections(self):
         execute_query = real_execute_query
@@ -472,7 +575,7 @@ class ValueTests(unittest.TestCase):
                 connection.add_output_converter.assert_called_once()
                 cursor.close.assert_called_once()
                 connection.close.assert_called_once()
-            seek = (pyodbc.BinaryNull, 0) if section == 'overrides' else (
+            seek = (pyodbc.BinaryNull, 0, 0, 0) if section == 'overrides' else (
                 pyodbc.BinaryNull, pyodbc.BinaryNull, pyodbc.BinaryNull, 30 if scope else pyodbc.BinaryNull, 0, 0)
             expected = (42, 51, 1, *seek)
             self.assertEqual(cursors_used[-1].execute.call_args.args[1], expected)

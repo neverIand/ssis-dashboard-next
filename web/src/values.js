@@ -6,37 +6,44 @@ const identities = { parameters: 'execution_parameter_id', overrides: 'property_
 const parameterTypes = { 20: 'project', 30: 'package', 50: 'system' };
 export const parameterScopes = Object.values(parameterTypes);
 
-export const parameterSorts = ['object_type', 'name'];
-function valueQuery(value, metadata, section) {
+// Each value section's orders, declared once: the query check, the initial order (the first, ascending), the Sort
+// select and the header buttons use them. Scope orders by its code (project, package, system); ties within a scope,
+// name or path go by the row's ID. The Property column shows the path and its ID; its header sorts by path.
+export const valueSorts = {
+  parameters: [{ key: 'object_type', label: 'Scope', header: true }, { key: 'name', label: 'Parameter', header: true }],
+  overrides: [{ key: 'property_id', label: 'Property ID' }, { key: 'property_path', label: 'Property', header: true }],
+};
+const sortKeys = section => valueSorts[section].map(item => item.key);
+// Each section always names its order.
+function valueQuery(value, metadata, section, sorts) {
   if ((value.section !== undefined && value.section !== section) || !Number.isSafeInteger(value.limit)
-      || value.limit < 1 || value.limit > metadata.limits.max_limit) throw new TypeError();
-  return { section, limit: value.limit };
+      || value.limit < 1 || value.limit > metadata.limits.max_limit || !sorts.includes(value.sort)
+      || !['asc', 'desc'].includes(value.direction)) throw new TypeError();
+  return { section, limit: value.limit, sort: value.sort, direction: value.direction };
 }
-// Parameters always name their order; overrides have one order and send none.
 export function parameterQuery(value, metadata) {
-  if (!parameterSorts.includes(value.sort) || !['asc', 'desc'].includes(value.direction)) throw new TypeError();
-  const query = { ...valueQuery(value, metadata, 'parameters'), sort: value.sort, direction: value.direction };
+  const query = valueQuery(value, metadata, 'parameters', sortKeys('parameters'));
   if (value.scope === undefined) return query;
   if (!parameterScopes.includes(value.scope)) throw new TypeError();
   return { ...query, scope: value.scope };
 }
 
 export function overrideQuery(value, metadata) {
-  if (value.scope !== undefined || value.sort !== undefined || value.direction !== undefined) throw new TypeError();
-  return valueQuery(value, metadata, 'overrides');
+  if (value.scope !== undefined) throw new TypeError();
+  return valueQuery(value, metadata, 'overrides', sortKeys('overrides'));
 }
 
 function readValuePage(response, query, metadata, display, section) {
   try {
     const identity = identities[section];
     const parameter = section === 'parameters';
-    readObservationMeta(response, parameter ? query : { ...query, sort: identity, direction: 'asc' }, metadata, display,
-      { availability: false });
+    readObservationMeta(response, query, metadata, display, { availability: false });
     if (response.meta.section !== section) throw new TypeError();
-    // Scope order is checked here. Name order follows the catalog's collation, which the browser cannot reproduce;
-    // identical names tie under every collation, so each one's IDs must follow the direction across the page.
-    const descending = parameter && query.direction === 'desc', byType = parameter && query.sort === 'object_type';
-    const lastIdByName = new Map();
+    // Scope and ID order are checked here. Name and path order follow the catalog's collation, which the browser
+    // cannot reproduce; identical names or paths tie under every collation, so their IDs must follow the direction.
+    const descending = query.direction === 'desc', byType = parameter && query.sort === 'object_type';
+    const byId = !parameter && query.sort === 'property_id';
+    const lastIdByName = new Map(), lastIdByPath = new Map();
     let previous = null, previousType = null;
     const seen = new Set();
     for (const row of response.data) {
@@ -64,8 +71,11 @@ function readValuePage(response, query, metadata, display, section) {
         if (!row.name || row.name.includes('\0')) throw new TypeError();
         for (const field of ['required', 'value_set', 'runtime_override']) if (typeof row[field] !== 'boolean') throw new TypeError();
       } else {
-        if (previous !== null && id <= previous) throw new TypeError();
+        if (byId && previous !== null && (descending ? id >= previous : id <= previous)) throw new TypeError();
         if (typeof row.property_path !== 'string' || !row.property_path || row.property_path.includes('\0')) throw new TypeError();
+        const samePath = lastIdByPath.get(row.property_path);
+        if (!byId && samePath !== undefined && (descending ? id >= samePath : id <= samePath)) throw new TypeError();
+        lastIdByPath.set(row.property_path, id);
         observationText(row.property_path, 4000, true);
         if (!metadata.capabilities.override_values && !row.sensitive
             && (!row.redacted || row.redaction_reason !== 'policy')) throw new TypeError();

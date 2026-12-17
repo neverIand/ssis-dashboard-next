@@ -107,7 +107,7 @@ The active tab (Events, Executables, Package calls, Parameters, Overrides or His
 | Executables | Statistics-ID invocations with exact paths, nullable timings and their own result vocabulary. |
 | Package calls | Start-event observations; Start/end recorded versus End unconfirmed describes pairing, never child success. |
 | Events | Category plus applied literal search over the full source; text and coverage stay exact. |
-| Parameters / Overrides | Independent pages; parameters ordered by `object_type` or name, then `execution_parameter_id`, either direction; overrides by `property_id`. Sensitive, redacted, NULL, empty and truncated stay distinct. `values` gates both; `override_values` also gates override values. |
+| Parameters / Overrides | Independent pages; parameters ordered by `object_type` or name, then `execution_parameter_id`, either direction; overrides by `property_id` or property path, then `property_id`, either direction (a path page finds the last row's path by its ID). Sensitive, redacted, NULL, empty and truncated stay distinct. `values` gates both; `override_values` also gates override values. |
 | History | Identity from the authorized base; every known status requested; its own order, cursor and paging. |
 
 A base read with a non-null `ended_at` lets the current cycle finish, then stops automatic refresh and Pause; manual Refresh and section actions remain, and a focused Pause hands focus to Refresh. A later running read restores eligibility and the prior pause. Fragments hold only the tab and event category; without one, a failed execution (status 4) opens Events/Errors when events and the errors kind are available, otherwise Executables. Tab changes replace history entries.

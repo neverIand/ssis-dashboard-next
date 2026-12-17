@@ -2,7 +2,7 @@ import { formatBoolean, formatCode, formatId } from './display.js';
 import { clippedText } from './observation-page.js';
 import { mountSectionTable } from './section-table.js';
 import { requireNodes } from './mount-parts.js';
-import { parameterScopes } from './values.js';
+import { parameterScopes, valueSorts } from './values.js';
 
 const typeFamilies = {
   String: 'text', Byte: 'integer', SByte: 'integer', Int16: 'integer', Int32: 'integer', Int64: 'integer',
@@ -20,11 +20,8 @@ function mountValueTable(root, { metadata, actions }, resource) {
     identity,
     enabled,
     capability: true,
-    ...(parameter ? {
-      controlNames: ['toggle', 'retry', 'sort', 'previous', 'next', 'latest', 'limit', 'scroll'],
-      // Scope orders by its code (project, package, system); ties within a scope or name go by parameter ID.
-      sorts: [{ key: 'object_type', label: 'Scope', header: true }, { key: 'name', label: 'Parameter', header: true }]
-    } : {})
+    controlNames: ['toggle', 'retry', 'sort', 'previous', 'next', 'latest', 'limit', 'scroll'],
+    sorts: valueSorts[resource]
   }, view => {
     const { get, rows, element, text, display } = view;
     if (!parameter) requireNodes('override policy', get('policy'));

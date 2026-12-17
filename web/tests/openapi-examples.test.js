@@ -43,7 +43,7 @@ const readers = {
     metadata, display),
   ParametersResponse: response => readParameterPage(response, executionId, parameterQuery({ limit: response.meta.limit, sort: response.meta.sort, direction: response.meta.direction }, metadata),
     metadata, display),
-  OverridesResponse: response => readOverridePage(response, executionId, overrideQuery({ limit: response.meta.limit }, metadata),
+  OverridesResponse: response => readOverridePage(response, executionId, overrideQuery({ limit: response.meta.limit, sort: response.meta.sort, direction: response.meta.direction }, metadata),
     metadata, display),
   HistoryResponse: response => {
     const [row] = response.data;

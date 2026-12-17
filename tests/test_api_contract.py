@@ -321,12 +321,12 @@ class APIContractTests(unittest.TestCase):
                 'execution_parameter_id', 'object_type', 'name')
             for wrong in wrongs:
                 self.assertFalse(self.validator('ValuesPageMeta').is_valid({**meta, 'sort': wrong}))
-            # Parameters sort by scope or name in either direction; overrides keep one ascending order.
+            # Parameters sort by scope or name, overrides by ID or path, each in either direction.
+            other = 'name' if section == 'parameters' else 'property_path'
+            for changes in ({'sort': other}, {'direction': 'desc'}, {'sort': other, 'direction': 'desc'}):
+                self.validator('ValuesPageMeta').validate({**meta, **changes})
             if section == 'parameters':
-                for changes in ({'sort': 'name'}, {'direction': 'desc'}, {'sort': 'name', 'direction': 'desc'}):
-                    self.validator('ValuesPageMeta').validate({**meta, **changes})
-            else:
-                self.assertFalse(self.validator('ValuesPageMeta').is_valid({**meta, 'direction': 'desc'}))
+                self.assertFalse(self.validator('ValuesPageMeta').is_valid({**meta, 'sort': 'property_path'}))
             self.assertFalse(self.validator('ValuesPageMeta').is_valid({**meta, 'direction': 'up'}))
 
     def test_sensitive_values_and_invalid_cross_field_states_are_rejected(self):

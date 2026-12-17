@@ -392,7 +392,7 @@ paths:
       summary: One bounded parameter or property-override section
       description: Implemented in C6. Disabled by default; deny before SQL. Parameters page by object_type (the default) or
         name, then execution_parameter_id, ascending by default or descending, and may filter by scope; overrides page by
-        property_id ascending. Both select bounded keys before
+        property_id (the default) or property_path, then property_id, in either direction. Both select bounded keys before
         value projection and retain an ID upper-bound fence. Override values default to NULL/policy-redacted; sensitive values are
         always redacted in SQL and serialization. Original parameter type labels and display strings are preserved.
       x-implementation-status: implemented
@@ -1152,9 +1152,9 @@ components:
         limit: {type: integer, minimum: 1, maximum: 200}
         sort:
           type: string
-          enum: [object_type, name, property_id]
-          description: Parameters use object_type or name, then execution_parameter_id, in the requested direction;
-            overrides use property_id ascending.
+          enum: [object_type, name, property_id, property_path]
+          description: Parameters use object_type or name, then execution_parameter_id; overrides use property_id or
+            property_path, then property_id; each in the requested direction.
         direction:
           type: string
           enum: [asc, desc]
@@ -1186,8 +1186,7 @@ components:
           required: [section]
         then:
           properties:
-            sort: {const: property_id}
-            direction: {const: asc}
+            sort: {enum: [property_id, property_path]}
       - if:
           properties:
             has_more: {const: false}
@@ -2328,16 +2327,17 @@ components:
       in: query
       required: false
       description: Parameters sort by object_type (the default) or name (the catalog collation), each with
-        execution_parameter_id as tie-break in the same direction; a continuation must keep the order. Overrides
-        accept only property_id; any other value returns 400.
+        execution_parameter_id as tie-break in the same direction. Overrides sort by property_id (the default) or
+        property_path (the catalog collation, property_id as tie-break). A continuation must keep the order; a key of
+        the other section returns 400.
       schema:
         type: string
-        enum: [object_type, name, property_id]
+        enum: [object_type, name, property_id, property_path]
     ValueDirection:
       name: direction
       in: query
       required: false
-      description: Sort direction, asc by default; changing it starts a new cursor session. Overrides accept only asc.
+      description: Sort direction, asc by default; changing it starts a new cursor session.
       schema:
         type: string
         enum: [asc, desc]
@@ -2384,7 +2384,8 @@ components:
       in: query
       required: false
       description: One bounded values section; parameters order by object_type (default) or name, then
-        execution_parameter_id, in the requested direction (ascending by default); overrides by property_id ascending;
+        execution_parameter_id, in the requested direction (ascending by default); overrides by property_id (default)
+        or property_path, then property_id, in either direction;
         each with its own query/cursor and ID upper-bound fence. Unknown object_type codes sort numerically. Override values are policy-redacted by default.
       schema:
         type: string

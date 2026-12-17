@@ -4,7 +4,7 @@ import { createRefreshLoop } from './refresh-loop.js';
 import { executableQuery, readExecutablePage } from './executables.js';
 import { childQuery, readChildPage } from './children.js';
 import { eventQuery, readEventPage } from './events.js';
-import { parameterQuery, readParameterPage, overrideQuery, readOverridePage } from './values.js';
+import { parameterQuery, readParameterPage, overrideQuery, readOverridePage, valueSorts } from './values.js';
 import { historyQuery, readHistoryPage, historyIdentity, sameHistoryIdentity, allHistoryStatuses, readEstimate }
   from './history.js';
 import { defaultDetailTab, detailFragment, tabAllowed } from './detail-navigation.js';
@@ -77,9 +77,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
   const emptyPath = () => ({ entries: [null], index: 0, cohort: null });
   const allowed = key => ['parameters', 'overrides'].includes(key)
     ? metadata.capabilities.values : key !== 'events' || metadata.capabilities.events;
-  const initialSection = key => ({ open: false, query: key === 'parameters'
-    ? { section: key, sort: 'object_type', direction: 'asc', limit: metadata.limits.default_limit }
-    : key === 'overrides' ? { section: key, limit: metadata.limits.default_limit }
+  const initialSection = key => ({ open: false, query: Object.hasOwn(valueSorts, key)
+    ? { section: key, sort: valueSorts[key][0].key, direction: 'asc', limit: metadata.limits.default_limit }
     : key === 'history' ? { status: allHistoryStatuses(metadata), sort: 'execution_id', direction: 'desc',
       limit: metadata.limits.default_limit }
     : { sort: key === 'events' ? 'message_time' : 'started_at', direction: 'asc',
