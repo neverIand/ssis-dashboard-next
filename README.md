@@ -1,9 +1,9 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/icon-dark.svg"><img src="web/src/favicon.svg" alt="" width="160" height="160"></picture></p>
 
-SSIS Dashboard Next
-===================
+SSIS Dashboard Next 0.7.1
+=========================
 
-Version 0.7.1 (alpha). A web dashboard and a read-only REST API for monitoring SQL Server Integration Services (SSIS) package executions in the SSIS catalog (SSISDB).
+A web dashboard and a read-only REST API for monitoring SQL Server Integration Services (SSIS) package executions in the SSIS catalog (SSISDB).
 
 It continues the original [SSIS Dashboard](https://github.com/yorek/ssis-dashboard) by Davide Mauri, whose code and history it keeps.
 
