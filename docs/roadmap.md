@@ -35,7 +35,7 @@ Local work may continue under both holds, but they do not turn unobserved condit
 | 3 — first native screen | Overview, filters, list, navigation, in-place refresh | Complete locally; real browser lifecycle gates open |
 | 4 — parity | Detail, sections, charts, keyboard/responsive behaviour, supported URL mapping | Complete locally; environment acceptance open |
 | 5 — live updates | SSE to Overview, detail and History with recovery and polling fallback, on the development server | Complete on the development server; production streams stay under the hosting hold |
-| Alpha (current) | Version 0.7.0 (alpha), the standalone repository, favicon, native-first readme and documentation | Entered 15 December 2026 (the user) |
+| Alpha (current) | Version 0.7.0 (alpha), then 0.7.1 (18 December: sortable column headers), the standalone repository, favicon, native-first readme and documentation | Entered 15 December 2026 (the user) |
 | 6 — tree view | Scope decided by the user first; must respect observation and paging limits rather than infer missing relationships | — |
 | 7 — cutover | Prebuilt install, resolved parity/load/host gates, bookmark decisions, rollback rehearsal, explicit homepage switch, then removal of the legacy UI | — |
 
