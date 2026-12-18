@@ -195,6 +195,9 @@ class FrontendShellTests(unittest.TestCase):
         self.assertRegex(html, r'<script src="/static/app/theme-init.js"></script>')
         self.assertIn('<select class="theme-choice" data-theme-choice aria-label="Theme" title="Theme">', html)
         self.assertNotIn('>Theme<', html)
+        # Every table order is a column header's; no table has a Sort select.
+        self.assertNotIn('>Sort<', html)
+        self.assertNotIn('data-order="sort"', html)
         for legacy_dependency in ['jquery', 'bootstrap', 'morris', 'raphael', 'smartmenus',
                                   'http-equiv="refresh"', 'google-analytics']:
             self.assertNotIn(legacy_dependency, html.lower())
@@ -289,7 +292,6 @@ class FrontendShellTests(unittest.TestCase):
                                    'data-overrides-toggle role="tab"', 'data-overrides-panel hidden', 'data-overrides-table',
                                    'Override access is disabled for this application.', 'Override values are hidden by application policy.',
                                    'aria-label="Override pages"', '<button type="button" data-overrides-header-property_path>Property</button> / ID',
-                                   'data-overrides-sort',
                                    'data-history-toggle role="tab"', 'data-history-panel hidden', 'data-history-table',
                                    'Duration comparison', 'data-history-chart-panel aria-label="Duration comparison" hidden', 'data-history-chart-plot',
                                    'Selected execution values', 'Plots the loaded page only.', 'Circle: actual zero.',
@@ -297,7 +299,7 @@ class FrontendShellTests(unittest.TestCase):
                                    'History statuses', 'data-history-custom', 'aria-label="History pages"', 'Duration', 'Estimate',
                                    'Start/end recording is not a package result.', 'aria-label="Executable pages"']:
                         self.assertIn(markup, html)
-                    for markup in ['overview-filters', 'data-status-choices', 'data-execution-table']:
+                    for markup in ['overview-filters', 'data-status-choices', 'data-execution-table', '>Sort<', '-sort>']:
                         self.assertNotIn(markup, html)
         self.connect.assert_not_called()
 

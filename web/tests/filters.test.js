@@ -129,7 +129,7 @@ test('status closes into one applied selection; range and scope changes preserve
   assert.equal(dom.applied.at(-1).project, null);
   assert.deepEqual(dom.applied.at(-1).status, [1]);
   assert.equal(dom.applied.at(-1).from, '2026-10-17T00:00:00.0000001Z');
-  const sort = dom.root.querySelector('[data-order="sort"]'); sort.value = 'execution_id:asc'; sort.dispatchEvent(new Event('change'));
+  dom.root.querySelector('[data-sort="execution_id"]').click();
   dom.submit();
   assert.deepEqual(dom.applied.at(-1).status, [1]);
   assert.equal(dom.applied.at(-1).from, '2026-10-17T00:00:00.0000001Z');
@@ -441,7 +441,7 @@ test('custom inputs prefill the current effective preset window and preserve exa
   assert.equal(dom.window.location.searchParams.has('created'), false);
 });
 
-test('table headers toggle aria-sort, additional keys remain visible and page sizes retain arbitrary URL limits', t => {
+test('table headers toggle aria-sort, column-less URL orders load unmarked and page sizes retain arbitrary URL limits', t => {
   const custom = metadata(); custom.execution_sorts.push('ended_at','environment','logging_level');
   const dom = setup(t, '?limit=37', () => null, custom);
   const get = selector => dom.root.querySelector(selector);
@@ -453,12 +453,12 @@ test('table headers toggle aria-sort, additional keys remain visible and page si
   created.click(); assert.equal(created.parentElement.getAttribute('aria-sort'), 'descending');
   assert.equal(id.parentElement.getAttribute('aria-sort'), null);
   created.click(); assert.equal(created.parentElement.getAttribute('aria-sort'), 'ascending');
+  assert.equal(get('[data-order="sort"]'), null, 'no Sort select');
+  // The API keeps orders without a column; a link that names one still loads it, and no header claims it.
   for (const key of ['ended_at','environment','logging_level']) {
-    const sort = get('[data-order="sort"]'); sort.value = `${key}:asc`; sort.dispatchEvent(new Event('change'));
-    assert.equal(dom.applied.at(-1).sort, key);
-    assert.equal(get('[data-order="sort"]').value, `${key}:asc`);
-    assert.ok(get('[data-order="sort"]').children.some(option => option.value === `${key}:asc` && /Ended|Environment|Logging level/.test(option.textContent)));
-    assert.equal(created.parentElement.getAttribute('aria-sort'), null);
+    const linked = setup(t, `?sort=${key}&direction=asc`, () => null, custom);
+    assert.deepEqual([linked.applied.at(-1).sort, linked.applied.at(-1).direction], [key, 'asc']);
+    for (const button of linked.root.querySelectorAll('[data-sort]')) assert.equal(button.parentElement.getAttribute('aria-sort'), null);
   }
   size.value = '100'; size.dispatchEvent(new Event('change'));
   assert.equal(dom.applied.at(-1).limit, 100);

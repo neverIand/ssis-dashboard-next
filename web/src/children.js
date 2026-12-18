@@ -3,13 +3,14 @@ import { formatId } from './display.js';
 import { observationOrder, observationQuery, readObservationMeta, observationText } from './observation-page.js';
 import { timestampTicks } from './selection.js';
 
-// The package-call orders, declared once: the query check, the Sort select and the header buttons. Started first,
-// the initial order. Package sorts by package name; Ended, Duration and Recording use the rows' own pairing
-// (Recording: start/end recorded before end unconfirmed, ascending). Observation ID has no column of its own.
+// The package-call orders, declared once: the query check and the header buttons. Started first, the initial
+// order. Package sorts by package name; Ended, Duration and Recording use the rows' own pairing (Recording:
+// start/end recorded before end unconfirmed, ascending). The API's observation-ID order has no column, so the
+// screen does not use it.
 export const childSorts = [
-  { key: 'started_at', label: 'Started', header: true }, { key: 'observation_id', label: 'Observation ID' },
-  { key: 'package_name', label: 'Package', header: true }, { key: 'ended_at', label: 'Ended', header: true },
-  { key: 'duration_seconds', label: 'Duration', header: true }, { key: 'state', label: 'Recording', header: true },
+  { key: 'started_at', header: true }, { key: 'package_name', header: true },
+  { key: 'ended_at', header: true }, { key: 'duration_seconds', header: true },
+  { key: 'state', header: true },
 ];
 const sortKeys = childSorts.map(item => item.key);
 
@@ -49,7 +50,7 @@ export function readChildPage(response, executionId, query, metadata, display) {
       const ticks = row.ended_at === null ? null : timestampTicks(row.ended_at) - timestampTicks(row.started_at);
       if (ticks !== null && (ticks < 0n || row.duration_seconds !== Number(`${ticks}e-7`))) throw new TypeError();
       const id = BigInt(row.observation_id);
-      order(id, sort === 'observation_id' ? id : sort === 'duration_seconds' ? ticks
+      order(id, sort === 'duration_seconds' ? ticks
         : sort === 'state' ? Number(row.state === 'incomplete') : row[sort]);
     }
     return response;

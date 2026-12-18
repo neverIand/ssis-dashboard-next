@@ -313,7 +313,7 @@ class APIContractTests(unittest.TestCase):
 
     def test_value_meta_binds_section_to_its_sorts(self):
         for example, section, sort in (('ParametersResponse', 'parameters', 'object_type'),
-                                       ('OverridesResponse', 'overrides', 'property_id')):
+                                       ('OverridesResponse', 'overrides', 'property_path')):
             meta = deepcopy(self.examples[example]['value']['meta'])
             self.assertEqual((meta['section'], meta['sort'], meta['direction']), (section, sort, 'asc'))
             self.validator('ValuesPageMeta').validate(meta)

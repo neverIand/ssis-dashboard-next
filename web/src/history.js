@@ -12,15 +12,15 @@ export function readEstimate(estimate, startedAt, display) {
   if (timestampTicks(estimate.ended_at) < timestampTicks(startedAt)) throw new TypeError();
 }
 
-// The History orders, declared once: the query check and the header buttons (no Sort select: every order has a
-// column). As on the Overview, times and durations start newest or longest first and status ascends by code.
+// The History orders, declared once: the query check and the header buttons. As on the Overview, times and
+// durations start newest or longest first and status ascends by code.
 export const historySorts = [
-  { key: 'execution_id', label: 'Execution ID', header: true, initialDirection: 'desc' },
-  { key: 'created_at', label: 'Created', header: true, initialDirection: 'desc' },
-  { key: 'started_at', label: 'Started', header: true, initialDirection: 'desc' },
-  { key: 'ended_at', label: 'Ended', header: true, initialDirection: 'desc' },
-  { key: 'duration_seconds', label: 'Duration', header: true, initialDirection: 'desc' },
-  { key: 'status', label: 'Status', header: true },
+  { key: 'execution_id', header: true, initialDirection: 'desc' },
+  { key: 'created_at', header: true, initialDirection: 'desc' },
+  { key: 'started_at', header: true, initialDirection: 'desc' },
+  { key: 'ended_at', header: true, initialDirection: 'desc' },
+  { key: 'duration_seconds', header: true, initialDirection: 'desc' },
+  { key: 'status', header: true },
 ];
 
 export const allHistoryStatuses = metadata => metadata.execution_statuses.map(item => item.code).sort((a,b) => a-b).join(',');

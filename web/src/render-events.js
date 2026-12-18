@@ -17,7 +17,6 @@ export function mountEvents(root, { metadata, actions }) {
       'previous',
       'next',
       'latest',
-      'sort',
       'limit',
       'kind',
       'q',
@@ -25,7 +24,7 @@ export function mountEvents(root, { metadata, actions }) {
       'reset',
       'scroll'
     ],
-    sorts: [{ key: 'message_time', label: 'Time', header: true }, { key: 'event_id', label: 'Event ID' }]
+    sorts: [{ key: 'message_time', header: true }]
   }, view => {
     const { get, controls, rows, display, element, text, listen, notice, status } = view;
     const { kind, q, apply, reset } = controls;

@@ -63,12 +63,11 @@
                         </form>
                         <span class="visually-hidden" role="status" data-events-copy-status></span>
                         <div class="toolbar-meta"><span class="inline-notice" data-events-notice role="status"></span><p class="inline-status" data-events-status role="status"></p><button type="button" class="button-quiet" data-events-retry hidden>Retry</button></div>
-                        <label>Sort<select data-events-sort></select></label>
                         {{ pager('events', 'Event') }}
                     </div>
                     <div class="table-scroll" data-events-scroll role="region" aria-label="Events table" tabindex="0">
                         <table class="detail-table" data-events-table>
-                            <caption class="visually-hidden">Recorded events</caption>
+                            <caption class="visually-hidden">Recorded events, sortable by column header</caption>
                             <colgroup><col><col><col></colgroup>
                             <thead><tr><th scope="col"><button type="button" data-events-header-message_time>Time</button></th><th scope="col">Event / source</th><th scope="col">Message</th></tr></thead>
                             <tbody><tr><td colspan="3">Open this section to load events.</td></tr></tbody>
@@ -81,12 +80,11 @@
                     <div class="table-toolbar">
                         <div class="toolbar-meta"><span class="inline-notice" data-executables-notice role="status"></span><p class="inline-status" data-executables-status role="status"></p><button type="button" class="button-quiet" data-executables-retry hidden>Retry</button></div>
                         {{ tip('observations-tip', 'About executable observations', 'Each row is a recorded invocation. Repeated executable IDs remain separate.') }}
-                        <label>Sort<select data-executables-sort></select></label>
                         {{ pager('executables', 'Executable') }}
                     </div>
                     <div class="table-scroll" data-executables-scroll role="region" aria-label="Executable observations table" tabindex="0">
                         <table class="detail-table" data-executables-table>
-                            <caption class="visually-hidden">Observed executable invocations</caption>
+                            <caption class="visually-hidden">Observed executable invocations, sortable by column header</caption>
                             <colgroup><col><col><col><col><col><col></colgroup>
                             <thead><tr><th scope="col"><button type="button" data-executables-header-statistics_id>Statistics ID</button></th><th scope="col"><button type="button" data-executables-header-name>Executable</button> / paths</th><th scope="col"><button type="button" data-executables-header-started_at>Started</button></th><th scope="col"><button type="button" data-executables-header-ended_at>Ended</button></th><th scope="col" class="number-cell"><button type="button" data-executables-header-duration_seconds>Duration</button></th><th scope="col"><button type="button" data-executables-header-result>Result</button></th></tr></thead>
                             <tbody><tr><td colspan="6">Open this section to load observations.</td></tr></tbody>
@@ -98,12 +96,11 @@
                 <div id="child-observations" data-children-panel hidden>
                     <div class="table-toolbar">
                         <div class="toolbar-meta"><span class="inline-notice" data-children-notice role="status"></span><p class="inline-status" data-children-status role="status"></p><button type="button" class="button-quiet" data-children-retry hidden>Retry</button></div>
-                        <label>Sort<select data-children-sort></select></label>
                         {{ pager('children', 'Package call') }}
                     </div>
                     <div class="table-scroll" data-children-scroll role="region" aria-label="Package calls table" tabindex="0">
                         <table class="detail-table" data-children-table>
-                            <caption class="visually-hidden">Recorded package calls</caption>
+                            <caption class="visually-hidden">Recorded package calls, sortable by column header</caption>
                             <colgroup><col><col><col><col><col></colgroup>
                             <thead><tr><th scope="col"><button type="button" data-children-header-package_name>Package</button> / call path</th><th scope="col"><button type="button" data-children-header-started_at>Started</button></th><th scope="col"><button type="button" data-children-header-ended_at>Ended</button></th><th scope="col" class="number-cell"><button type="button" data-children-header-duration_seconds>Duration</button></th><th scope="col"><span class="info-label"><button type="button" data-children-header-state>Recording</button> {{ tip('recording-tip', 'About recording', 'Start/end recording is not a package result.') }}</span></th></tr></thead>
                             <tbody><tr><td colspan="5">Open this section to load observations.</td></tr></tbody>
@@ -121,12 +118,11 @@
                             <button type="button" data-parameters-scope-system aria-pressed="false">System</button>
                         </div>
                         <div class="toolbar-meta"><span class="inline-notice" data-parameters-notice role="status"></span><p class="inline-status" data-parameters-status role="status"></p><button type="button" class="button-quiet" data-parameters-retry hidden>Retry</button></div>
-                        <label>Sort<select data-parameters-sort></select></label>
                         {{ pager('parameters', 'Parameter') }}
                     </div>
                     <div class="table-scroll" data-parameters-scroll role="region" aria-label="Parameters table" tabindex="0">
                         <table class="detail-table" data-parameters-table>
-                            <caption class="visually-hidden">Execution parameters</caption>
+                            <caption class="visually-hidden">Execution parameters, sortable by column header</caption>
                             <colgroup><col><col><col><col><col></colgroup>
                             <thead><tr><th scope="col"><button type="button" data-parameters-header-name>Parameter</button></th><th scope="col"><button type="button" data-parameters-header-object_type>Scope</button></th><th scope="col">Type</th><th scope="col">Value</th><th scope="col">Flags</th></tr></thead>
                             <tbody><tr><td colspan="5">Open this section to load parameters.</td></tr></tbody>
@@ -138,13 +134,12 @@
                 <div id="execution-overrides" data-overrides-panel hidden>
                     <div class="table-toolbar">
                         <div class="toolbar-meta"><span class="inline-notice" data-overrides-notice role="status"></span><p class="inline-status" data-overrides-status role="status"></p><button type="button" class="button-quiet" data-overrides-retry hidden>Retry</button></div>
-                        <label>Sort<select data-overrides-sort></select></label>
                         {{ pager('overrides', 'Override') }}
                     </div>
                     <p class="detail-note policy-notice" data-overrides-policy hidden>Override values are hidden by application policy.</p>
                     <div class="table-scroll" data-overrides-scroll role="region" aria-label="Overrides table" tabindex="0">
                         <table class="detail-table" data-overrides-table>
-                            <caption class="visually-hidden">Execution property overrides</caption>
+                            <caption class="visually-hidden">Execution property overrides, sortable by column header</caption>
                             <colgroup><col><col><col></colgroup>
                             <thead><tr><th scope="col"><button type="button" data-overrides-header-property_path>Property</button> / ID</th><th scope="col">Value</th><th scope="col">Sensitive</th></tr></thead>
                             <tbody><tr><td colspan="3">Open this section to load overrides.</td></tr></tbody>

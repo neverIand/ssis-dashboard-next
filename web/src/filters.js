@@ -28,10 +28,9 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
   const fieldset = get('fieldset'), notice = get('[data-filter-notice]');
   const reset = get('[data-reset-filters]');
   const recover = get('[data-recover-filters]'), status = get('#status');
-  const order = Object.fromEntries(['sort', 'limit']
-    .map(key => [key, root.querySelector(`[data-order="${key}"]`)]));
+  const order = { limit: root.querySelector('[data-order="limit"]') };
   const orderNotice = root.querySelector('[data-order-notice]');
-  requireNodes('filter', fieldset, notice, reset, recover, status, order.sort, order.limit, orderNotice,
+  requireNodes('filter', fieldset, notice, reset, recover, status, order.limit, orderNotice,
     ...['folder', 'project', 'package', 'status', 'created'].flatMap(key => [get(`[data-filter-label="${key}"]`),
       get(`[data-open-filter="${key}"]`), get(`[data-filter-panel="${key}"]`)]),
     // Panel controls used only once a panel opens are checked now too, so a page never fails on first use.
@@ -40,9 +39,6 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
     ...['folder', 'project'].flatMap(key => [get(`#${key}-search`), ...['catalog-choices', 'catalog-status', 'catalog-more',
       'catalog-retry', 'exact-scope', 'all-scope'].map(name => get(`[data-${name}="${key}"]`))]));
   const headers = [...root.querySelectorAll('[data-sort]')];
-  const sortNames = { execution_id: 'ID', created_at: 'Created', started_at: 'Started', ended_at: 'Ended',
-    project_name: 'Project', package_name: 'Entry package', environment: 'Environment', status: 'Status',
-    logging_level: 'Logging level', duration_seconds: 'Duration', warning_count: 'Warnings', error_count: 'Errors' };
   const session = createSelectionSession(metadata), removers = [];
   const pickers = new Map();
   const geometry = new window.ResizeObserver(position);
@@ -53,12 +49,6 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
     const remove = () => element.removeEventListener(event, handler);
     removers.push(remove); own(remove);
   }
-  order.sort.replaceChildren(...metadata.execution_sorts.flatMap(key => ['desc', 'asc'].map(direction => {
-    const option = document.createElement('option');
-    option.value = `${key}:${direction}`;
-    option.textContent = `${sortNames[key] ?? key} ${direction === 'asc' ? '↑' : '↓'}`;
-    return option;
-  })));
   function close({ focus = false, commitStatus = true, hide = true } = {}) {
     if (!opened) return;
     clearTimeout(searchTimer);
@@ -100,7 +90,6 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
       const option = document.createElement('option'); option.value = String(value); option.textContent = String(value); return option;
     }));
     order.limit.value = String(selection.limit);
-    order.sort.value = `${selection.sort}:${selection.direction}`;
     for (const button of headers) {
       const supported = metadata.execution_sorts.includes(button.dataset.sort);
       button.disabled = !supported;
@@ -333,21 +322,18 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
   listen(reset, 'click', () => {
     select({ status: [], created: null, from: null, to: null });
   });
-  for (const [key, control] of Object.entries(order)) listen(control, 'change', () => {
+  listen(order.limit, 'change', () => {
     try {
-      if (key === 'sort') {
-        const [sort, direction] = control.value.split(':');
-        select({ sort, direction });
-      } else select({ limit: Number(control.value) });
+      select({ limit: Number(order.limit.value) });
     } catch (error) {
-      control.value = key === 'sort' ? `${session.applied.sort}:${session.applied.direction}` : String(session.applied[key]);
+      order.limit.value = String(session.applied.limit);
       orderNotice.textContent = error instanceof SelectionError ? error.message : 'The table could not be updated.';
     }
   });
   for (const button of headers) listen(button, 'click', () => {
     const sort = button.dataset.sort;
-    const descendingFirst = ['execution_id', 'created_at', 'started_at', 'ended_at',
-      'duration_seconds', 'warning_count', 'error_count'].includes(sort);
+    const descendingFirst = ['execution_id', 'created_at', 'started_at', 'duration_seconds', 'warning_count',
+      'error_count'].includes(sort);
     if (session.applied && metadata.execution_sorts.includes(sort)) select({ sort,
       direction: session.applied.sort === sort ? (session.applied.direction === 'asc' ? 'desc' : 'asc')
         : descendingFirst ? 'desc' : 'asc' });

@@ -6,12 +6,13 @@ const identities = { parameters: 'execution_parameter_id', overrides: 'property_
 const parameterTypes = { 20: 'project', 30: 'package', 50: 'system' };
 export const parameterScopes = Object.values(parameterTypes);
 
-// Each value section's orders, declared once: the query check, the initial order (the first, ascending), the Sort
-// select and the header buttons use them. Scope orders by its code (project, package, system); ties within a scope,
-// name or path go by the row's ID. The Property column shows the path and its ID; its header sorts by path.
+// Each value section's orders, declared once: the query check, the initial order (the first, ascending) and the
+// header buttons use them. Scope orders by its code (project, package, system); ties within a scope, name or path
+// go by the row's ID. The Property column shows the path and its ID; its header sorts by path. The API's
+// property-ID order has no column, so the screen does not use it.
 export const valueSorts = {
-  parameters: [{ key: 'object_type', label: 'Scope', header: true }, { key: 'name', label: 'Parameter', header: true }],
-  overrides: [{ key: 'property_id', label: 'Property ID' }, { key: 'property_path', label: 'Property', header: true }],
+  parameters: [{ key: 'object_type', header: true }, { key: 'name', header: true }],
+  overrides: [{ key: 'property_path', header: true }],
 };
 const sortKeys = section => valueSorts[section].map(item => item.key);
 // Each section always names its order.
@@ -39,10 +40,9 @@ function readValuePage(response, query, metadata, display, section) {
     const parameter = section === 'parameters';
     readObservationMeta(response, query, metadata, display, { availability: false });
     if (response.meta.section !== section) throw new TypeError();
-    // Scope and ID order are checked here. Name and path order follow the catalog's collation, which the browser
+    // Scope order is checked here. Name and path order follow the catalog's collation, which the browser
     // cannot reproduce; identical names or paths tie under every collation, so their IDs must follow the direction.
     const descending = query.direction === 'desc', byType = parameter && query.sort === 'object_type';
-    const byId = !parameter && query.sort === 'property_id';
     const lastIdByName = new Map(), lastIdByPath = new Map();
     let previous = null, previousType = null;
     const seen = new Set();
@@ -71,10 +71,9 @@ function readValuePage(response, query, metadata, display, section) {
         if (!row.name || row.name.includes('\0')) throw new TypeError();
         for (const field of ['required', 'value_set', 'runtime_override']) if (typeof row[field] !== 'boolean') throw new TypeError();
       } else {
-        if (byId && previous !== null && (descending ? id >= previous : id <= previous)) throw new TypeError();
         if (typeof row.property_path !== 'string' || !row.property_path || row.property_path.includes('\0')) throw new TypeError();
         const samePath = lastIdByPath.get(row.property_path);
-        if (!byId && samePath !== undefined && (descending ? id >= samePath : id <= samePath)) throw new TypeError();
+        if (samePath !== undefined && (descending ? id >= samePath : id <= samePath)) throw new TypeError();
         lastIdByPath.set(row.property_path, id);
         observationText(row.property_path, 4000, true);
         if (!metadata.capabilities.override_values && !row.sensitive

@@ -20,7 +20,7 @@ function mountValueTable(root, { metadata, actions }, resource) {
     identity,
     enabled,
     capability: true,
-    controlNames: ['toggle', 'retry', 'sort', 'previous', 'next', 'latest', 'limit', 'scroll'],
+    controlNames: ['toggle', 'retry', 'previous', 'next', 'latest', 'limit', 'scroll'],
     sorts: valueSorts[resource]
   }, view => {
     const { get, rows, element, text, display } = view;

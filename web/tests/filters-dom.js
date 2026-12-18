@@ -101,7 +101,7 @@ export function filtersDOM(metadata, search = '') {
   }
   add('[data-package-status]', 'p');
   add('[data-apply-package]', 'button');
-  for (const key of ['sort', 'direction', 'limit']) add(`[data-order="${key}"]`, 'select', root);
+  for (const key of ['limit']) add(`[data-order="${key}"]`, 'select', root);
   add('[data-order-notice]', 'p', root);
   add('[data-order-label]', 'p', root);
   const headers = ['execution_id', 'project_name', 'package_name', 'created_at', 'started_at', 'duration_seconds',

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { expectStyle, loadStylesheet } from './css-rules.js';
 import { mountDetail } from '../src/render-detail.js';
 import { detailDOM, detailResponse } from './detail-fixture.js';
@@ -57,29 +58,22 @@ for (const [section, key, start] of [['executables', 'started_at', 'asc'], ['chi
   });
 }
 
-test('executables: every column header sorts both ways and the Sort select offers each order', async t => {
+test('executables: every column header sorts both ways', async t => {
   const run = mount(t, 'executables'); await settle();
-  const options = run.get('executables-sort').children.map(option => option.value);
-  assert.deepEqual(options, ['started_at', 'statistics_id', 'name', 'ended_at', 'duration_seconds', 'result']
-    .flatMap(key => [`${key}:asc`, `${key}:desc`]));
-  for (const key of ['name', 'ended_at', 'duration_seconds', 'result']) {
+  for (const key of ['statistics_id', 'name', 'ended_at', 'duration_seconds', 'result']) {
     const header = run.get(`executables-header-${key}`);
     for (const [direction, label] of [['asc', 'ascending'], ['desc', 'descending']]) {
       header.focus(); header.dispatchEvent(new Event('click')); await settle();
       assert.deepEqual([run.calls.at(-1).params.sort, run.calls.at(-1).params.direction], [key, direction]);
       assert.equal(header.parentElement.getAttribute('aria-sort'), label);
       assert.equal(run.get('executables-header-started_at').parentElement.getAttribute('aria-sort'), null);
-      assert.equal(run.get('executables-sort').value, `${key}:${direction}`);
       assert.equal(run.document.activeElement, header);
     }
   }
 });
 
-test('package calls: every column header sorts both ways and the Sort select offers each order', async t => {
+test('package calls: every column header sorts both ways', async t => {
   const run = mount(t, 'children'); await settle();
-  const options = run.get('children-sort').children.map(option => option.value);
-  assert.deepEqual(options, ['started_at', 'observation_id', 'package_name', 'ended_at', 'duration_seconds', 'state']
-    .flatMap(key => [`${key}:asc`, `${key}:desc`]));
   for (const key of ['package_name', 'ended_at', 'duration_seconds', 'state']) {
     const header = run.get(`children-header-${key}`);
     for (const [direction, label] of [['asc', 'ascending'], ['desc', 'descending']]) {
@@ -87,15 +81,13 @@ test('package calls: every column header sorts both ways and the Sort select off
       assert.deepEqual([run.calls.at(-1).params.sort, run.calls.at(-1).params.direction], [key, direction]);
       assert.equal(header.closest('th').getAttribute('aria-sort'), label);
       assert.equal(run.get('children-header-started_at').parentElement.getAttribute('aria-sort'), null);
-      assert.equal(run.get('children-sort').value, `${key}:${direction}`);
       assert.equal(run.document.activeElement, header);
     }
   }
 });
 
-test('history: every column header sorts both ways, starting as the Overview does, without a Sort select', async t => {
+test('history: every column header sorts both ways, starting as the Overview does', async t => {
   const run = mount(t, 'history'); await settle();
-  assert.equal(run.get('history-sort')?.children?.length ?? 0, 0);
   for (const [key, first] of [['created_at', 'desc'], ['started_at', 'desc'], ['ended_at', 'desc'],
     ['duration_seconds', 'desc'], ['status', 'asc'], ['execution_id', 'desc']]) {
     const header = run.get(`history-header-${key}`);
@@ -110,15 +102,11 @@ test('history: every column header sorts both ways, starting as the Overview doe
   }
 });
 
-test('ID sorts without visible ID columns retain a readable combined sort choice and never claim another header is sorted', async t => {
-  for (const [section, idKey, visibleKey] of [['events', 'event_id', 'message_time'], ['children', 'observation_id', 'started_at']]) {
-    const run = mount(t, section); await settle();
-    run.get(`${section}-sort`).value = `${idKey}:asc`; run.get(`${section}-sort`).dispatchEvent(new Event('change')); await settle();
-    assert.equal(run.calls.length, 3); assert.equal(run.calls.at(-1).params.sort, idKey);
-    assert.equal(run.get(`${section}-sort`).value, `${idKey}:asc`);
-    assert.ok(run.get(`${section}-sort`).children.some(option => option.value === `${idKey}:asc` && /ID ↑/.test(option.textContent)));
-    assert.equal(run.get(`${section}-header-${visibleKey}`).parentElement.getAttribute('aria-sort'), null);
-  }
+test('no detail table has a Sort select; the executables ID header sorts by statistics ID alone', async t => {
+  const panels = readFileSync(new URL('../../dashboard/templates/app/execution.html', import.meta.url), 'utf8')
+    + readFileSync(new URL('../../dashboard/templates/app/history-panel.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(panels, />Sort<|-sort[ >]/);
+  for (const section of sections) assert.equal(mount(t, section).get(`${section}-sort`), undefined, section);
   const run = mount(t, 'executables'); await settle();
   run.get('executables-header-statistics_id').dispatchEvent(new Event('click')); await settle();
   assert.equal(run.calls.at(-1).params.sort, 'statistics_id');
@@ -140,10 +128,7 @@ for (const section of sections) test(`${section}: page-size select preserves a n
   const before = run.calls.length; select.value = '25'; select.dispatchEvent(new Event('change')); await settle();
   assert.equal(run.calls.length, before + 1); assert.equal(run.calls.at(-1).params.limit, 25);
   if (section === 'overrides') {
-    assert.deepEqual(run.calls.at(-1).params, { section, limit: 25, sort: 'property_id', direction: 'asc' });
-    assert.deepEqual(run.get(`${section}-sort`).children.map(node => [node.value, node.textContent]), [
-      ['property_id:asc', 'Property ID ↑'], ['property_id:desc', 'Property ID ↓'],
-      ['property_path:asc', 'Property ↑'], ['property_path:desc', 'Property ↓']]);
+    assert.deepEqual(run.calls.at(-1).params, { section, limit: 25, sort: 'property_path', direction: 'asc' });
   }
   if (section === 'parameters') {
     assert.deepEqual(run.calls.at(-1).params, { section, limit: 25, sort: 'object_type', direction: 'asc' });

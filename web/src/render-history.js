@@ -40,8 +40,7 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       'custom',
       'scroll'
     ],
-    sorts: historySorts,
-    sortSelect: false
+    sorts: historySorts
   }, view => {
     const { document, get, controls, rows, panel, notice, display, element, text, listen } = view;
     const { apply, custom } = controls;

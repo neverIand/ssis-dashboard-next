@@ -14,7 +14,7 @@ const sameQuery = (a, b) => a === b || (a && b && Object.keys({ ...a, ...b }).ev
 export function mountSectionTable(root, { metadata, actions }, {
   resource, columns, identity, sorts = [], enabled = true, capability = false,
   controlNames = ['toggle', 'retry', 'previous', 'next', 'latest', 'limit', 'scroll'],
-  pagingBusy = false, focusMode = 'hidden', holdWidths = false, sortSelect = sorts.length > 1,
+  pagingBusy = false, focusMode = 'hidden', holdWidths = false,
 }, build) {
   return mountParts((own, disposeParts) => {
     const document = root.ownerDocument;
@@ -41,7 +41,7 @@ export function mountSectionTable(root, { metadata, actions }, {
       if (expectQuery) viewport.pageChange();
       else viewport.cancelPageChange();
       actions.order(changes);
-    }, sorts, sortSelect }));
+    }, sorts }));
     let rendered = null, renderedStart = null, renderedScope = null, state = null, busy = true;
     const element = (tag, value, className) => {
       const node = document.createElement(tag);

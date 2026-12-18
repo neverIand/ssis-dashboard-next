@@ -64,9 +64,9 @@ test('an empty selected-status list still requests the all-status cohort summary
 test('typed rows retain BIGINT, literal text, unknown codes, NULL observations and zero', () => {
   const rows = [row({ execution_id: '9223372036854775807', folder_name: '😀'.repeat(64),
     package_name: 'a'.repeat(260), status: { code: 42, name: 'unknown' } }),
-  row({ execution_id: '2', started_at: null, ended_at: null, elapsed_seconds: null,
+  row({ execution_id: '5', started_at: null, ended_at: null, elapsed_seconds: null,
     status: { code: 1, name: 'created' }, estimate: null, warning_count: 0, error_count: 0 }),
-  row({ execution_id: '3', ended_at: '2026-10-17T12:00:01.1234567Z', duration_seconds: 0, elapsed_seconds: 0 })];
+  row({ execution_id: '4', ended_at: '2026-10-17T12:00:01.1234567Z', duration_seconds: 0, elapsed_seconds: 0 })];
   const result = page(rows);
   assert.equal(readExecutionPage(result, selection(), settings, display), result);
   assert.equal(result.data[0].execution_id, '9223372036854775807');
@@ -250,14 +250,13 @@ test('deadline stops the current request without retry loops and duplicate apply
   owner.dispose();
 });
 
-test('Next and Previous replay opaque entry cursors with exact cohort bounds and never sort rows', async () => {
+test('Next and Previous replay opaque entry cursors with exact cohort bounds', async () => {
   const calls = [], opaque = 'opaque+/%=影狼';
   const { owner, states } = setup(async (resource, { params }) => {
     calls.push({ resource, params });
     if (resource !== 'executions') return summary();
-    // Intentionally not numeric order: the server owns ordering, including ties/collation.
-    return params.cursor ? page([row({ execution_id: '5' }), row({ execution_id: '8' })])
-      : page([row({ execution_id: '2' }), row({ execution_id: '9' })], { has_more: true, next_cursor: opaque });
+    return params.cursor ? page([row({ execution_id: '8' }), row({ execution_id: '5' })])
+      : page([row({ execution_id: '9' }), row({ execution_id: '2' })], { has_more: true, next_cursor: opaque });
   });
   await owner.apply(selection({ folder: 'all + / 影狼', status: [2] }));
   assert.equal(states.at(-1).pageNumber, 1);
@@ -272,7 +271,7 @@ test('Next and Previous replay opaque entry cursors with exact cohort bounds and
   assert.equal(continuation.folder, 'all + / 影狼');
   assert.equal(continuation.status, '2');
   assert.equal(states.at(-1).pageNumber, 2);
-  assert.deepEqual(states.at(-1).page.data.map((item) => item.execution_id), ['5', '8']);
+  assert.deepEqual(states.at(-1).page.data.map((item) => item.execution_id), ['8', '5']);
   assert.equal(states.at(-1).hasPrevious, true);
   assert.equal(states.at(-1).hasNext, false);
   await owner.next();
@@ -852,3 +851,92 @@ test('a deeper page and its expired-cursor fallback prefill the bounds each read
   await deeper;
   assert.deepEqual(owner.effectiveWindow(), { from: sent.at(-1).from, to: sent.at(-1).to });
 });
+
+test('the execution reader checks each order it can: values, missing values last and ties by ID in the direction', () => {
+  const at = second => `2026-10-17T12:00:${String(second).padStart(2, '0')}.0000000Z`;
+  const read = (rows, sort, direction) => readExecutionPage(page(rows, { sort, direction }),
+    { ...selection(), sort, direction }, settings, display);
+  // Times one 100-ns tick apart: a millisecond comparison would tie them and expect the IDs in order instead.
+  const tick = n => `2026-10-17T12:00:01.000000${n}Z`;
+  const r = (id, changes) => row({ execution_id: String(id), ...changes });
+  const notStarted = { started_at: null, elapsed_seconds: null };
+  const env = (folder, name) => ({ environment: { folder_name: folder, name } });
+  // Each case: [sort, rows in a valid ascending order]; a descending page reverses present values and keeps missing
+  // ones last, their IDs reversed too.
+  const cases = [
+    ['execution_id', [r(1), r(2), r(3)]],
+    ['created_at', [r(2, { created_at: at(1) }), r(1, { created_at: at(2) }), r(3, { created_at: at(2) })]],
+    ['created_at', [r(3, { created_at: tick(1) }), r(1, { created_at: tick(2) }), r(2, { created_at: tick(2) })]],
+    ['started_at', [r(3, { started_at: tick(1) }), r(1, { started_at: tick(2) }), r(2, { started_at: tick(2) }),
+      r(4, notStarted), r(6, notStarted)]],
+    ['ended_at', [r(4, { ended_at: tick(3), elapsed_seconds: 0.0000002 }), r(2, { ended_at: tick(4), elapsed_seconds: 0.0000003 }),
+      r(1, {})]],
+    ['ended_at', [r(3, { ended_at: at(9), elapsed_seconds: 8 }), r(1, {}), r(2, {})]],
+    ['status', [r(2, { status: { code: 1, name: 'created' }, started_at: null, elapsed_seconds: null }), r(1), r(3)]],
+    ['logging_level', [r(3, { logging_level: { code: 0, name: 'none' } }), r(1, { logging_level: { code: 1, name: 'basic' } }),
+      r(2, { logging_level: null }), r(4, { logging_level: null })]],
+    ['warning_count', [r(3), r(4), r(1, { warning_count: 2 })]],
+    ['error_count', [r(2, { error_count: 0 }), r(1), r(3)]],
+  ];
+  for (const [sort, rows] of cases) for (const direction of ['asc', 'desc']) {
+    const present = rows.filter(item => overviewValue(item, sort) !== null), missing = rows.filter(item => !present.includes(item));
+    const ordered = direction === 'asc' ? rows : [...present.reverse(), ...missing.reverse()];
+    assert.doesNotThrow(() => read(ordered, sort, direction), `${sort} ${direction}`);
+    for (let i = 0; i + 1 < ordered.length; i++) {
+      const swapped = [...ordered]; [swapped[i], swapped[i + 1]] = [swapped[i + 1], swapped[i]];
+      assert.throws(() => read(swapped, sort, direction), ApiError, `${sort} ${direction} swap ${i}`);
+    }
+  }
+  // Names follow the catalog collation: differing names may come in any sequence, identical ones (trailing spaces
+  // aside) go by ID, and a missing environment comes last.
+  read([r(1, { project_name: 'b' }), r(2, { project_name: 'A' })], 'project_name', 'asc');
+  assert.throws(() => read([r(2, { package_name: 'p' }), r(1, { package_name: 'p ' })], 'package_name', 'asc'), ApiError);
+  // An environment orders by folder, then name, each missing last; a missing folder's rows still order by name.
+  const environments = [r(4, env('a', 'a')), r(3, env('a', 'z')), r(5, env('a', null)), r(2, env('b', 'b')),
+    r(6, env(null, 'x')), r(1, env(null, null)), r(7, env(null, null))];
+  read(environments, 'environment', 'asc');
+  read([2, 3, 4, 5, 6, 7, 1].map(id => environments.find(item => item.execution_id === String(id))), 'environment', 'desc');
+  for (const rows of [[r(1, env(null, 'x')), r(2, env('a', 'a'))], [r(1, env('a', null)), r(2, env('a', 'b'))],
+    [r(1, env(null, null)), r(2, env(null, 'x'))], [r(2, env('F ', 'e')), r(1, env('F', 'e'))],
+    [r(2, env(null, null)), r(1, env(null, null))]]) {
+    assert.throws(() => read(rows, 'environment', 'asc'), ApiError, JSON.stringify(rows.map(item => item.environment)));
+  }
+  // A folder repeated across a collation-equal one still keeps its missing names last, in either direction.
+  for (const direction of ['asc', 'desc']) {
+    assert.throws(() => read([r(1, env('F', null)), r(2, env('f', null)), r(3, env('F ', 'e'))], 'environment', direction), ApiError);
+    // So does a collation-equal folder between two identical ones.
+    for (const rows of [[r(1, env('F', null)), r(2, env('f', 'e')), r(3, env('F ', null))],
+      [r(1, env('F', 'a')), r(2, env('f', null)), r(3, env('F ', 'z'))]]) {
+      // Descending, the same keys carry descending IDs.
+      const page = direction === 'asc' ? rows : rows.map((item, i) => ({ ...item, execution_id: String(3 - i) }));
+      assert.throws(() => read(page, 'environment', direction), ApiError);
+    }
+    // Collation-equal pairs tie, so the two missing names follow the direction's ID order.
+    read(direction === 'asc' ? [r(1, env('F', 'e')), r(2, env('f', null)), r(3, env('F', null))]
+      : [r(1, env('F', 'e')), r(3, env('f', null)), r(2, env('F', null))], 'environment', direction);
+  }
+  read([r(2, env('F', 'e')), r(1, env('F', 'f'))], 'environment', 'asc');
+  read([r(2, env(null, 'e')), r(1, env(null, 'f'))], 'environment', 'asc');
+  // Rows between two identical folders share their folder, so overlapping spans form one group whose names tie by ID:
+  // [folder, name, id] pages, each refused, then the same keys with their IDs in order accepted.
+  const envPage = rows => rows.map(([folder, name, id]) => r(id, env(folder, name)));
+  for (const [direction, refused, accepted] of [
+    ['asc', [['F', 'e', 1], ['f', null, 3], ['F ', null, 2]], [['F', 'e', 1], ['f', null, 2], ['F ', null, 3]]],
+    ['desc', [['F', 'e', 3], ['f', null, 1], ['F ', null, 2]], [['F', 'e', 1], ['f', null, 3], ['F ', null, 2]]],
+    ['asc', [['F', 'n', 2], ['f', 'x', 3], ['F ', 'n', 1]], [['F', 'n', 1], ['F ', 'n', 2], ['f', 'x', 3]]],
+    ['asc', [['A', 'n', 3], ['B', 'x', 4], ['A', 'y', 5], ['B', 'n', 1]], [['A', 'n', 1], ['B', 'x', 4], ['A', 'y', 5], ['B', 'n', 6]]],
+    ['desc', [['B', 'n', 1], ['A', 'y', 5], ['B', 'x', 4], ['A', 'n', 3]], [['B', 'n', 6], ['A', 'y', 5], ['B', 'x', 4], ['A', 'n', 3]]],
+  ]) {
+    assert.throws(() => read(envPage(refused), 'environment', direction), ApiError, JSON.stringify(refused));
+    assert.doesNotThrow(() => read(envPage(accepted), 'environment', direction), JSON.stringify(accepted));
+  }
+  // Duration pages are not checked: their times are read again after the rows are ranked.
+  read([r(1, { ended_at: at(9), duration_seconds: 7.8765433, elapsed_seconds: 7.8765433 }), r(2, { ended_at: at(30),
+    duration_seconds: 28.8765433, elapsed_seconds: 28.8765433 })], 'duration_seconds', 'desc');
+});
+
+function overviewValue(item, sort) {
+  if (sort === 'started_at' || sort === 'ended_at') return item[sort];
+  if (sort === 'logging_level') return item.logging_level;
+  return 0;
+}

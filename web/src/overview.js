@@ -5,6 +5,7 @@ import { createRefreshLoop } from './refresh-loop.js';
 import { hourBucketsFit, readTimeline, timelineParams, timelineScope } from './timeline.js';
 import { createServerClock, presetRange } from './time-range.js';
 import { readEstimate } from './history.js';
+import { observationOrder } from './observation-page.js';
 
 const utc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}Z$/;
 const copyPath = (path) => ({ ...path, entries: [...path.entries] });
@@ -50,7 +51,12 @@ export function readExecutionPage(response, selection, metadata, display) {
     if (span <= 0n || span > BigInt(metadata.limits.max_range_hours) * 36000000000n) throw new TypeError();
     if ((selection.from !== null && timestampTicks(selection.from) !== timestampTicks(meta.from))
         || (selection.to !== null && timestampTicks(selection.to) !== timestampTicks(meta.to))) throw new TypeError();
-    const ids = new Set();
+    const ids = new Set(), sort = selection.sort, named = ['project_name', 'package_name', 'environment'].includes(sort);
+    // Each order is followed by the ID in its direction, missing keys last. Names follow the catalog collation, so
+    // only their missing values and identical names are checked. A duration page is not checked: its rows are ranked
+    // before their times are read again, and an execution that ends in between may move.
+    const order = sort === 'duration_seconds' ? () => {} : sort === 'environment' ? environmentOrder(selection.direction === 'desc')
+      : observationOrder(selection.direction === 'desc', { collated: named });
     for (const row of data) {
       if (typeof row.execution_id !== 'string' || ids.has(row.execution_id)) throw new TypeError();
       formatId(row.execution_id);
@@ -79,9 +85,44 @@ export function readExecutionPage(response, selection, metadata, display) {
       // The API estimates only a started row that has not ended (NULL when the capability is off).
       if (row.estimate === undefined || (row.estimate !== null && row.ended_at !== null)) throw new TypeError();
       if (row.estimate !== null) readEstimate(row.estimate, row.started_at, display);
+      order(BigInt(row.execution_id), overviewKey(row, sort));
     }
+    order.done?.();
     return response;
   } catch { throw badResponse(response); }
+}
+
+// An environment orders by its folder, missing folders last, then within a folder by its name, missing names last; each
+// part follows the catalog collation. Every row between two identical folders (trailing spaces aside; a missing folder
+// counts as one) compares equal to them, so overlapping spans of identical folders form one group of equal folders, and
+// within a group the names are checked as other collated names are: missing last, identical names by ID.
+function environmentOrder(descending) {
+  const rows = [];
+  const order = (id, [folder, name]) => {
+    if (rows.length && rows.at(-1).folder === null && folder !== null) throw new TypeError();
+    rows.push({ id, folder: folder === null ? null : folder.replace(/ +$/, ''), name });
+  };
+  order.done = () => {
+    const last = new Map(rows.map((row, index) => [row.folder, index]));
+    for (let start = 0, end = 0; start < rows.length; start = end + 1) {
+      end = start;
+      for (let k = start; k <= end; k++) end = Math.max(end, last.get(rows[k].folder));
+      const names = observationOrder(descending, { collated: true });
+      for (let k = start; k <= end; k++) names(rows[k].id, rows[k].name);
+    }
+  };
+  return order;
+}
+
+// The key a row was ordered by, or null for a missing one.
+function overviewKey(row, sort) {
+  if (sort === 'execution_id') return BigInt(row.execution_id);
+  if (['created_at', 'started_at', 'ended_at'].includes(sort)) return row[sort] === null ? null : timestampTicks(row[sort]);
+  if (sort === 'status') return row.status.code;
+  if (sort === 'logging_level') return row.logging_level?.code ?? null;
+  if (sort === 'warning_count' || sort === 'error_count') return BigInt(row[sort]);
+  if (sort === 'environment') return [row.environment?.folder_name ?? null, row.environment?.name ?? null];
+  return row[sort];
 }
 
 export function readSummary(response, page, metadata, display) {

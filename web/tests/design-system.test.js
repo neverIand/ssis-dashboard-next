@@ -292,6 +292,17 @@ test('Overview sorts in run column order and History has a separate trailing Sta
     assert.ok(css.includes(rule), state);
   }
   assert.match(template('execution'), /data-children-header-state>Recording<\/button> \{\{ tip\(/);
+  // Every header sorts, so an unsorted one shows a faint two-way arrow, its button reaches into the cell's padding, and
+  // each sortable table's caption says how it sorts.
+  for (const rule of [`th button:not(.info-trigger) { padding-block: 0.4rem; margin-block: -0.4rem; }`,
+    `th button:not(.info-trigger)::after { content: ' ↕'; content: ' ↕' / ''; opacity: 0.75; }`,
+    `th[aria-sort] button:not(.info-trigger)::after { opacity: 1; }`]) assert.ok(css.includes(rule), rule);
+  for (const name of ['index', 'execution', 'history-panel']) {
+    for (const [table] of template(name).matchAll(/<table[\s\S]*?<\/thead>/g)) {
+      if (!/<th[^>]*>[^<]*<button type="button" data-(sort|[a-z]+-header-)/.test(table)) continue;
+      assert.match(table, /<caption class="visually-hidden">[^<]+, sortable by column header<\/caption>/, name);
+    }
+  }
   const sheet = await loadStylesheet(), count = '[data-execution-table] .count-cell';
   const width = await sheet.get(count, 'width');
   assert.match(width, /^[\d.]+rem$/);
@@ -303,7 +314,7 @@ test('Overview sorts in run column order and History has a separate trailing Sta
   assert.deepEqual([...history.matchAll(/<th scope="col"[^>]*>(?:<button[^>]*>|<span class="info-label">)?([A-Za-z]+)/g)]
     .map(match => match[1]),
     ['Execution', 'Created', 'Started', 'Ended', 'Duration', 'Estimate', 'Status']);
-  // Every History order has its header button (no Sort select carries the others).
+  // Every History order has its header button.
   for (const { key } of historySorts) assert.match(history, new RegExp(`<button type="button" data-history-header-${key}>`), key);
   assert.match(history, /<colgroup>(<col>){7}<\/colgroup>/);
   assert.match(history, /<td class="empty-state" colspan="7">/);

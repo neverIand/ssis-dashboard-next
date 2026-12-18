@@ -108,7 +108,6 @@ test('Parameter and Scope headers sort by name or scope, toggle direction, and s
     header.focus(); click(header); await flush();
     assert.deepEqual(dom.calls.at(-1).params, { ...query, sort, direction });
     assert.deepEqual(sorted(), expected);
-    assert.equal(dom.get('parameters-sort').value, `${sort}:${direction}`);
     assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameters');
     assert.equal(dom.document.activeElement, header);
   }

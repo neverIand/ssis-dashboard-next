@@ -474,3 +474,22 @@ test('event drafts signal Search without requests; filters and errors occupy the
   assert.equal(dom.get('events-retry').hidden, false);
   assert.equal(dom.get('app-status').textContent, '');
 });
+
+test('the event reader checks time order with ties by event ID in the direction; the ID order is not a screen order', () => {
+  const at = second => `2026-10-17T12:00:${String(second).padStart(2, '0')}.0000000Z`;
+  const read = (rows, direction) => readEventPage(eventPage(rows, { sort: 'message_time', direction }), '17',
+    { ...query, direction }, metadata, display);
+  // Times one 100-ns tick apart: a millisecond comparison would tie them and expect the IDs in order instead.
+  const tick = n => `2026-10-17T12:00:01.000000${n}Z`;
+  for (const rows of [[eventRow('2', { message_time: at(1) }), eventRow('1', { message_time: at(2) }), eventRow('3', { message_time: at(2) })],
+    [eventRow('3', { message_time: tick(1) }), eventRow('1', { message_time: tick(2) }), eventRow('2', { message_time: tick(2) })]])
+  for (const direction of ['asc', 'desc']) {
+    const ordered = direction === 'asc' ? rows : [...rows].reverse();
+    assert.doesNotThrow(() => read(ordered, direction), direction);
+    for (let i = 0; i + 1 < ordered.length; i++) {
+      const swapped = [...ordered]; [swapped[i], swapped[i + 1]] = [swapped[i + 1], swapped[i]];
+      assert.throws(() => read(swapped, direction), ApiError, `${direction} swap ${i}`);
+    }
+    assert.throws(() => eventQuery({ ...query, sort: 'event_id', direction }, metadata));
+  }
+});

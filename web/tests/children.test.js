@@ -61,7 +61,7 @@ test('two lazy sections retain independent page paths, orders and request budget
   await run.owner.refresh();
   assert.deepEqual(run.calls.slice(-3).map(call => call.resource), ['executions/17', 'executions/17/executables', 'executions/17/children']);
   assert.equal(run.calls.at(-1).params.cursor, 'child-next');
-  await run.owner.section('children').order({ sort: 'observation_id', direction: 'desc', limit: 1 });
+  await run.owner.section('children').order({ sort: 'package_name', direction: 'desc', limit: 1 });
   assert.equal(run.state.children.pageNumber, 1); assert.equal(run.calls.at(-1).params.cursor, undefined);
   assert.equal(run.state.executables.page.data.length, 1);
   await run.owner.section('children').select(); await run.owner.refresh();
@@ -277,15 +277,13 @@ test('an empty child page still reports unidentified coverage and offers a focus
 
 // S4: every package-call order.
 
-test('every package-call order is a valid query in both directions; the Sort select and headers come from one list', () => {
-  assert.deepEqual(childSorts.map(item => item.key),
-    ['started_at', 'observation_id', 'package_name', 'ended_at', 'duration_seconds', 'state']);
-  // Observation ID has no column of its own.
-  assert.deepEqual(childSorts.filter(item => !item.header).map(item => item.key), ['observation_id']);
+test('every package-call order is a valid query in both directions and has its header', () => {
+  assert.deepEqual(childSorts.map(item => item.key), ['started_at', 'package_name', 'ended_at', 'duration_seconds', 'state']);
+  assert.ok(childSorts.every(item => item.header));
   for (const { key } of childSorts) for (const direction of ['asc', 'desc']) {
     assert.deepEqual(childQuery({ sort: key, direction, limit: 7 }, metadata()), { sort: key, direction, limit: 7 });
   }
-  for (const sort of ['Package_name', 'result', 'name', 'source_name']) assert.throws(() => childQuery({ ...query, sort }, metadata()));
+  for (const sort of ['Package_name', 'result', 'name', 'source_name', 'observation_id']) assert.throws(() => childQuery({ ...query, sort }, metadata()));
 });
 
 const second = value => `2026-10-16T12:00:${String(value).padStart(2, '0')}.0000000Z`;
@@ -303,12 +301,11 @@ test('the package-call reader checks each order: values, missing values last, an
     ['ended_at', [call(1, 0, 3), call(5, 1, 3), call(2, 0, 9), call(3, 0), call(4, 0)]],
     ['duration_seconds', [call(3, 4, 4), call(4, 4, 4), call(1, 0, 9), call(2, 0), call(5, 0)]],
     ['state', [call(4, 0, 1), call(9, 0, 1), call(1, 0), call(2, 0)]],
-    ['observation_id', [call(1, 5), call(2, 0), call(10, 3)]],
   ];
   for (const [sort, rows] of cases) for (const direction of ['asc', 'desc']) {
     // A descending page reverses the values but keeps missing values last; tied IDs reverse too. State has no
     // missing value: incomplete is its larger value.
-    const present = rows.filter(row => ['state', 'observation_id', 'started_at'].includes(sort) || row[sort] !== null);
+    const present = rows.filter(row => ['state', 'started_at'].includes(sort) || row[sort] !== null);
     const missing = rows.filter(row => !present.includes(row));
     const ordered = direction === 'asc' ? rows : [...present.reverse(), ...missing.reverse()];
     const valid = childPage(ordered, { sort, direction });

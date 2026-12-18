@@ -223,7 +223,7 @@ test('an end before its start is accepted with a NULL duration', () => {
   assert.ok(page.data[0].ended_at < page.data[0].started_at);
 });
 
-test('every executable order is a valid query in both directions; the Sort select and headers come from one list', () => {
+test('every executable order is a valid query in both directions and has its header', () => {
   assert.deepEqual(executableSorts.map(item => item.key),
     ['started_at', 'statistics_id', 'name', 'ended_at', 'duration_seconds', 'result']);
   assert.ok(executableSorts.every(item => item.header));

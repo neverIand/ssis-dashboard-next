@@ -15,7 +15,7 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
     identity: idKey,
     pagingBusy: true,
     focusMode: 'moved',
-    controlNames: ['toggle', 'retry', 'sort', 'limit', 'previous', 'next', 'latest', 'scroll'],
+    controlNames: ['toggle', 'retry', 'limit', 'previous', 'next', 'latest', 'scroll'],
     sorts: child ? childSorts : executableSorts
   }, view => {
     const { rows, display, element, text } = view;

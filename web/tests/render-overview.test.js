@@ -16,8 +16,8 @@ const from = '2026-10-17T00:00:00.0000001Z', to = '2026-10-17T18:00:00.1234567Z'
 const item = (id, changes = {}) => ({ execution_id: id, folder_name: '<b>影狼</b>', project_name: 'Project',
   package_name: 'Probe.dtsx', status: { code: 2, name: 'running' }, created_at: wireTime, started_at: wireTime,
   ended_at: null, duration_seconds: null, elapsed_seconds: 0, estimate: null, warning_count: 0, error_count: 0, ...changes });
-const page = rows => ({ ...envelope(rows), meta: { ...envelope().meta, from, to, as_of: wireTime,
-  upper_id: '99', consistency: 'live', sort: 'execution_id', direction: 'desc', limit: 50,
+const page = (rows, sort = 'execution_id') => ({ ...envelope(rows), meta: { ...envelope().meta, from, to, as_of: wireTime,
+  upper_id: '99', consistency: 'live', sort, direction: 'desc', limit: 50,
   has_more: false, next_cursor: null } });
 const summary = () => ({ ...envelope({ total: 3, by_status: [{ code: 1, name: 'created', count: 0 },
   { code: 2, name: 'running', count: 3 }, { code: 4, name: 'failed', count: 0 }, { code: 7, name: 'succeeded', count: 0 }] }),
@@ -242,10 +242,11 @@ test('keyed rendering reuses rows and links, patches values, removes/adds/reorde
   let lists = 0;
   const view = mountOverview(dom.root, { metadata: settings, appBase: '/dashboard/app/',
     api: { get: async resource => resource === 'executions' ? ++lists === 1
-      ? page([item('3'), item('2'), item('1')]) : pending.promise : summary() } });
-  await view.apply(defaultSelection(settings));
+      ? page([item('3'), item('2'), item('1')], 'created_at') : pending.promise : summary() } });
+  // Ordered by creation, so a refresh can move a row up while the order stays valid.
+  await view.apply({ ...defaultSelection(settings), sort: 'created_at' });
   const oldRows = [...dom.body.children], link = oldRows[1].children[0].firstChild;
-  assert.equal(link.href, '/dashboard/app/executions/2');
+  assert.equal(link.href, '/dashboard/app/executions/2?overview=%3Fsort%3Dcreated_at');
   const refreshing = view.refresh();
   link.focus();
   dom.window.scrollX = 7;
@@ -261,7 +262,8 @@ test('keyed rendering reuses rows and links, patches values, removes/adds/reorde
     dom.scroll.scrollTop = 0;
   };
   assert.equal(dom.body.children[1], oldRows[1]);
-  pending.resolve(page([item('2', { warning_count: 9, elapsed_seconds: 1.2 }), item('4'), item('3')]));
+  pending.resolve(page([item('2', { created_at: '2026-10-17T16:00:01.0000000Z', warning_count: 9, elapsed_seconds: 1.2 }),
+    item('4'), item('3')], 'created_at'));
   await refreshing;
   assert.deepEqual(dom.body.children.map(row => row.dataset.executionId), ['2', '4', '3']);
   assert.equal(dom.body.children[0], oldRows[1]);

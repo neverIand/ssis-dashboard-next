@@ -378,12 +378,17 @@ main {
 .table-toolbar > button, .toolbar-filters button:not(.info-trigger), .table-toolbar select, .table-toolbar input {
   height: 2.2rem; min-height: 2.2rem; padding-block: 0; font-size: var(--sd-font-xs);
 }
-/* Sortable column headers in the overview and detail tables. */
+/* Sortable column headers in the overview and detail tables. A sort button reaches into the cell's block padding, so
+   the header's full height is its target, and an unsorted column shows a muted two-way arrow (3:1 contrast at 0.75 in both themes). */
 :is([data-execution-table], .detail-table) th button { min-height: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; }
+:is([data-execution-table], .detail-table) th button:not(.info-trigger) { padding-block: 0.4rem; margin-block: -0.4rem; }
+:is([data-execution-table], .detail-table) th button:not(.info-trigger):hover:enabled:not([aria-disabled="true"]) { text-decoration: underline; text-underline-offset: 0.2em; }
+:is([data-execution-table], .detail-table) th button:not(.info-trigger)::after { content: ' ↕'; content: ' ↕' / ''; opacity: 0.75; }
 /* The arrow is decoration: aria-sort states the order, and the empty alternative keeps it out of the button's name
    (browsers without the alternative syntax keep the first declaration). */
 :is([data-execution-table], .detail-table) th[aria-sort="ascending"] button:not(.info-trigger)::after { content: ' ↑'; content: ' ↑' / ''; }
 :is([data-execution-table], .detail-table) th[aria-sort="descending"] button:not(.info-trigger)::after { content: ' ↓'; content: ' ↓' / ''; }
+:is([data-execution-table], .detail-table) th[aria-sort] button:not(.info-trigger)::after { opacity: 1; }
 
 .filter-fields {
   margin: 0;
@@ -712,7 +717,7 @@ tbody tr:hover { background: var(--sd-subtle); }
 .first-error > span:first-child { color: var(--sd-secondary); }
 /* Started/Ended stay on one line even with a full cross-day date; narrow screens scroll the table instead. */
 [data-executables-table] { min-width: 58rem; }
-[data-executables-table] col:nth-child(1) { width: 7rem; }
+[data-executables-table] col:nth-child(1) { width: 8rem; }
 [data-executables-table] col:nth-child(3), [data-executables-table] col:nth-child(4),
 [data-children-table] col:nth-child(2), [data-children-table] col:nth-child(3) { width: 12.5rem; }
 [data-executables-table] col:nth-child(5), [data-children-table] col:nth-child(4) { width: 6.5rem; }

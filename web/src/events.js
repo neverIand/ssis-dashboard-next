@@ -1,9 +1,10 @@
 import { badResponse } from './api.js';
 import { formatId } from './display.js';
-import { codePointCount, observationQuery, readObservationMeta, observationText } from './observation-page.js';
+import { codePointCount, observationOrder, observationQuery, readObservationMeta, observationText } from './observation-page.js';
+import { timestampTicks } from './selection.js';
 
 export function eventQuery(value, metadata) {
-  const query = observationQuery(value, metadata, ['message_time', 'event_id']);
+  const query = observationQuery(value, metadata, ['message_time']);
   const q = value.q === '' || value.q === undefined ? null : value.q;
   if (!metadata.event_kinds.includes(value.kind) || (q !== null &&
       (typeof q !== 'string' || q.includes('\0') || q.length > metadata.limits.max_search_characters * 2))) throw new TypeError();
@@ -24,13 +25,15 @@ export function readEventPage(response, executionId, query, metadata, display) {
     const { data, meta } = response;
     if (typeof meta.has_unidentified_events !== 'boolean'
         || (meta.has_unidentified_events && meta.availability !== 'unknown')) throw new TypeError();
-    const ids = new Set();
+    // Time order, then the event ID in the same direction; times compare as exact instants.
+    const ids = new Set(), order = observationOrder(query.direction === 'desc');
     for (const row of data) {
       if (row.execution_id !== executionId || row.event_id === null || ids.has(row.event_id)) throw new TypeError();
       formatId(row.event_id);
       if (BigInt(row.event_id) > BigInt(meta.upper_id) || row.message_time === null) throw new TypeError();
       ids.add(row.event_id);
       display.timestamp(row.message_time);
+      order(BigInt(row.event_id), timestampTicks(row.message_time));
       for (const field of ['message_type', 'source_type']) {
         if (field === 'source_type' && row[field] === null) continue;
         if (!Number.isSafeInteger(row[field]) || row[field] < -32768 || row[field] > 32767) throw new TypeError();

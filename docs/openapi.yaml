@@ -2740,7 +2740,7 @@ components:
         - {property_id: '10', property_path: '\Package.Properties[Description]', sensitive: false, value: null,
           truncated: false, redacted: true, redaction_reason: policy}
         meta: {request_id: 0123456789abcdef0123456789abcdef, generated_at: '2026-10-15T11:00:00.1234567Z', from: null,
-          to: null, limit: 50, sort: property_id, direction: asc, as_of: '2026-10-15T11:00:00.1234567Z', upper_id: '9007199254740993',
+          to: null, limit: 50, sort: property_path, direction: asc, as_of: '2026-10-15T11:00:00.1234567Z', upper_id: '9007199254740993',
           next_cursor: null, has_more: false, consistency: live, section: overrides}
     HistoryResponse:
       summary: Synthetic target response; not live output

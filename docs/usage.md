@@ -44,7 +44,7 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 
 - Folder and project links in a row apply that row's exact scope.
 - `—` means missing, while 0 is a real zero. Elapsed time for a running execution is labelled separately from an actual duration.
-- Column sorts and **Sort** order the whole result on the server, not just the page. There is no page count. A page link that has expired starts again at page one, with a notice.
+- Column headers order the whole result on the server, not just the page. A faint ↕ marks a column that sorts; the sorted one shows ↑ or ↓. There is no page count. A page link that has expired starts again at page one, with a notice.
 - If the counts fail but the list does not, the rows stay. Denied access clears both.
 
 ### Timeline
@@ -80,8 +80,8 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 - A repeated executable ID shows each invocation separately. Result and duration are separate, and what is recorded depends on the execution's logging level.
 - **Start/end recorded** means a matched start and end. **End unconfirmed** means no unambiguous end was seen. Neither is the child package's result.
 - Starts without an identity are left out of paging.
-- Executables open ordered by start time. Each column header orders by that column (**Executable** by name, **Result** by its code) and a second press reverses it; **Sort** offers the same orders. Missing times, durations, results and names come last in either direction, and a duration counts only an end at or after its start. Names compare as the catalog's collation does; rows that tie go by statistics ID.
-- Package calls open ordered by start time. **Package**, **Started**, **Ended**, **Duration** and **Recording** headers order by that column (a second press reverses it; **Recording** puts recorded start/end pairs first), and **Sort** also offers Observation ID. Missing names, ends and durations come last in either direction. Ordering by end, duration or recording pairs every call of the execution at once; ordering by package pairs only the calls of the packages on the page.
+- Executables open ordered by start time. Each column header orders by that column (**Executable** by name, **Result** by its code) and a second press reverses it. Missing times, durations, results and names come last in either direction, and a duration counts only an end at or after its start. Names compare as the catalog's collation does; rows that tie go by statistics ID.
+- Package calls open ordered by start time. **Package**, **Started**, **Ended**, **Duration** and **Recording** headers order by that column (a second press reverses it; **Recording** puts recorded start/end pairs first). Missing names, ends and durations come last in either direction. Ordering by end, duration or recording pairs every call of the execution at once; ordering by package pairs only the calls of the packages on the page.
 
 ### Events
 
@@ -91,8 +91,8 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 
 ### Parameters and overrides
 
-- Parameters open ordered by scope code (Project 20, Package 30, System 50, an unknown code at its numeric place), then by ID within each scope. The **Parameter** and **Scope** headers (or **Sort**) order by name or scope, and a second press reverses the order. Names compare as the catalog's collation does (with the usual case-insensitive collation, letter case and trailing spaces do not separate them); names that compare equal go by ID. A scope filter keeps the chosen order.
-- Overrides open ordered by property ID. The **Property** header orders them by property path and a second press reverses it; **Sort** also offers the property ID in either direction. Paths compare as the catalog's collation does; paths that compare equal go by ID.
+- Parameters open ordered by scope code (Project 20, Package 30, System 50, an unknown code at its numeric place), then by ID within each scope. The **Parameter** and **Scope** headers order by name or scope, and a second press reverses the order. Names compare as the catalog's collation does (with the usual case-insensitive collation, letter case and trailing spaces do not separate them); names that compare equal go by ID. A scope filter keeps the chosen order.
+- Overrides open ordered by property path; a second press on the **Property** header reverses it. Paths compare as the catalog's collation does; paths that compare equal go by ID.
 - **Redacted (sensitive)** hides a sensitive value; **NULL (unredacted)** and **(empty)** are real values. **Redacted (policy)** appears on Overrides when the server's override-value display is off; metadata then stays visible with a hint, and a sensitive value still shows as sensitive.
 - A value redacted by a later refresh disappears, including expanded text.
 - Values and paths stay out of the URL, browser history and storage.

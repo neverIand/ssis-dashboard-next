@@ -3,12 +3,12 @@ import { formatId } from './display.js';
 import { observationOrder, observationQuery, readObservationMeta, observationText as text } from './observation-page.js';
 import { timestampTicks } from './selection.js';
 
-// The executable orders, declared once: the query check, the Sort select and the header buttons. Started first, the
+// The executable orders, declared once: the query check and the header buttons. Started first, the
 // initial order. Executable sorts by name; Duration counts only a recorded end at or after its start; Result by code.
 export const executableSorts = [
-  { key: 'started_at', label: 'Started', header: true }, { key: 'statistics_id', label: 'Statistics ID', header: true },
-  { key: 'name', label: 'Executable', header: true }, { key: 'ended_at', label: 'Ended', header: true },
-  { key: 'duration_seconds', label: 'Duration', header: true }, { key: 'result', label: 'Result', header: true },
+  { key: 'started_at', header: true }, { key: 'statistics_id', header: true },
+  { key: 'name', header: true }, { key: 'ended_at', header: true },
+  { key: 'duration_seconds', header: true }, { key: 'result', header: true },
 ];
 const sortKeys = executableSorts.map(item => item.key);
 // Exact duration ticks from the two timestamps (JSON seconds can round distinct long durations together), or null

@@ -32,7 +32,7 @@ function screenDOM(search = '') {
       return Object.assign(label.children[0], { label: label.textContent });
     });
   } });
-  const order = ['sort', 'direction', 'limit'].map(key => filters.root.querySelector(`[data-order="${key}"]`));
+  const order = ['limit'].map(key => filters.root.querySelector(`[data-order="${key}"]`));
   root.querySelector = selector => extra.get(selector) ?? find(selector) ?? filters.root.querySelector(selector);
   root.querySelectorAll = selector => selector === '[data-order]' ? order : filters.root.querySelectorAll(selector);
   return { root, window, list, filters, order, header: key => filters.root.querySelector(`[data-sort="${key}"]`),
@@ -237,7 +237,7 @@ test('disposing the screen stops both sides', async t => {
   await settle();
   screen.dispose();
   const reads = api.calls.length;
-  assert.deepEqual(dom.order.map(node => node.disabled), [true, true, true]);
+  assert.deepEqual(dom.order.map(node => node.disabled), [true]);
   dom.header('created_at').click();
   dom.list.root.querySelector('[data-status-card="failed"]').dispatchEvent(new Event('click', { cancelable: true }));
   dom.list.get('overview-refresh').dispatchEvent(new Event('click'));
