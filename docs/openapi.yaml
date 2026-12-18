@@ -433,7 +433,7 @@ paths:
       summary: Exact or explicit LIKE package history with separate estimates
       description: Implemented in C7a/C7b. Default last 50 running/succeeded; exact catalog equality
         for folder/project/package by default; match=like enables bound SQL LIKE patterns and translates * to %.
-        ID paging works in either direction without an implicit dashboard time range. Each row's estimate uses
+        Every order pages in either direction without an implicit dashboard time range. Each row's estimate uses
         up to five visible successful runs of its own exact package completed by its start; actual fields retain observed values.
       x-implementation-status: implemented
       x-milestone: C7a/C7b
@@ -2356,10 +2356,14 @@ components:
       name: sort
       in: query
       required: false
-      description: Global numeric execution-ID order in the exact named history scope; only execution_id is supported.
+      description: Global order in the named history scope, with a same-direction execution-ID tie-breaker. A missing
+        start, end or duration (without both times, or with an end before its start) sorts last in both directions.
+        Times compare as instants; `duration_seconds` compares exact 100-ns ticks; `status` compares the numeric
+        code. Keys and all seven fractional timestamp digits survive continuation. Status and times are those the
+        page was selected by. Cursors issued before these orders keep the default execution_id order.
       schema:
         type: string
-        enum: [execution_id]
+        enum: [execution_id, created_at, started_at, ended_at, duration_seconds, status]
         default: execution_id
     EventKind:
       name: kind

@@ -121,7 +121,7 @@ class HistorySQLTests(unittest.TestCase):
         upper = self.query('api-history-fence.sql', selection)[0]['upper_id']
         actual, last = [], 0
         for _ in range(200):
-            rows = self.query('api-history-page.sql', (*selection, take + 1, upper, last, int(descending)))
+            rows = self.query('api-history-page.sql', (*selection, take + 1, upper, last, int(descending), 0, '', 0, 0))
             page = rows[:take]
             actual.extend((r['execution_id'], r['estimate_sample_count'],
                            None if r['estimate_total_ticks'] is None else int(r['estimate_total_ticks'])) for r in page)
@@ -148,7 +148,7 @@ class HistorySQLTests(unittest.TestCase):
             upper = self.query('api-history-pattern-fence.sql', selection)[0]['upper_id']
             actual, last = [], 0
             for _ in range(30):
-                rows = self.query('api-history-pattern-page.sql', (*selection, 51, upper, last, int(descending)))
+                rows = self.query('api-history-pattern-page.sql', (*selection, 51, upper, last, int(descending), 0, '', 0, 0))
                 page = rows[:50]
                 actual.extend((row['execution_id'], row['estimate_sample_count'],
                                None if row['estimate_total_ticks'] is None else int(row['estimate_total_ticks'])) for row in page)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {ApiError} from '../src/api.js';
+import {timestampTicks} from '../src/selection.js';
 import {mountDetail} from '../src/render-detail.js';
 import {deferred} from './fixtures.js';
 import {detailDOM,detailResponse} from './detail-fixture.js';
@@ -58,7 +59,10 @@ test('missing actual duration never becomes observed elapsed or estimate, while 
 });
 
 test('finite huge and sub-millisecond durations keep finite plot geometry and separate exact returned estimates',async t=>{
-  const dom=screen(t,async()=>historyPage([historyRow('3',{duration_seconds:Number.MAX_VALUE,estimate:estimate({duration_seconds:Number.MAX_VALUE})}),
+  // The longest duration the times allow (about 3.2e11 s), also as an estimate (a mean of such durations).
+  const longest=Number(`${timestampTicks('9999-12-31T23:59:59.9999999Z')-timestampTicks('0001-01-01T00:00:00.0000000Z')}e-7`);
+  const dom=screen(t,async()=>historyPage([historyRow('3',{started_at:'0001-01-01T00:00:00.0000000Z',ended_at:'9999-12-31T23:59:59.9999999Z',
+    duration_seconds:longest,estimate:estimate({duration_seconds:longest})}),
     historyRow('2',{duration_seconds:0.0000001,estimate:estimate()}),historyRow('1',{duration_seconds:10})]));await open(dom);
   for(const row of groups(dom)){
     for(const key of ['x','y','height','width'])assert.ok(Number.isFinite(Number(row.children[1].getAttribute(key))));

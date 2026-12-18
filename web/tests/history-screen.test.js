@@ -5,7 +5,7 @@ import test from 'node:test';
 import { mountHistoryScreen } from '../src/history-screen.js';
 import { detailDOM } from './detail-fixture.js';
 import { deferred, envelope, jsonResponse, trackStorageWrites } from './fixtures.js';
-import { historyMetadata, historyPage, historyRow, suggestionNodes } from './history-fixture.js';
+import { historyMetadata, historyPage, historyRow, requestedMeta, requestedRow, suggestionNodes } from './history-fixture.js';
 import { Node } from './overview-dom.js';
 import { streamEnvironment } from './stream-environment.js';
 
@@ -157,7 +157,7 @@ function screen(t, search, { respond = null, hidden = false, state = null, meta 
     if (url.pathname.endsWith('/server')) return jsonResponse(envelope({ server_name: 'Server' }));
     const params = Object.fromEntries(url.searchParams);
     return respond?.(params, calls.filter(call => call.includes('/history')).length)
-      ?? jsonResponse(historyPage([historyRow('5')], { direction: params.direction, limit: Number(params.limit) }));
+      ?? jsonResponse(historyPage([requestedRow('5', params)], requestedMeta(params)));
   });
   before({ ...dom, form });
   const mounted = mountHistoryScreen(dom.root);
@@ -396,7 +396,7 @@ test('a continuation page from a different cohort is refused instead of being sh
 
 const rowsMetadata = historyMetadata();
 const settleOnce = () => new Promise(resolve => setImmediate(resolve));
-function rowsScreen(t, search, rows = () => [historyRow('5')], storage = null) {
+function rowsScreen(t, search, rows = params => [requestedRow('5', params)], storage = null) {
   const dom = detailDOM(), extra = new Map(), calls = [];
   suggestionNodes(Node, dom.document, extra);
   const node = (key, tag = 'div') => { const value = new Node(dom.document, tag); extra.set(`[data-${key}]`, value); return value; };
@@ -416,7 +416,7 @@ function rowsScreen(t, search, rows = () => [historyRow('5')], storage = null) {
     if (url.pathname.endsWith('/meta')) return jsonResponse(envelope(rowsMetadata));
     if (url.pathname.endsWith('/server')) return jsonResponse(envelope({ server_name: 'Server' }));
     const params = Object.fromEntries(url.searchParams);
-    return jsonResponse(historyPage(rows(params), { direction: params.direction, limit: Number(params.limit) }));
+    return jsonResponse(historyPage(rows(params), requestedMeta(params)));
   });
   dom.opened = [];
   const mounted = mountHistoryScreen(dom.root);
@@ -468,6 +468,7 @@ test('a status preset applies to the loaded scope, keeps the unapplied draft and
   const sent = new URL(dom.history().at(-1), 'https://example.test').searchParams;
   assert.equal(sent.get('package'), 'Main.dtsx');
   assert.equal(sent.get('status'), '4,6', 'Failed includes ended unexpectedly');
+  assert.match(dom.get('history-status').textContent, /^Page 1 · 1 execution/, 'the Failed page loads');
   assert.equal(dom.inputs.package.value, 'Draft.dtsx', 'the draft survives');
   assert.match(dom.get('history-scope-notice').textContent, /not applied yet/);
 });

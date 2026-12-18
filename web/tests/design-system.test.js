@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import { expectStyle, loadStylesheet } from './css-rules.js';
 import { mountFilters } from '../src/filters.js';
 import { statusChoiceOrder } from '../src/overview-screen.js';
+import { historySorts } from '../src/history.js';
 import { mountThemeChoice } from '../src/ui.js';
 import { envelope, metadata } from './fixtures.js';
 import { filtersDOM } from './filters-dom.js';
@@ -302,6 +303,8 @@ test('Overview sorts in run column order and History has a separate trailing Sta
   assert.deepEqual([...history.matchAll(/<th scope="col"[^>]*>(?:<button[^>]*>|<span class="info-label">)?([A-Za-z]+)/g)]
     .map(match => match[1]),
     ['Execution', 'Created', 'Started', 'Ended', 'Duration', 'Estimate', 'Status']);
+  // Every History order has its header button (no Sort select carries the others).
+  for (const { key } of historySorts) assert.match(history, new RegExp(`<button type="button" data-history-header-${key}>`), key);
   assert.match(history, /<colgroup>(<col>){7}<\/colgroup>/);
   assert.match(history, /<td class="empty-state" colspan="7">/);
 });

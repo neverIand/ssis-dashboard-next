@@ -1,7 +1,7 @@
 import { formatCode } from './display.js';
 import { executionHref } from './detail-navigation.js';
 import { mountHistoryChart } from './render-history-chart.js';
-import { allHistoryStatuses } from './history.js';
+import { allHistoryStatuses, historySorts } from './history.js';
 import { historyExecutionHref } from './history-navigation.js';
 import { mountSectionTable } from './section-table.js';
 import { requireNodes } from './mount-parts.js';
@@ -40,7 +40,8 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       'custom',
       'scroll'
     ],
-    sorts: [{ key: 'execution_id', label: 'Execution ID', header: true, initialDirection: 'desc' }]
+    sorts: historySorts,
+    sortSelect: false
   }, view => {
     const { document, get, controls, rows, panel, notice, display, element, text, listen } = view;
     const { apply, custom } = controls;
@@ -53,7 +54,7 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
     const chart = view.own(mountHistoryChart(root, { metadata, remember: rememberChart, openExecution }));
     let appliedStatus = null, commitOnClose = true, presetPointer = false, headerPointer = false;
     let shownQuery = null, shownScope = null, unscoped = false;
-    const sortHeader = target => Boolean(get('header-execution_id')?.contains(target));
+    const sortHeader = target => historySorts.some(item => get(`header-${item.key}`)?.contains(target));
     const commitPending = () => {
       const status = pendingStatus;
       if (status === null) return;

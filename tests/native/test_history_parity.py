@@ -9,9 +9,12 @@ ID. Each check compares whole rows:
 - each form's fence equals the highest ID its page selects with no fence, or none when the page selects nothing;
 - a pattern that spells a name literally returns the exact form's rows, apart from names with other trailing spaces,
   which `=` pads and LIKE does not;
-- every row of a wildcard pattern equals the exact form's row for the same execution, estimate included.
+- every row of a wildcard pattern equals the exact form's row for the same execution, estimate included;
+- every order (created, started, ended, duration, status; each followed by the ID) walks both forms in both
+  directions in an independently computed order, with missing keys last, and returns the ID order's rows.
 """
 from contextlib import contextmanager
+import itertools
 import os
 from pathlib import Path
 import unittest
@@ -62,6 +65,7 @@ LOOKALIKES = [('FX1~', 'P%[x]', 'Pkg_[a]%~.dtsx'), ('F_1~', 'Pz[x]', 'Pkg_[a]%~.
 # a lower ID: its five samples are the five highest IDs (25 seconds); the opposite tie-break at the cutoff gives 20,
 # and sampling under the page's ID fence gives none.
 TIES = ('Ties', 'T', 'Tie.dtsx')
+OFFSETS = ('Offsets', 'O', 'Offset.dtsx')
 INTEGERS = ('execution_id', 'project_lsn', 'status', 'warning_count', 'error_count', 'logging_level', 'logging_rows',
             'estimate_sample_count')
 NULLABLE = {'project_lsn', 'logging_level'}
@@ -105,6 +109,23 @@ def build_catalog():
         executions.append((ID_BASE + len(executions) + 1, *TIES, 100, None, None, 7, ended - 9 * SECOND,
                            ended - seconds * SECOND, ended))
     return executions, events, parameters
+
+
+def duration(started, ended):
+    """Exact 100-ns ticks, or None without both times or for an end before its start."""
+    return None if started is None or ended is None or ended < started else ended - started
+
+
+def continuation(row, order):
+    """The API's binds for a continuation after this row: (time, number, NULL flag), never NULL."""
+    ticks = lambda column: None if row[column] is None else row[column].utc_ticks
+    value = {1: ticks('created_at'), 2: ticks('started_at'), 3: ticks('ended_at'),
+             4: duration(ticks('started_at'), ticks('ended_at')), 5: row['status']}.get(order)
+    if order == 0:
+        return '', 0, 0
+    if value is None:
+        return '', 0, 1
+    return (sql_timestamp(row[('created_at', 'started_at', 'ended_at')[order - 1]]), 0, 0) if order <= 3 else ('', value, 0)
 
 
 def literal(name):
@@ -159,14 +180,19 @@ class HistoryParityTests(unittest.TestCase):
             if not cls.cursor.nextset():
                 return rows
 
-    def query(self, resource, parameters):
+    def query(self, resource, parameters, inject=''):
+        """The batch over the fixture tables; inject runs just before enrichment (after the page is selected)."""
         sql = load_query(resource)
+        if inject:
+            marker = '-- Aggregate once for the selected IDs'
+            self.assertEqual(sql.count(marker), 1)
+            sql = sql.replace(marker, inject + '\n' + marker)
         for source, target in (('catalog.executions', '#p_executions'), ('catalog.event_messages', '#p_events'),
                                ('catalog.execution_parameter_values', '#p_parameters')):
             sql = sql.replace(source, target)
         self.assertNotIn('catalog.', sql)
         return self.run_batch('DROP TABLE IF EXISTS #history_page, #history_counts, #history_rows, #history_successes,'
-                              ' #history_scopes;\n' + sql, parameters)
+                              ' #history_scopes, #history_scope;\n' + sql, parameters)
 
     def bind(self, names, statuses):
         return (*names, *statuses, *([statuses[0]] * (9 - len(statuses))))
@@ -175,13 +201,16 @@ class HistoryParityTests(unittest.TestCase):
         resource = 'api-history-pattern' if form == 'pattern' else 'api-history'
         return self.query(resource + '-fence.sql', self.bind(names, statuses))[0]['upper_id']
 
-    def walk(self, form, names, statuses, *, descending=True, take=50, upper=NO_FENCE):
-        """Every row of the form's page chain, unfenced unless upper is given."""
+    def walk(self, form, names, statuses, *, descending=True, take=50, upper=NO_FENCE, order=0, trace=None):
+        """Every row of the form's page chain in one order (0 is the ID), unfenced unless upper is given. With a trace
+        list, each whole page (look-ahead included) goes into it, then the page after the last row (to be empty)."""
         resource = 'api-history-pattern' if form == 'pattern' else 'api-history'
-        rows, last = [], 0
-        for _ in range(200):
+        rows, last, key = [], 0, ('', 0, 0)
+        for _ in range(400):
             page = self.query(resource + '-page.sql', (*self.bind(names, statuses), take + 1, upper, last,
-                                                       int(descending)))
+                                                       int(descending), order, *key))
+            if trace is not None:
+                trace.append(page)
             self.assertLessEqual(len(page), take + 1)
             # The API accepts these columns only as Python integers (a decimal 1 would compare equal to 1).
             for row in page:
@@ -189,8 +218,12 @@ class HistoryParityTests(unittest.TestCase):
                     self.assertIn(type(row[column]), (int, type(None)) if column in NULLABLE else (int,), column)
             rows += page[:take]
             if len(page) <= take:
+                if trace is not None and rows:
+                    trace.append(self.query(resource + '-page.sql', (
+                        *self.bind(names, statuses), take + 1, upper, rows[-1]['execution_id'], int(descending), order,
+                        *continuation(rows[-1], order))))
                 return rows
-            last = page[take - 1]['execution_id']
+            last, key = page[take - 1]['execution_id'], continuation(page[take - 1], order)
         self.fail('Non-progressing history chain')
 
     def selections(self):
@@ -264,7 +297,7 @@ class HistoryParityTests(unittest.TestCase):
                     statuses = ALL_STATUSES[turn:] + ALL_STATUSES[:turn]
                     with self.subTest(form=form, position=statuses.index(5)):
                         self.assertEqual(self.fence(form, names, statuses), NEWER)
-                        page = self.query(resource + '-page.sql', (*self.bind(names, statuses), 2, NO_FENCE, 0, 1))
+                        page = self.query(resource + '-page.sql', (*self.bind(names, statuses), 2, NO_FENCE, 0, 1, 0, '', 0, 0))
                         self.assertEqual(page[0]['execution_id'], NEWER)
                 others = tuple(status for status in ALL_STATUSES if status != 5)
                 self.assertLess(self.fence(form, names, others), NEWER)
@@ -338,3 +371,152 @@ class HistoryParityTests(unittest.TestCase):
                 total = rows[0]['estimate_total_ticks']
                 self.assertEqual((rows[0]['estimate_sample_count'], None if total is None else int(total)),
                                  (5, 25 * SECOND))
+
+    def test_page_keeps_its_selected_values_and_rechecks_visibility(self):
+        # Between page selection and enrichment one page row changes status and times and another disappears: the page
+        # keeps the first row's selected values in its order, and the visibility recheck through the view drops the
+        # second. Under (2, 7) the new status, 4, is outside the requested set. (Estimates read their successes in
+        # between, so they are not compared here.)
+        fields = ('execution_id', 'status', 'created_at', 'started_at', 'ended_at')
+        for form, names in (('exact', IDENTITIES['plain']), ('pattern', ('%', '%', '%'))):
+            resource = 'api-history-pattern-page.sql' if form == 'pattern' else 'api-history-page.sql'
+            for order, statuses in itertools.product(range(6), (ALL_STATUSES, (2, 7))):
+                with self.subTest(form=form, order=order, statuses=statuses):
+                    parameters = (*self.bind(names, statuses), 11, NO_FENCE, 0, 1, order, '', 0, 0)
+                    before = self.query(resource, parameters)
+                    self.assertEqual(len(before), 11)
+                    changed, gone = before[0]['execution_id'], before[1]['execution_id']
+                    # Unparameterized, so the copy lives in the session (a parameterized batch is its own scope).
+                    self.run_batch(f'SELECT * INTO #p_saved FROM #p_executions WHERE execution_id IN ({changed}, {gone})')
+                    try:
+                        after = self.query(resource, parameters, inject=(
+                            f'UPDATE #p_executions SET status = CASE WHEN status = 4 THEN 7 ELSE 4 END,'
+                            f' created_time = DATEADD(day, -1, created_time), start_time = DATEADD(day, 1, start_time),'
+                            f' end_time = DATEADD(day, 2, end_time) WHERE execution_id = {changed};'
+                            f' DELETE #p_executions WHERE execution_id = {gone};'))
+                    finally:
+                        self.run_batch(f'DELETE #p_executions WHERE execution_id IN ({changed}, {gone});'
+                                       ' INSERT #p_executions SELECT * FROM #p_saved; DROP TABLE #p_saved;')
+                    pick = lambda rows: [tuple(row[f] for f in fields) for row in rows]
+                    self.assertEqual(pick(after), pick(before[:1] + before[2:]))
+
+    def test_sorted_orders_keep_the_status_selection_and_the_fence(self):
+        # Sorted pages select and fence as ID pages do, and their estimates still sample every prior success of the
+        # package: a selection without successes, successes only, and a fence just below a success a row samples.
+        ticks = lambda value: None if value is None else value.utc_ticks
+        keys = {1: lambda row: ticks(row['created_at']), 2: lambda row: ticks(row['started_at']),
+                3: lambda row: ticks(row['ended_at']),
+                4: lambda row: duration(ticks(row['started_at']), ticks(row['ended_at'])), 5: lambda row: row['status']}
+        identity = lambda row: (row['folder_name'], row['project_name'], row['package_name'])
+        # A running row (lower ID) that samples a later success (higher ID) ending just before it starts, both after
+        # the rest of the fixture, so the success is the row's latest sample.
+        later = [(NEWER + 1, *IDENTITIES['plain'], 100, None, None, 2, '2030-01-01 00:00:00 +00:00',
+                  '2030-01-01 03:00:00 +00:00', None),
+                 (NEWER + 2, *IDENTITIES['plain'], 100, None, None, 7, '2030-01-01 00:00:00 +00:00',
+                  '2030-01-01 01:00:00 +00:00', '2030-01-01 02:00:00 +00:00')]
+        self.cursor.executemany('INSERT #p_executions VALUES(?,?,?,?,?,?,?,?,CONVERT(datetimeoffset(7),?),'
+                                'CONVERT(datetimeoffset(7),?),CONVERT(datetimeoffset(7),?))', later)
+        self.addCleanup(self.run_batch, 'DELETE #p_executions WHERE execution_id >= ?', (NEWER,))
+
+        def samples(row, scope):
+            """The prior successes an estimate of row takes (its exact package, ending by its start)."""
+            start = ticks(row['started_at'])
+            if start is None:
+                return []
+            found = [s for s in scope if identity(s) == identity(row) and s['status'] == 7 and s['execution_id']
+                     != row['execution_id'] and duration(ticks(s['started_at']), ticks(s['ended_at'])) is not None
+                     and ticks(s['ended_at']) <= start]
+            return sorted(found, key=lambda s: (ticks(s['ended_at']), s['execution_id']), reverse=True)[:5]
+
+        # A literal pattern of the plain identity: LIKE keeps trailing spaces significant, so it excludes the spellings
+        # with trailing spaces, whose successes its rows' estimates still sample (one identity under SQL equality).
+        for form, names in (('exact', IDENTITIES['plain']), ('pattern', ('%', '%', '%')), ('pattern', IDENTITIES['plain'])):
+            scope = self.walk(form, names, ALL_STATUSES)
+            sampled_above = [s['execution_id'] for row in scope for s in samples(row, scope)
+                             if s['execution_id'] > row['execution_id']]
+            self.assertTrue(sampled_above, form)  # the fixture has a row sampling a later-ID success
+            for statuses, upper in (((2, 4), NO_FENCE), ((7,), NO_FENCE), (ALL_STATUSES, min(sampled_above) - 1)):
+                reference = {row['execution_id']: row for row in self.walk(form, names, statuses, upper=upper)}
+                self.assertTrue(reference, (form, statuses))
+                if upper != NO_FENCE:
+                    self.assertLess(len(reference), len(scope))
+                if statuses == (2, 4):
+                    self.assertTrue(any(row['estimate_sample_count'] for row in reference.values()))
+                for order, key in keys.items():
+                    for descending in (True, False):
+                        with self.subTest(form=form, statuses=statuses, fenced=upper != NO_FENCE, order=order,
+                                          descending=descending):
+                            trace = []
+                            rows = self.walk(form, names, statuses, descending=descending, take=10, upper=upper,
+                                             order=order, trace=trace)
+                            present = sorted((row for row in reference.values() if key(row) is not None),
+                                             key=lambda row: (key(row), row['execution_id']), reverse=descending)
+                            missing = sorted((row for row in reference.values() if key(row) is None),
+                                             key=lambda row: row['execution_id'], reverse=descending)
+                            expected = present + missing
+                            self.assertEqual([row['execution_id'] for row in rows],
+                                             [row['execution_id'] for row in expected])
+                            # Whole pages, look-ahead included, equal the ID order's rows; then an empty page.
+                            self.assertEqual(trace[:-1], [expected[n * 10:n * 10 + 11] for n in range(len(trace) - 1)])
+                            self.assertEqual(trace[-1], [])
+
+    def test_every_order_walks_both_forms_in_an_independent_order(self):
+        # Instants repeated under different offsets (equal in UTC, apart in local time) and out of ID order.
+        offsets = [(NEWER + n, *OFFSETS, 100, None, None, (7, 4, 2)[n % 3], created, start, end)
+                   for n, (created, start, end) in enumerate((
+                       ('2026-10-01 00:00:00.0000001 +05:30', '2026-09-30 19:00:00 +01:00', '2026-09-30 20:00:00 +02:00'),
+                       ('2026-09-30 18:30:00.0000001 +00:00', '2026-09-30 18:00:00 +00:00', '2026-09-30 18:00:00 +00:00'),
+                       ('2026-09-30 10:30:00 -08:00', None, None),
+                       ('2026-09-30 18:30:00 +00:00', '2026-09-30 13:00:00 -05:00', '2026-09-30 17:59:59.9999999 +00:00'),
+                       # Three centuries one tick apart (past 292 years, where nanoseconds would overflow a BIGINT).
+                       ('2026-09-30 10:00:00 +00:00', '1726-09-30 18:00:00 +00:00', '2026-09-30 18:00:00.0000001 +00:00'),
+                       ('2026-09-30 10:00:00 +00:00', '1726-09-30 18:00:00 +00:00', '2026-09-30 18:00:00 +00:00')))]
+        self.cursor.executemany('INSERT #p_executions VALUES(?,?,?,?,?,?,?,?,CONVERT(datetimeoffset(7),?),'
+                                'CONVERT(datetimeoffset(7),?),CONVERT(datetimeoffset(7),?))', offsets)
+        try:
+            # The fixture's own instants (UTC ticks from the decoded values) and statuses.
+            ticks = lambda value: None if value is None else value.utc_ticks
+            keys = {row['execution_id']: (ticks(row['created_time']), ticks(row['start_time']), ticks(row['end_time']),
+                                          duration(ticks(row['start_time']), ticks(row['end_time'])), row['status'])
+                    for row in self.run_batch('SELECT * FROM #p_executions')}
+            self.assertEqual(keys[NEWER][0], keys[NEWER + 1][0])
+            self.assertEqual(keys[NEWER + 3][1], keys[NEWER + 1][1])
+            self.assertEqual((keys[NEWER + 1][3], keys[NEWER + 3][3]), (0, None))  # an end 100 ns before its start
+            # 19:00 +01:00 is 18:00 UTC; 10:30 -08:00 and 18:30 +00:00 are one instant too.
+            self.assertEqual((keys[NEWER][1], keys[NEWER + 2][0]), (keys[NEWER + 1][1], keys[NEWER + 3][0]))
+            self.assertEqual(keys[NEWER + 4][3] - keys[NEWER + 5][3], 1)
+            self.assertEqual(keys[NEWER + 4][3] / SECOND, keys[NEWER + 5][3] / SECOND)  # their JSON seconds tie
+            reference = {}
+            for form, names in (('exact', IDENTITIES['plain']), ('pattern', ('%', '%', '%')), ('exact', TIES),
+                                ('exact', OFFSETS), ('pattern', ('%', '%', '%Offset%'))):
+                ids = self.walk(form, names, ALL_STATUSES)
+                reference.update({row['execution_id']: row for row in ids})
+                for order in range(1, 6):
+                    for descending in (True, False):
+                        for take in (1, 3, 50):
+                            if take == 1 and len(ids) > 60:
+                                continue
+                            with self.subTest(form=form, names=names[-1][-12:], order=order, descending=descending,
+                                              take=take):
+                                trace = []
+                                rows = self.walk(form, names, ALL_STATUSES, descending=descending, take=take,
+                                                 order=order, trace=trace)
+                                key = lambda row: keys[row['execution_id']][order - 1]
+                                present = sorted((row for row in ids if key(row) is not None),
+                                                 key=lambda row: (key(row), row['execution_id']), reverse=descending)
+                                missing = sorted((row for row in ids if key(row) is None),
+                                                 key=lambda row: row['execution_id'], reverse=descending)
+                                self.assertEqual([row['execution_id'] for row in rows],
+                                                 [row['execution_id'] for row in present + missing])
+                                # The same rows, estimates included, as the ID order returns, in whole pages with
+                                # their look-ahead, and an empty page after the last row.
+                                expected = [reference[row['execution_id']] for row in present + missing]
+                                self.assertEqual(trace[:-1], [expected[n * take:(n + 1) * take + 1]
+                                                              for n in range(len(trace) - 1)])
+                                self.assertEqual(trace[-1], [])
+            # Both missing keys and ties are reached.
+            self.assertTrue(any(value[1] is None for value in keys.values()))
+            self.assertTrue(any(value[3] is None and value[1] is not None and value[2] is not None
+                                for value in keys.values()))
+        finally:
+            self.run_batch('DELETE #p_executions WHERE execution_id >= ?', (NEWER,))

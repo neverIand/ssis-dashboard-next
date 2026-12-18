@@ -101,6 +101,7 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 
 - The History tab shows every creation date for the execution's exact folder, project and entry package, independently of the Overview's dates. All known statuses are selected. **Custom…** applies when you press Done, click outside or tab out; Escape cancels, and an empty status choice is refused.
 - An estimate is the mean of up to five earlier visible successful runs of that package. It can change as visibility or retention changes, and active elapsed time is never shown as a duration.
+- History opens newest first by execution ID. Every column header except **Estimate** orders by its column (**Status** by its code); the first press puts the newest, latest or longest first (**Status** the lowest code) and a second press reverses it. Missing starts, ends and durations come last in either direction, and rows that tie go by execution ID. The History page orders the same way, and its links keep the order.
 
 ### Return to the Overview
 

@@ -57,6 +57,12 @@ function headerCells(table, widths) {
     held: () => cells.map(cell => cell.style.width ?? '') };
 }
 
+test('an order without a Sort select must give every sort a header', t => {
+  const sorts = [{ key: 'id', label: 'ID', header: true }, { key: 'time', label: 'Time' }];
+  assert.throws(() => mount(t, { sorts, sortSelect: false }), /needs a Sort select/);
+  assert.throws(() => mount(t, { sorts: [{ key: 'time', label: 'Time' }], sortSelect: false }), /needs a Sort select/);
+});
+
 test('shared table keeps the column widths of the first page through its later pages until the query changes', t => {
   const plain = mount(t), plainHeaders = headerCells(plain.get('events-table'), [80, 400, 120]);
   plain.view.render(state([{ id: '1' }]), false, true);

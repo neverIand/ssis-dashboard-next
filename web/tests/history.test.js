@@ -3,7 +3,8 @@ import test from 'node:test';
 import { ApiError } from '../src/api.js';
 import { createDetailLoader } from '../src/detail.js';
 import { createDisplay } from '../src/display.js';
-import { historyIdentity, historyQuery, readHistoryPage } from '../src/history.js';
+import { historyIdentity, historyQuery, historySorts, readHistoryPage } from '../src/history.js';
+import { timestampTicks } from '../src/selection.js';
 import { mountDetail } from '../src/render-detail.js';
 import { deferred, wireTime, envelope, jsonResponse } from './fixtures.js';
 import { detailDOM, detailResponse, runningDetailResponse } from './detail-fixture.js';
@@ -12,7 +13,7 @@ import { childPage } from './child-fixture.js';
 import { eventPage } from './event-fixture.js';
 import { parameterPage } from './parameter-fixture.js';
 import { overridePage } from './override-fixture.js';
-import { historyMetadata, historyRow, historyPage, estimate, suggestionNodes } from './history-fixture.js';
+import { historyMetadata, historyRow, historyPage, estimate, suggestionNodes, requestedRow, requestedMeta } from './history-fixture.js';
 import { mountHistoryScreen } from '../src/history-screen.js';
 import { Node } from './overview-dom.js';
 
@@ -37,11 +38,60 @@ function screen(t,get=async (...args)=>response(...args)) {
 }
 const click=(dom,key)=>dom.get(key).dispatchEvent(new Event('click'));
 
-test('history query canonicalizes known statuses and permits only bounded ID order without overview dates',()=>{
+test('history query canonicalizes known statuses and permits only its column orders without overview dates',()=>{
   assert.deepEqual(historyQuery({...query,status:'7,2'},metadata),query);
-  for(const changes of [{status:''},{status:'2,2'},{status:'0'},{status:'unknown'},{limit:201},{limit:1.1},{sort:'created_at'},{direction:'bad'},{from:wireTime},{to:null}])
+  assert.deepEqual(historySorts.map(item=>item.key),['execution_id','created_at','started_at','ended_at','duration_seconds','status']);
+  for(const sort of historySorts.map(item=>item.key))for(const direction of ['asc','desc'])
+    assert.deepEqual(historyQuery({...query,sort,direction},metadata),{...query,sort,direction});
+  for(const changes of [{status:''},{status:'2,2'},{status:'0'},{status:'unknown'},{limit:201},{limit:1.1},{sort:'name'},
+    {sort:'warning_count'},{sort:'CREATED_AT'},{sort:undefined},{direction:'bad'},{from:wireTime},{to:null}])
     assert.throws(()=>historyQuery({...query,...changes},metadata));
   assert.deepEqual(historyIdentity({...identity,folder_name:' all\r\n+%_ '}),{folder:' all\r\n+%_ ',project:'Project',package:'Main.dtsx'});
+});
+
+test('history pages are read in each column order: missing keys last, exact ticks, ties by ID in the order direction',()=>{
+  const at=(value)=>value===null?null:`2026-10-17T16:${value.includes('.')?value:`${value}.0000000`}Z`;
+  const row=(id,created,start,end,code=7)=>{
+    const ticks=start===null||end===null?null:timestampTicks(at(end))-timestampTicks(at(start));
+    const duration=ticks===null||ticks<0n?null:Number(`${ticks}e-7`);
+    return historyRow(id,{created_at:at(created),started_at:at(start),ended_at:at(end),duration_seconds:duration,
+      elapsed_seconds:start===null?null:duration??0,status:{code,name:metadata.execution_statuses[code-1].name}});
+  };
+  // Ties in every key, missing starts and ends, an end before its start, and long durations one tick apart.
+  const rows=[row('1','00:00.0000001','01:00','02:00'),row('2','00:00.0000001','01:00','01:00',4),row('3','00:00',null,null,1),
+    row('4','00:01','01:00',null,2),row('5','00:01','03:00','02:59.9999999',4),row('6','00:02','00:00','09:00',2),
+    row('7','00:02','00:00','09:00.0000001'),row('8','00:00','01:00','02:00',9)];
+  // Three centuries one tick apart, where JSON seconds tie: only exact ticks order them against their IDs.
+  const far=(id,end)=>{
+    const start='1726-10-17T16:00:00.0000000Z',seconds=Number(`${timestampTicks(end)-timestampTicks(start)}e-7`);
+    return historyRow(id,{created_at:at('00:03'),started_at:start,ended_at:end,duration_seconds:seconds,elapsed_seconds:seconds,
+      status:{code:7,name:metadata.execution_statuses[6].name}});
+  };
+  rows.push(far('9','2026-10-17T16:00:00.0000001Z'),far('10','2026-10-17T16:00:00.0000000Z'));
+  assert.equal(rows[8].duration_seconds,rows[9].duration_seconds);
+  const key=(item,sort)=>sort==='execution_id'?BigInt(item.execution_id):sort==='status'?item.status.code
+    :sort==='duration_seconds'?(item.duration_seconds===null?null:timestampTicks(item.ended_at)-timestampTicks(item.started_at))
+      :item[sort]===null?null:timestampTicks(item[sort]);
+  for(const sort of historySorts.map(item=>item.key))for(const direction of ['asc','desc']){
+    const sign=direction==='asc'?1:-1,expected=[...rows].sort((a,b)=>{
+      const x=key(a,sort),y=key(b,sort);
+      if((x===null)!==(y===null))return x===null?1:-1;
+      if(x!==null&&x!==y)return (x<y?-1:1)*sign;
+      return (BigInt(a.execution_id)<BigInt(b.execution_id)?-1:1)*sign;
+    }),ordered={...query,status:'1,2,3,4,5,6,7,8,9',sort,direction};
+    const page=historyPage(expected,{sort,direction});
+    assert.equal(readHistoryPage(page,'17',ordered,metadata,display,identity),page,`${sort} ${direction}`);
+    // Every order is strict, so any adjacent swap breaks it.
+    for(let index=1;index<expected.length;index++){
+      const swapped=[...expected];[swapped[index-1],swapped[index]]=[swapped[index],swapped[index-1]];
+      assert.throws(()=>readHistoryPage(historyPage(swapped,{sort,direction}),'17',ordered,metadata,display,identity),
+        undefined,`${sort} ${direction} ${index}`);
+    }
+  }
+  // A duration must be reported exactly when the two times give one, and be their ticks' seconds.
+  for(const changes of [{duration_seconds:null},{ended_at:'2026-10-17T16:00:59.0000000Z',duration_seconds:1},{duration_seconds:59},
+    {duration_seconds:60.0000001}])
+    assert.throws(()=>readHistoryPage(historyPage([{...rows[0],...changes}]),'17',query,metadata,display,identity));
 });
 
 test('history DTO preserves ordered high IDs, exact identity/timestamps and estimates independent of actual timing',()=>{
@@ -55,18 +105,17 @@ test('history DTO preserves ordered high IDs, exact identity/timestamps and esti
   assert.equal(readHistoryPage(historyPage([],{upper_id:null}),'17',query,metadata,display,identity).data.length,0);
 });
 
-// Review N-01/N-02: the source is live and names match under the catalog collation, so neither is a malformed response.
-test('history accepts a row whose status left the requested set or whose names differ from the base execution',()=>{
+// Review N-02: names match under the catalog collation. Since S5 a row keeps the status its page was selected by, so
+// a status outside the requested set (N-01's live status) is malformed.
+test('history accepts names that differ from the base execution and refuses a status outside the requested set',()=>{
   const moved=historyPage();moved.data[0].status={code:4,name:'failed'};
-  assert.equal(readHistoryPage(moved,'17',query,metadata,display),moved);
+  assert.throws(()=>readHistoryPage(moved,'17',query,metadata,display),e=>e.kind==='invalid_response');
+  assert.equal(readHistoryPage(moved,'17',{...query,status:'2,4,7'},metadata,display),moved);
   const renamed=historyPage();renamed.data[0].folder_name=renamed.data[0].folder_name.toUpperCase();
   renamed.data[0].package_name=renamed.data[0].package_name.toLowerCase()+' ';
   assert.equal(readHistoryPage(renamed,'17',query,metadata,display),renamed);
-  const unknown=historyPage();unknown.data[0].status={code:40,name:'unknown'};
-  assert.equal(readHistoryPage(unknown,'17',query,metadata,display),unknown);
-  for(const code of [-2147483648,2147483647]){const edge=historyPage();edge.data[0].status={code,name:'unknown'};
-    assert.equal(readHistoryPage(edge,'17',query,metadata,display),edge);}
-  for(const code of [-2147483649,2147483648,1.5]){const outside=historyPage();outside.data[0].status={code,name:'unknown'};
+  // A code the selection cannot request (only known statuses are selectable).
+  for(const code of [40,-2147483648,2147483647,-2147483649,2147483648,1.5]){const outside=historyPage();outside.data[0].status={code,name:'unknown'};
     assert.throws(()=>readHistoryPage(outside,'17',query,metadata,display),e=>e.kind==='invalid_response');}
 });
 
@@ -167,7 +216,7 @@ test('history estimate titles contain the additional estimated end and disappear
   const end = '2026-10-17T16:00:07.0000000Z', nextDay = '2026-10-18T16:00:07.0000000Z';
   const live = { status: { code: 2, name: 'running' }, ended_at: null, duration_seconds: null, elapsed_seconds: 65 };
   const rows = [
-    historyRow('4', { duration_seconds: 65, estimate: estimate({ duration_seconds: 65 / 9.25, ended_at: end }) }),
+    historyRow('4', { ended_at: '2026-10-17T16:01:05.1234567Z', duration_seconds: 65, estimate: estimate({ duration_seconds: 65 / 9.25, ended_at: end }) }),
     historyRow('3', { ...live, estimate: estimate({ duration_seconds: 80, ended_at: end }) }),
     historyRow('2', { ...live, estimate: estimate({ duration_seconds: 86407, ended_at: nextDay }) }),
     historyRow('1'),
@@ -262,8 +311,8 @@ function rowsScreen(t, search, rows = () => [historyRow('5')], storage = null) {
 
 test('ended rows show the deviation from the estimate; running rows keep the expected end', async t => {
   const dom = rowsScreen(t, scoped, () => [
-    historyRow('7', { duration_seconds: 30, estimate: estimate({ duration_seconds: 10 }) }),
-    historyRow('6', { duration_seconds: 8, estimate: estimate({ duration_seconds: 10 }) }),
+    historyRow('7', { ended_at: '2026-10-17T16:00:30.1234567Z', duration_seconds: 30, estimate: estimate({ duration_seconds: 10 }) }),
+    historyRow('6', { ended_at: '2026-10-17T16:00:08.1234567Z', duration_seconds: 8, estimate: estimate({ duration_seconds: 10 }) }),
     historyRow('5', { status: { code: 2, name: 'running' }, ended_at: null, duration_seconds: null, elapsed_seconds: 3,
       estimate: estimate({ duration_seconds: 10 }) })]);
   await settle();
@@ -338,7 +387,12 @@ function dispatch(node, type, target, key) {
   if (key) Object.defineProperty(event, 'key', { value: key });
   node.dispatchEvent(event); return event;
 }
-function historyTabScreen(t, { tab = 'history', read = () => historyPage(), response = () => detailResponse('17') } = {}) {
+// By default a History read answers as the server would: a row in the first requested status, in the requested order
+// and page size.
+const requestedPage = (resource, options) => resource === 'history'
+  ? historyPage([requestedRow('1', options.params)], requestedMeta(options.params)) : historyPage();
+const loaded = dom => assert.match(dom.get('history-status').textContent, /^Page 1 · 1 execution/);
+function historyTabScreen(t, { tab = 'history', read = requestedPage, response = () => detailResponse('17') } = {}) {
   const dom = detailDOM(), calls = [], metadata = historyMetadata();
   metadata.capabilities.events = true;
   metadata.event_kinds = ['all', 'errors', 'warnings'];
@@ -363,7 +417,7 @@ test('Custom status popover applies exactly once on close; Escape cancels and re
   assert.equal(dom.calls.length, count);
   dom.get('history-status-options').hidePopover(); await flush();
   assert.equal(dom.calls.length, count + 1);
-  assert.equal(dom.calls.at(-1).params.status, '4,7');
+  assert.equal(dom.calls.at(-1).params.status, '4,7'); loaded(dom);
   assert.equal(dom.get('history-custom').getAttribute('aria-pressed'), 'true');
   assert.equal(dom.document.activeElement, dom.get('history-custom'));
   clickNode(dom.get('history-custom')); chooseStatuses(dom, ['2']);
@@ -381,7 +435,7 @@ test('Custom commits on focus leaving, ignores unchanged closes, and rejects an 
   assert.equal(dom.calls.length, count);
   clickNode(dom.get('history-custom')); chooseStatuses(dom, ['4']);
   dispatch(dom.document, 'focusin', dom.get('history-limit')); await flush();
-  assert.equal(dom.calls.length, ++count); assert.equal(dom.calls.at(-1).params.status, '4');
+  assert.equal(dom.calls.length, ++count); assert.equal(dom.calls.at(-1).params.status, '4'); loaded(dom);
   clickNode(dom.get('history-custom')); chooseStatuses(dom, []);
   dom.get('history-filters').dispatchEvent(new Event('submit')); await flush();
   assert.equal(dom.calls.length, count); assert.match(dom.get('history-notice').textContent, /at least one/);
@@ -396,7 +450,7 @@ test('a preset consumes an open Custom draft without an intermediate request', a
   dom.get('history-status-options').hidePopover();
   assert.equal(dom.calls.length, count, 'Native dismissal before preset activation cannot send an intermediate read');
   clickNode(running); dispatch(dom.document, 'click', running); await flush();
-  assert.equal(dom.calls.length, count + 1); assert.equal(dom.calls.at(-1).params.status, '2');
+  assert.equal(dom.calls.length, count + 1); assert.equal(dom.calls.at(-1).params.status, '2'); loaded(dom);
   assert.equal(dom.document.activeElement, running); assert.equal(!dom.get('history-status-options').matches(':popover-open'), true);
 });
 
@@ -411,6 +465,20 @@ test('a refresh that drops earlier History rows keeps focus on a remaining row l
   assert.equal(dom.document.activeElement, link);
 });
 
+test('every column header pressed with a Custom draft open sends the draft with that header\'s order', async t => {
+  const dom = historyTabScreen(t); await flush();
+  for (const [key, direction, status] of [['status', 'asc', '4'], ['duration_seconds', 'desc', '2,7'], ['created_at', 'desc', '7']]) {
+    const count = dom.calls.length, header = dom.get(`history-header-${key}`);
+    clickNode(dom.get('history-custom')); chooseStatuses(dom, status.split(','));
+    dispatch(dom.document, 'pointerdown', header); dom.get('history-status-options').hidePopover(); await flush();
+    assert.equal(dom.calls.length, count, `${key}: nothing is sent before the header's click`);
+    clickNode(header); dispatch(dom.document, 'click', header); await flush();
+    assert.equal(dom.calls.length, count + 1);
+    assert.deepEqual(['status', 'sort', 'direction'].map(name => dom.calls.at(-1).params[name]), [status, key, direction]);
+    loaded(dom);
+  }
+});
+
 test('a sort header pressed with a Custom draft open sends the draft and the new order as one request', async t => {
   const dom = historyTabScreen(t); await flush(); const count = dom.calls.length;
   const header = dom.get('history-header-execution_id');
@@ -421,7 +489,7 @@ test('a sort header pressed with a Custom draft open sends the draft and the new
   assert.equal(dom.calls.length, count, 'Native dismissal before the header click sends nothing');
   clickNode(header); dispatch(dom.document, 'click', header); await flush();
   assert.equal(dom.calls.length, count + 1);
-  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.direction], ['4,7', 'asc']);
+  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.direction], ['4,7', 'asc']); loaded(dom);
   // A press dragged off the header still sends the draft, alone.
   clickNode(dom.get('history-custom')); chooseStatuses(dom, ['2']);
   dispatch(dom.document, 'pointerdown', header); dom.get('history-status-options').hidePopover(); await flush();
@@ -442,12 +510,12 @@ test('a sort header pressed with a Custom draft open sends the draft and the new
   assert.equal(dom.calls.length, count + 4);
   assert.equal(dom.calls.at(-1).params.status, '4');
   dom.get('history-limit').value = '25'; dom.get('history-limit').dispatchEvent(new Event('change')); await flush();
-  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.limit], ['4', 25]);
+  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.limit], ['4', 25]); loaded(dom);
   // A held draft goes only with a header's order: a Rows change in between drops it and restores the boxes.
   clickNode(dom.get('history-custom')); chooseStatuses(dom, ['7']);
   dispatch(dom.document, 'pointerdown', header); dom.get('history-status-options').hidePopover(); await flush();
   dom.get('history-limit').value = '50'; dom.get('history-limit').dispatchEvent(new Event('change')); await flush();
-  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.limit], ['4', 50]);
+  assert.deepEqual([dom.calls.at(-1).params.status, dom.calls.at(-1).params.limit], ['4', 50]); loaded(dom);
   dispatch(dom.document, 'click', dom.get('history-table')); await flush();
   assert.equal(dom.calls.length, count + 6, 'the dropped draft is not sent later');
   assert.deepEqual(dom.get('history-choices').children.map(label => label.firstChild).filter(input => input.checked)

@@ -1,14 +1,16 @@
 import { requireNodes } from './mount-parts.js';
 
 // Detail-table controls share view operations; the detail owner still owns requests.
-export function mountTableOrder(root, { resource, metadata, onOrder, sorts = [] }) {
+// A table whose every order has a header may go without the Sort select (sortSelect: false).
+export function mountTableOrder(root, { resource, metadata, onOrder, sorts = [], sortSelect = sorts.length > 1 }) {
   const document = root.ownerDocument, get = key => root.querySelector(`[data-${resource}-${key}]`);
+  if (!sortSelect && sorts.some(item => !item.header)) throw new TypeError(`${resource} order needs a Sort select.`);
   const limit = get('limit'), notice = get('notice');
-  const sort = sorts.length > 1 ? get('sort') : null;
+  const sort = sortSelect ? get('sort') : null;
   const headers = Object.fromEntries(sorts.filter(item => item.header)
     .map(item => [`header-${item.key}`, get(`header-${item.key}`)]));
   // Checked before anything is mounted, so markup without one of them leaves no listener behind.
-  requireNodes(`${resource} order`, limit, notice, ...(sorts.length > 1 ? [sort] : []), ...Object.values(headers));
+  requireNodes(`${resource} order`, limit, notice, ...(sortSelect ? [sort] : []), ...Object.values(headers));
   const listeners = [];
   let current = null, shown = null, blocked = true, sizesKey = null;
   function listen(node, event, handler) {

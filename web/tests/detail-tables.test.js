@@ -93,6 +93,23 @@ test('package calls: every column header sorts both ways and the Sort select off
   }
 });
 
+test('history: every column header sorts both ways, starting as the Overview does, without a Sort select', async t => {
+  const run = mount(t, 'history'); await settle();
+  assert.equal(run.get('history-sort')?.children?.length ?? 0, 0);
+  for (const [key, first] of [['created_at', 'desc'], ['started_at', 'desc'], ['ended_at', 'desc'],
+    ['duration_seconds', 'desc'], ['status', 'asc'], ['execution_id', 'desc']]) {
+    const header = run.get(`history-header-${key}`);
+    for (const direction of [first, first === 'asc' ? 'desc' : 'asc']) {
+      header.focus(); header.dispatchEvent(new Event('click')); await settle();
+      assert.deepEqual([run.calls.at(-1).params.sort, run.calls.at(-1).params.direction], [key, direction]);
+      assert.equal(header.parentElement.getAttribute('aria-sort'), direction === 'asc' ? 'ascending' : 'descending');
+      for (const other of ['execution_id', 'created_at', 'status'].filter(other => other !== key))
+        assert.equal(run.get(`history-header-${other}`).parentElement.getAttribute('aria-sort'), null);
+      assert.equal(run.document.activeElement, header);
+    }
+  }
+});
+
 test('ID sorts without visible ID columns retain a readable combined sort choice and never claim another header is sorted', async t => {
   for (const [section, idKey, visibleKey] of [['events', 'event_id', 'message_time'], ['children', 'observation_id', 'started_at']]) {
     const run = mount(t, section); await settle();
