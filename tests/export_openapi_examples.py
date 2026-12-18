@@ -15,13 +15,18 @@ SOURCE = PROJECT_ROOT / 'docs/openapi.yaml'
 TARGET = PROJECT_ROOT / 'web/tests/openapi-examples.json'
 
 
-def examples():
-    spec = yaml.safe_load(SOURCE.read_text(encoding='utf-8'))
+def examples(text=None):
+    spec = yaml.safe_load(SOURCE.read_text(encoding='utf-8') if text is None else text)
     return {name: example['value'] for name, example in spec['components']['examples'].items()}
 
 
+def render(text=None):
+    """The copy's text for the OpenAPI text given (by default docs/openapi.yaml as it is on disk)."""
+    return json.dumps(examples(text), indent=1, ensure_ascii=False) + '\n'
+
+
 def main():
-    TARGET.write_text(json.dumps(examples(), indent=1, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
+    TARGET.write_text(render(), encoding='utf-8', newline='\n')
 
 
 if __name__ == '__main__':

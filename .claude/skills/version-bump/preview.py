@@ -1,0 +1,216 @@
+"""Synthetic Overview for the README screenshots: no SQL Server, a fictional catalog and server name.
+
+Replaces the API layer's Overview data functions with deterministic in-memory executions (seeded, timed
+relative to now), so the real Flask shell, HTML and packaged browser assets are shown. Only the Overview
+works; other screens fail. pyodbc is always replaced by a stub whose connect() raises, so no route can
+reach a database. It binds a free loopback port and prints `listening PORT`. Run with the assets built:
+    python -B .claude/skills/version-bump/preview.py
+"""
+
+import random
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO))
+import types  # noqa: E402
+
+_stub = types.ModuleType('pyodbc')  # replaces any installed pyodbc: the preview must never open a connection
+_stub.Error = type('Error', (Exception,), {})
+_stub.BinaryNull = object()
+
+
+def _no_database(*args, **kwargs):
+    raise RuntimeError('The synthetic preview has no database.')
+
+
+_stub.connect = _no_database
+sys.modules['pyodbc'] = _stub
+
+from dashboard import create_app, api, api_validation as inputs, serialization as wire  # noqa: E402
+from dashboard.timeline import bucket_bounds  # noqa: E402
+from dashboard.timestamps import as_timestamp, utc_now  # noqa: E402
+
+rng = random.Random(7)
+NOW = datetime.now(timezone.utc).replace(microsecond=0)
+STATUS = {c['code']: c['name'] for c in (wire.execution_status(i) for i in wire.EXECUTION_STATUSES)}
+
+CATALOG = {
+    'Finance': {'GeneralLedger': ['LoadJournals.dtsx', 'PostBalances.dtsx', 'Master.dtsx'],
+                'Payroll': ['ImportTimesheets.dtsx', 'CalculateGross.dtsx']},
+    'Sales': {'Orders': ['StageOrders.dtsx', 'Load_Fact_Sales_Order_Line_With_Very_Long_Package_Name.dtsx'],
+              'CRM_Sync': ['PullAccounts.dtsx']},
+    'Operations': {'Warehouse': ['InventorySnapshot.dtsx', 'Master.dtsx']},
+}
+TYPICAL = {}
+EXECUTIONS = []
+
+
+def ts(dt):
+    return None if dt is None else wire.utc_timestamp(dt)
+
+
+def make_execution(eid, created, folder, project, package, status):
+    typical = TYPICAL.setdefault(package, rng.choice([45, 120, 600, 1800, 5400]))
+    started = None if status in (1, 5) else created + timedelta(seconds=rng.randint(1, 40))
+    ended = duration = elapsed = None
+    if status in (2, 8):
+        elapsed = (NOW - started).total_seconds() if started else None
+    elif started is not None:
+        duration = round(typical * rng.uniform(0.6, 1.6) + rng.random(), 3)
+        if status == 4:
+            duration *= rng.uniform(0.05, 0.5)
+        ended = started + timedelta(seconds=duration)
+    warn = rng.choice([0, 0, 0, 1, 3, 12]) if status != 1 else 0
+    err = (rng.randint(1, 6) if status == 4 else 0)
+    return {
+        'execution_id': str(eid), 'folder_name': folder, 'project_name': project, 'package_name': package,
+        'project_lsn': str(rng.randint(10, 400)),
+        'environment': ({'folder_name': folder, 'name': rng.choice(['PROD', 'UAT'])} if rng.random() < .7
+                        else {'folder_name': None, 'name': None}),
+        'status': {'code': status, 'name': STATUS[status]},
+        'logging_level': {'code': 1, 'name': 'basic'},
+        '_created': created, 'created_at': ts(created), 'started_at': ts(started), 'ended_at': ts(ended),
+        'duration_seconds': duration, 'elapsed_seconds': elapsed, 'warning_count': warn, 'error_count': err,
+    }
+
+
+eid = 48000
+t = NOW - timedelta(days=20)
+while t < NOW - timedelta(minutes=30):
+    folder = rng.choice(list(CATALOG))
+    project = rng.choice(list(CATALOG[folder]))
+    package = rng.choice(CATALOG[folder][project])
+    status = rng.choices([7, 4, 3, 6, 9], [85, 8, 3, 1, 3])[0]
+    EXECUTIONS.append(make_execution(eid, t, folder, project, package, status))
+    eid += 1
+    t += timedelta(minutes=rng.randint(8, 70))
+for package, folder, project, status in (('Master.dtsx', 'Finance', 'GeneralLedger', 2),
+                                         ('StageOrders.dtsx', 'Sales', 'Orders', 2),
+                                         ('PullAccounts.dtsx', 'Sales', 'CRM_Sync', 1)):
+    EXECUTIONS.append(make_execution(eid, NOW - timedelta(minutes=rng.randint(3, 25)), folder, project, package, status))
+    eid += 1
+BY_ID = {e['execution_id']: e for e in EXECUTIONS}
+
+
+def public(row):
+    return {k: v for k, v in row.items() if not k.startswith('_')}
+
+
+def page(rows, values, *, default_sort, default_direction, extra=None, keymap=None):
+    limit = inputs.integer(values['limit']) if 'limit' in values else 50
+    sort = values.get('sort', default_sort)
+    direction = values.get('direction', default_direction)
+    key = (keymap or {}).get(sort, lambda r: r.get(sort))
+
+    def sort_key(r):
+        v = key(r)
+        if isinstance(v, dict):
+            v = v.get('code', v.get('name'))
+        return (v is None, v if v is not None else 0)
+    rows = sorted(rows, key=sort_key, reverse=(direction == 'desc'))
+    offset = int(values['cursor'][1:]) if values.get('cursor', '').startswith('o') else 0
+    chunk = rows[offset:offset + limit]
+    more = offset + limit < len(rows)
+    return [public(r) for r in chunk], {
+        'from': None, 'to': None, 'limit': limit, 'sort': sort, 'direction': direction,
+        'as_of': ts(NOW), 'upper_id': '9007199254740993', 'next_cursor': f'o{offset + limit}' if more else None,
+        'has_more': more, 'consistency': 'live', **(extra or {})}
+
+
+def cohort(values):
+    selection, start, end = inputs.execution_cohort(values, api.current_app.config, now=utc_now(), fixed_to=None)
+    lo, hi = start.utc_ticks, end.utc_ticks
+
+    def match(e):
+        if selection['folder'] and e['folder_name'] != selection['folder']:
+            return False
+        if selection['project'] and e['project_name'] != selection['project']:
+            return False
+        return lo <= as_timestamp(e['_created']).utc_ticks < hi
+    rows = [e for e in EXECUTIONS if match(e)]
+    return selection, start, end, rows
+
+
+def fake_execution_page(values, config, fixed_to=None, estimate_cache=None):
+    selection, start, end, rows = cohort(values)
+    if selection['status']:
+        rows = [e for e in rows if e['status']['code'] in selection['status']]
+    data, meta = page(rows, values, default_sort='execution_id', default_direction='desc',
+                      keymap={'execution_id': lambda r: int(r['execution_id'])})
+    meta.update({'from': selection['from'], 'to': selection['to']})
+    # The History estimate for started, unfinished rows (the capability is on here).
+    for row in data:
+        row['estimate'] = (estimate_for(row) if config['API_ACTIVE_ESTIMATES_ENABLED'] and row['started_at']
+                           and row['ended_at'] is None else None)
+    return data, meta
+
+
+def fake_summary(values, config, fixed_to=None):
+    selection, start, end, rows = cohort(values)
+    counts = {c: 0 for c in STATUS}
+    for e in rows:
+        counts[e['status']['code']] += 1
+    return ({'total': len(rows), 'by_status': [{'code': c, 'name': STATUS[c], 'count': n} for c, n in counts.items()]},
+            {'from': selection['from'], 'to': selection['to'], 'status_scope': 'all'})
+
+
+def fake_timeline(values, config, fixed_to=None):
+    selection, start, end, rows = cohort(values)
+    if selection['status']:
+        rows = [e for e in rows if e['status']['code'] in selection['status']]
+    bucket = values.get('bucket', 'day')
+    bounds = bucket_bounds(start, end, timezone_name=config['DISPLAY_TIMEZONE'], bucket=bucket,
+                           limit=config['API_MAX_TIMELINE_BUCKETS'])
+    data = []
+    for left, right in bounds:
+        inside = [e for e in rows if left.utc_ticks <= as_timestamp(e['_created']).utc_ticks < right.utc_ticks]
+        data.append({'start': left.isoformat(), 'end': right.isoformat(), 'created_count': len(inside),
+                     'started_count': sum(e['started_at'] is not None for e in inside),
+                     'succeeded_count': sum(e['status']['code'] == 7 for e in inside),
+                     'failed_count': sum(e['status']['code'] == 4 for e in inside),
+                     'halted_count': sum(e['status']['code'] == 6 for e in inside)})
+    return data, {'from': selection['from'], 'to': selection['to'], 'timezone': config['DISPLAY_TIMEZONE'],
+                  'bucket': bucket, 'selected_statuses': list(selection['status'])}
+
+
+def fake_navigation(kind, values, config):
+    if kind == 'folders':
+        rows = [{'folder_id': str(i + 1), 'name': f, 'description': None} for i, f in enumerate(CATALOG)]
+    else:
+        folder = values.get('folder')
+        rows = [{'project_id': str(10 + i), 'folder_id': '1', 'folder_name': f, 'name': p, 'description': None}
+                for i, (f, p) in enumerate((f, p) for f in CATALOG for p in CATALOG[f]) if not folder or f == folder]
+    return page(rows, values, default_sort='name', default_direction='asc')
+
+
+def estimate_for(row):
+    prior = [p for p in sorted(EXECUTIONS, key=lambda x: x['_created']) if p['package_name'] == row['package_name']
+             and p['status']['code'] == 7 and p['_created'] < BY_ID[row['execution_id']]['_created']][-5:]
+    if not prior or not row['started_at']:
+        return None
+    mean = sum(p['duration_seconds'] for p in prior) / len(prior)
+    end = datetime.fromisoformat(row['started_at'][:19]).replace(tzinfo=timezone.utc) + timedelta(seconds=mean)
+    return {'method': 'mean_last_5_successful', 'sample_count': len(prior), 'duration_seconds': round(mean, 3),
+            'ended_at': ts(end)}
+
+
+def fake_query(name, *a, **k):
+    if name == 'api-server.sql':
+        return {'server_name': 'OFFICE-SQL01\\SSIS'}
+    if name == 'api-readiness.sql':
+        return {'ready': True}
+    raise RuntimeError(name)
+
+
+api.execution_page, api.execution_summary, api.execution_timeline = fake_execution_page, fake_summary, fake_timeline
+api.navigation_page, api.execute_query = fake_navigation, fake_query
+
+app = create_app({'API_EVENTS_ENABLED': True, 'API_VALUES_ENABLED': True, 'API_OVERRIDE_VALUES_ENABLED': True,
+                  'API_ACTIVE_ESTIMATES_ENABLED': True, 'TRUSTED_HOSTS': ['localhost', '127.0.0.1']})
+if __name__ == '__main__':
+    from werkzeug.serving import make_server
+    server = make_server('127.0.0.1', 0, app, threaded=True)
+    print('listening', server.port, flush=True)
+    server.serve_forever()
