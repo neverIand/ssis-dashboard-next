@@ -283,11 +283,14 @@ test('Overview sorts in run column order and History has a separate trailing Sta
   ]);
   assert.match(overview, /key in \('warning_count', 'error_count'\) %\} class="number-cell count-cell"/);
   assert.match(overview, /<th scope="col"[^\n]+<button type="button" data-sort="\{\{ key \}\}" disabled>/);
-  // Only the sorted column states aria-sort, which the scripts set; the arrow is drawn with empty alternative text.
+  // Only the sorted column states aria-sort, which the scripts set; the arrow is drawn with empty alternative text,
+  // on the sort button only (a header tip's info button sits in the same cell, as Recording's does).
   for (const name of ['index', 'execution', 'history-panel']) assert.doesNotMatch(template(name), /aria-sort/, name);
   for (const [state, arrow] of [['ascending', '↑'], ['descending', '↓']]) {
-    assert.ok(css.includes(`th[aria-sort="${state}"] button::after { content: ' ${arrow}'; content: ' ${arrow}' / ''; }`), state);
+    const rule = `th[aria-sort="${state}"] button:not(.info-trigger)::after { content: ' ${arrow}'; content: ' ${arrow}' / ''; }`;
+    assert.ok(css.includes(rule), state);
   }
+  assert.match(template('execution'), /data-children-header-state>Recording<\/button> \{\{ tip\(/);
   const sheet = await loadStylesheet(), count = '[data-execution-table] .count-cell';
   const width = await sheet.get(count, 'width');
   assert.match(width, /^[\d.]+rem$/);

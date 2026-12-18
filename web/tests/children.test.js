@@ -3,7 +3,7 @@ import test from 'node:test';
 import { ApiError } from '../src/api.js';
 import { createDetailLoader } from '../src/detail.js';
 import { createDisplay } from '../src/display.js';
-import { childQuery, readChildPage } from '../src/children.js';
+import { childQuery, childSorts, readChildPage } from '../src/children.js';
 import { mountDetail } from '../src/render-detail.js';
 import { deferred, metadata, wireTime } from './fixtures.js';
 import { detailDOM, detailResponse, runningDetailResponse } from './detail-fixture.js';
@@ -273,4 +273,122 @@ test('an empty child page still reports unidentified coverage and offers a focus
   assert.match(dom.get('children-status').textContent, /no public numeric ID/);
   failure = true; dom.get('detail-refresh').dispatchEvent(new Event('click')); await flush();
   assert.equal(dom.get('execution-detail').hidden, false); assert.doesNotMatch(dom.childBody.textContent, /Child.dtsx/);
+});
+
+// S4: every package-call order.
+
+test('every package-call order is a valid query in both directions; the Sort select and headers come from one list', () => {
+  assert.deepEqual(childSorts.map(item => item.key),
+    ['started_at', 'observation_id', 'package_name', 'ended_at', 'duration_seconds', 'state']);
+  // Observation ID has no column of its own.
+  assert.deepEqual(childSorts.filter(item => !item.header).map(item => item.key), ['observation_id']);
+  for (const { key } of childSorts) for (const direction of ['asc', 'desc']) {
+    assert.deepEqual(childQuery({ sort: key, direction, limit: 7 }, metadata()), { sort: key, direction, limit: 7 });
+  }
+  for (const sort of ['Package_name', 'result', 'name', 'source_name']) assert.throws(() => childQuery({ ...query, sort }, metadata()));
+});
+
+const second = value => `2026-10-16T12:00:${String(value).padStart(2, '0')}.0000000Z`;
+// A call that started at `start` and, given an end, was paired with it; the duration follows the two times.
+const call = (id, start, end = null, changes = {}) => child(String(id), {
+  started_at: second(start), ended_at: end === null ? null : second(end), duration_seconds: end === null ? null : end - start,
+  state: end === null ? 'incomplete' : 'complete', ...changes });
+const readOrder = (rows, sort, direction) => readChildPage(childPage(rows, { sort, direction }), '17',
+  { sort, direction, limit: 50 }, metadata(), display);
+
+test('the package-call reader checks each order: values, missing values last, and ties by ID in the direction', () => {
+  // Each case: [sort, rows in ascending order (a valid page), whether a missing key sorts last].
+  const cases = [
+    ['started_at', [call(2, 1), call(1, 2), call(3, 2)]],
+    ['ended_at', [call(1, 0, 3), call(5, 1, 3), call(2, 0, 9), call(3, 0), call(4, 0)]],
+    ['duration_seconds', [call(3, 4, 4), call(4, 4, 4), call(1, 0, 9), call(2, 0), call(5, 0)]],
+    ['state', [call(4, 0, 1), call(9, 0, 1), call(1, 0), call(2, 0)]],
+    ['observation_id', [call(1, 5), call(2, 0), call(10, 3)]],
+  ];
+  for (const [sort, rows] of cases) for (const direction of ['asc', 'desc']) {
+    // A descending page reverses the values but keeps missing values last; tied IDs reverse too. State has no
+    // missing value: incomplete is its larger value.
+    const present = rows.filter(row => ['state', 'observation_id', 'started_at'].includes(sort) || row[sort] !== null);
+    const missing = rows.filter(row => !present.includes(row));
+    const ordered = direction === 'asc' ? rows : [...present.reverse(), ...missing.reverse()];
+    const valid = childPage(ordered, { sort, direction });
+    assert.equal(readChildPage(valid, '17', { sort, direction, limit: 50 }, metadata(), display), valid, `${sort} ${direction}`);
+    for (let i = 0; i + 1 < ordered.length; i++) {
+      const swapped = [...ordered]; [swapped[i], swapped[i + 1]] = [swapped[i + 1], swapped[i]];
+      assert.throws(() => readOrder(swapped, sort, direction), error => error.kind === 'invalid_response', `${sort} ${direction} swap ${i}`);
+    }
+  }
+});
+
+test('package names follow the catalog collation: only identical names, missing names last and their IDs are checked', () => {
+  const named = (id, name) => call(id, 0, null, { package_name: name });
+  // Case and accents order differently under the catalog collation; the browser accepts either.
+  readOrder([named(3, 'b'), named(1, 'A'), named(2, 'Ä'), named(4, null)], 'package_name', 'asc');
+  readOrder([named(5, 'A'), named(1, 'A'), named(6, null), named(2, null)], 'package_name', 'desc');
+  // A repeated name ties with everything between its occurrences, so that span follows the ID order.
+  readOrder([named(1, 'A'), named(2, 'a'), named(3, 'A')], 'package_name', 'asc');
+  for (const [rows, direction] of [
+    [[named(1, 'A'), named(9, 'a'), named(2, 'A')], 'asc'], [[named(9, 'A'), named(1, 'a'), named(8, 'A')], 'desc'],
+    [[named(5, 'A'), named(1, 'A')], 'asc'], [[named(1, null), named(2, 'A')], 'asc'], [[named(2, null), named(1, null)], 'asc'],
+    // SQL Server compares names without trailing spaces: 'A' and 'A ' tie, so their IDs follow the direction.
+    [[named(2, 'A'), named(1, 'A ')], 'asc'], [[named(1, 'A  '), named(2, 'A')], 'desc'],
+    [[named(1, 'A '), named(9, 'b'), named(2, 'A')], 'asc']]) {
+    assert.throws(() => readOrder(rows, 'package_name', direction), error => error.kind === 'invalid_response');
+  }
+  readOrder([named(1, 'A '), named(2, 'A')], 'package_name', 'asc');
+  readOrder([named(2, 'A'), named(1, 'A ')], 'package_name', 'desc');
+  // Only trailing spaces: a leading space is a different name.
+  readOrder([named(2, ' A'), named(1, 'A')], 'package_name', 'asc');
+});
+
+test('package-call durations order by exact ticks and the seconds must be their value', () => {
+  const wire = ticks => `${new Date(Number(ticks / 10000n)).toISOString().slice(0, 19)}.${String(ticks % 10000000n).padStart(7, '0')}Z`;
+  const start = 9466848000000000n, long = 5368709120000003n;
+  const row = (id, ticks) => child(id, { started_at: wire(start), ended_at: wire(start + ticks), duration_seconds: Number(`${ticks}e-7`),
+    state: 'complete' });
+  assert.equal(Number(long) / 1e7, Number(long + 1n) / 1e7);
+  readOrder([row('2', long), row('1', long + 1n)], 'duration_seconds', 'asc');
+  readOrder([row('1', long + 1n), row('2', long)], 'duration_seconds', 'desc');
+  assert.throws(() => readOrder([row('1', long + 1n), row('2', long)], 'duration_seconds', 'asc'), error => error.kind === 'invalid_response');
+  for (const sort of ['duration_seconds', 'started_at']) {
+    assert.throws(() => readOrder([{ ...row('1', 5n), duration_seconds: 0.0000006 }], sort, 'asc'), error => error.kind === 'invalid_response');
+  }
+  const beyond = 9007199254740993n;
+  readOrder([{ ...row('1', beyond), duration_seconds: 900719925.4740993 }], 'duration_seconds', 'asc');
+  assert.throws(() => readOrder([{ ...row('1', beyond), duration_seconds: 900719925.4740992 }], 'duration_seconds', 'asc'),
+    error => error.kind === 'invalid_response');
+});
+
+test('a new package-call order from page two starts page one, continues, and an expired name cursor resets once keeping it', async t => {
+  let expire = false;
+  const run = setup(t, async (resource, { params }) => {
+    if (!resource.endsWith('/children')) return resource.endsWith('/executables') ? executablePage() : detailResponse('17');
+    const { sort, direction, cursor, limit } = params;
+    if (expire && cursor) throw new ApiError('http', { status: 400, code: 'cursor_expired' });
+    // Names that do not follow the IDs, sorted in the requested direction: name asc 3, 1, 2 and desc 2, 1, 3; every
+    // start ties, so the start order follows the IDs.
+    const names = { 1: 'B', 2: 'C', 3: 'A' }, key = id => sort === 'package_name' ? names[id] : Number(id);
+    const ids = ['1', '2', '3'].sort((a, b) => (key(a) < key(b) ? -1 : 1) * (direction === 'desc' ? -1 : 1));
+    const start = cursor ? Number(cursor.split(':').at(-1)) : 0, end = start + limit;
+    return childPage(ids.slice(start, end).map(id => child(id, { package_name: names[id] })),
+      { sort, direction, limit, has_more: end < ids.length, next_cursor: end < ids.length ? `${sort}:${direction}:${end}` : null });
+  });
+  const section = () => run.owner.section('children');
+  await run.owner.load(); await section().select();
+  assert.deepEqual(run.state.children.page.data.map(row => row.observation_id), ['1', '2', '3']);
+  await section().order({ limit: 1 }); await section().next();
+  assert.equal(run.state.children.pageNumber, 2); assert.equal(run.state.children.page.data[0].observation_id, '2');
+  await section().order({ sort: 'package_name', direction: 'desc' });
+  assert.deepEqual(run.calls.at(-1).params, { sort: 'package_name', direction: 'desc', limit: 1 });
+  assert.equal(run.state.children.pageNumber, 1); assert.equal(run.state.children.page.data[0].observation_id, '2');
+  await section().next();
+  assert.deepEqual(run.calls.at(-1).params, { sort: 'package_name', direction: 'desc', limit: 1, cursor: 'package_name:desc:1' });
+  assert.equal(run.state.children.pageNumber, 2); assert.equal(run.state.children.page.data[0].observation_id, '1');
+  expire = true; const start = run.calls.length; await run.owner.refresh();
+  const reads = run.calls.slice(start).filter(call => call.resource.endsWith('/children')).map(call => call.params);
+  assert.deepEqual(reads, [{ sort: 'package_name', direction: 'desc', limit: 1, cursor: 'package_name:desc:1' },
+    { sort: 'package_name', direction: 'desc', limit: 1 }]);
+  assert.equal(run.state.children.pageNumber, 1); assert.equal(run.state.children.page.data[0].observation_id, '2');
+  assert.match(run.state.children.notice, /expired or is no longer valid\. Reset to page one\./);
+  assert.deepEqual(run.state.children.query, { sort: 'package_name', direction: 'desc', limit: 1 });
 });

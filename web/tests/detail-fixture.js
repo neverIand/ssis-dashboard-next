@@ -80,11 +80,13 @@ export function detailDOM() {
     bodies[section] = body;
     get(`${section}-table`).append(body);
     const head = new Node(document, 'thead');
-    const headerKeys = { executables: ['statistics_id', 'name', 'started_at', 'ended_at', 'duration_seconds', 'result'], children: ['started_at'], events: ['message_time'],
+    const headerKeys = { executables: ['statistics_id', 'name', 'started_at', 'ended_at', 'duration_seconds', 'result'], children: ['package_name', 'started_at', 'ended_at', 'duration_seconds', 'state'], events: ['message_time'],
       parameters: ['name', 'object_type'], overrides: ['property_path'], history: ['execution_id'] }[section];
     for (const key of headerKeys) {
       const cell = new Node(document, 'th'), button = new Node(document, 'button');
-      nodes.set(`[data-${section}-header-${key}]`, button); cell.append(button); head.append(cell);
+      nodes.set(`[data-${section}-header-${key}]`, button); head.append(cell);
+      // Recording's button shares a label span with its tip, as in the template.
+      if (key === 'state') { const label = new Node(document, 'span'); label.append(button); cell.append(label); } else cell.append(button);
     }
     get(`${section}-table`).append(head);
     get(`${section}-table`).querySelector = selector => selector === 'tbody' ? body : selector === 'thead' ? head : null;

@@ -81,6 +81,7 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 - **Start/end recorded** means a matched start and end. **End unconfirmed** means no unambiguous end was seen. Neither is the child package's result.
 - Starts without an identity are left out of paging.
 - Executables open ordered by start time. Each column header orders by that column (**Executable** by name, **Result** by its code) and a second press reverses it; **Sort** offers the same orders. Missing times, durations, results and names come last in either direction, and a duration counts only an end at or after its start. Names compare as the catalog's collation does; rows that tie go by statistics ID.
+- Package calls open ordered by start time. **Package**, **Started**, **Ended**, **Duration** and **Recording** headers order by that column (a second press reverses it; **Recording** puts recorded start/end pairs first), and **Sort** also offers Observation ID. Missing names, ends and durations come last in either direction. Ordering by end, duration or recording pairs every call of the execution at once; ordering by package pairs only the calls of the packages on the page.
 
 ### Events
 

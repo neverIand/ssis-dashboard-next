@@ -28,6 +28,11 @@ export class Node extends EventTarget {
     return this.parentElement?.children[this.parentElement.children.indexOf(this) + 1] ?? null;
   }
   get isConnected() { return this.tag === 'root' || Boolean(this.parentElement?.isConnected); }
+  // Tag selectors only: the nearest node (itself included) of that tag.
+  closest(tag) {
+    for (let current = this; current; current = current.parentElement) if (current.tag === tag) return current;
+    return null;
+  }
   contains(node) {
     for (let current = node; current; current = current.parentElement) if (current === this) return true;
     return false;

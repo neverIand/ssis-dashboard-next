@@ -282,7 +282,10 @@ test('names follow the catalog collation: only identical names, missing names la
     [[executable('5', { name: 'A' }), executable('1', { name: 'A' })], 'asc'],
     [[executable('1', { name: 'A' }), executable('5', { name: 'A' })], 'desc'],
     [[executable('1', { name: null }), executable('2', { name: 'A' })], 'asc'],
-    [[executable('2', { name: null }), executable('1', { name: null })], 'asc']]) {
+    [[executable('2', { name: null }), executable('1', { name: null })], 'asc'],
+    // SQL Server compares names without trailing spaces: 'A' and 'A ' tie.
+    [[executable('2', { name: 'A' }), executable('1', { name: 'A ' })], 'asc'],
+    [[executable('1', { name: 'A ' }), executable('2', { name: 'A' })], 'desc']]) {
     assert.throws(() => read(rows, direction), error => error.kind === 'invalid_response');
   }
 });

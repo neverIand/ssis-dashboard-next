@@ -1,7 +1,8 @@
 """Execute the child-observation page SQL against temporary sources.
 
 Pairing is checked against an independent Python control over the same rows,
-for every cursor page of both orders and directions.
+for every cursor page of every order and direction (names ranked by the
+catalog collation in SQL, the other keys in Python).
 """
 from collections import defaultdict
 import os
@@ -18,6 +19,11 @@ from dashboard.timestamps import (SQL_SS_TIMESTAMPOFFSET, Timestamp, decode_date
 
 CONFIG = os.environ.get('SSIS_DASHBOARD_NATIVE_TEST_CONFIG')
 BASE_TICKS = parse_timestamp('2026-10-01T00:00:00Z').utc_ticks
+OLD_TICKS = parse_timestamp('1700-01-01T00:00:00Z').utc_ticks
+ORDERS = ('id', 'time', 'name', 'ended', 'duration', 'state')
+# Instants stored under different offsets; the order and durations are UTC.
+OFFSETS = ('+00:00', '+05:30', '-08:00')
+PREFIX = 32769
 EXECUTION = 7
 SOURCES = """
 CREATE TABLE #child_executions(execution_id bigint PRIMARY KEY);
@@ -72,6 +78,15 @@ def build_events():
         add('OnPreExecute', a, tick=state['tick'])
         add('OnPostExecute', a, tick=state['tick'])
         noise(index % 4)
+    # Names that tie under the catalog collation (case, trailing space) and durations across a second, 100 ns
+    # apart and over 292 years (nanoseconds overflow bigint, ticks do not).
+    for index, (package, start, end) in enumerate((
+            ('Beta.dtsx', 9_999_999, 10_000_001), ('beta.DTSX', 9_999_999, 10_000_000), ('Beta.dtsx ', 5, 5),
+            ('alpha.dtsx', OLD_TICKS - BASE_TICKS, 20), ('Alpha.dtsx', 30, 31), ('Zulu.dtsx', 40, None))):
+        key = keyed(f'\\Parent\\Named{index}', 'm', package=package)
+        add('OnPreExecute', key, tick=start)
+        if end is not None:
+            add('OnPostExecute', key, tick=end)
     # Repeating early start times scatter one time-ordered page across the ID
     # range, with unselected same-key starts/posts between its rows.
     wrap = keyed('\\Parent\\Wrap', 'w')
@@ -122,6 +137,39 @@ def build_events():
     filler(70)
     add('OnPreExecute', outer)
     add('OnPostExecute', outer)
+    # A source-less start with its own post next is never paired; identities differing only by source type pair
+    # separately (interleaved, a merged identity would pair neither); a parent-level start is not a call.
+    sourceless = keyed('\\Parent\\Sourceless', None)
+    add('OnPreExecute', sourceless)
+    add('OnPostExecute', sourceless)
+    typed, retyped = keyed('\\Parent\\Typed', 'y'), keyed('\\Parent\\Typed', 'y', source_type=30)
+    add('OnPreExecute', typed)
+    add('OnPreExecute', retyped)
+    add('OnPostExecute', typed)
+    add('OnPostExecute', retyped)
+    # Identities differing only by name case or trailing space, source ID case or trailing space, path case, or a
+    # NULL source type against a set one: interleaved, each pairs on its own (a merged identity would pair neither).
+    for first, second in ((keyed('\\Parent\\Same', 'q', package='Case.dtsx'), keyed('\\Parent\\Same', 'q', package='case.dtsx')),
+                          (keyed('\\Parent\\Same', 'q', package='Pad.dtsx'), keyed('\\Parent\\Same', 'q', package='Pad.dtsx ')),
+                          (keyed('\\Parent\\Same', 'g'), keyed('\\Parent\\Same', 'G')),
+                          (keyed('\\Parent\\Same', 'g'), keyed('\\Parent\\Same', 'g ')),
+                          (keyed('\\Parent\\Same', 'k'), keyed('\\Parent\\SAME', 'k')),
+                          (keyed('\\Parent\\Same', 'j'), keyed('\\Parent\\Same', 'j', source_type=None))):
+        add('OnPreExecute', first)
+        add('OnPreExecute', second)
+        add('OnPostExecute', first)
+        add('OnPostExecute', second)
+    # A start with no package name and its own post next is never paired.
+    nameless = keyed('\\Parent\\Nameless', 'v', package=None)
+    add('OnPreExecute', nameless)
+    add('OnPostExecute', nameless)
+    parent = keyed('\\Parent', 'r')
+    add('OnPreExecute', parent)
+    add('OnPostExecute', parent)
+    # A path longer than the page's stored prefix (32,769 characters) is never paired, even with its own post next.
+    wide = keyed('\\Parent\\' + 'W' * PREFIX, 'x')
+    add('OnPreExecute', wide)
+    add('OnPostExecute', wide)
     add('OnPostExecute', tainted, identified=False)
     add('OnPreExecute', keyed('\\Parent\\Hidden', 'h'), identified=False)
     add('OnPreExecute', far)
@@ -137,19 +185,18 @@ def build_events():
     return events
 
 
-def control(events, sort, descending):
+def control(events, sort, descending, ranks=None):
     rows = [e for e in events if e['operation_id'] == EXECUTION]
     starts = [e for e in rows if e['event_name'] == 'OnPreExecute' and e['package_path'] == '\\Package'
               and '\\' in e['execution_path'][1:] and e['event_message_id'] is not None]
-    starts.sort(key=lambda e: (e['message_time'], e['event_message_id']) if sort == 'time' else e['event_message_id'],
-                reverse=descending)
     groups = defaultdict(list)
     for e in rows:
         if e['package_path'] == '\\Package' and e['event_name'] in ('OnPreExecute', 'OnPostExecute'):
             groups[tuple(e[k] for k in ('package_name', 'execution_path', 'message_source_id', 'message_source_type'))].append(e)
     ends = {}
     for key, sequence in groups.items():
-        if key[0] is None or key[2] is None or any(e['event_message_id'] is None for e in sequence):
+        if (key[0] is None or key[2] is None or len(key[1]) > PREFIX
+                or any(e['event_message_id'] is None for e in sequence)):
             continue
         sequence.sort(key=lambda e: e['event_message_id'])
         for index, e in enumerate(sequence):
@@ -159,7 +206,16 @@ def control(events, sort, descending):
                     and following is not None and following['event_name'] == 'OnPostExecute'
                     and following['message_time'] >= e['message_time']):
                 ends[e['event_message_id']] = following['message_time']
-    return [(s['event_message_id'], s['package_name'], s['execution_path'], s['message_source_name'],
+    sign = -1 if descending else 1
+
+    def order(e):
+        identifier, end = e['event_message_id'], ends.get(e['event_message_id'])
+        value = {'id': 0, 'time': e['message_time'], 'name': ranks.get(identifier), 'ended': end,
+                 'duration': None if end is None else end - e['message_time'], 'state': int(end is None)}[sort]
+        # Missing keys last in either direction; the ID breaks ties in the order's direction.
+        return value is None, 0 if value is None else sign * value, sign * identifier
+    starts.sort(key=order)
+    return [(s['event_message_id'], s['package_name'], s['execution_path'][:PREFIX], s['message_source_name'],
              s['message_source_type'], s['message_time'], ends.get(s['event_message_id'])) for s in starts]
 
 
@@ -177,10 +233,18 @@ class ChildPairingSQLTests(unittest.TestCase):
         self.events = build_events()
         self.cursor.fast_executemany = False
         self.cursor.executemany(
-            'INSERT #child_events VALUES(?,?,CONVERT(datetimeoffset(7),?),?,?,?,?,?,?,?)',
-            [(e['event_message_id'], e['operation_id'], sql_timestamp(Timestamp(e['message_time'])), e['event_name'],
-              e['package_name'], e['package_path'], e['execution_path'], e['message_source_id'],
-              e['message_source_name'], e['message_source_type']) for e in self.events])
+            'INSERT #child_events VALUES(?,?,SWITCHOFFSET(CONVERT(datetimeoffset(7),?),?),?,?,?,?,?,?,?)',
+            [(e['event_message_id'], e['operation_id'], sql_timestamp(Timestamp(e['message_time'])),
+              OFFSETS[index % 3], e['event_name'], e['package_name'], e['package_path'], e['execution_path'],
+              e['message_source_id'], e['message_source_name'], e['message_source_type'])
+             for index, e in enumerate(self.events)])
+        # Names compare in the catalog collation, which SQL applies: rank them there (ties share a rank).
+        self.ranks = {r['event_message_id']: r['name_rank'] for r in self.run_batch(
+            'SELECT event_message_id, DENSE_RANK() OVER (ORDER BY package_name) AS name_rank FROM #child_events '
+            'WHERE operation_id = ? AND event_message_id IS NOT NULL AND package_name IS NOT NULL', (EXECUTION,))}
+
+    def expected(self, sort, descending):
+        return control(self.events, sort, descending, self.ranks)
 
     def run_batch(self, sql, parameters=()):
         self.cursor.execute(sql, tuple(pyodbc.BinaryNull if p is None else p for p in parameters))
@@ -202,22 +266,54 @@ class ChildPairingSQLTests(unittest.TestCase):
         fence = self.query('api-children-fence.sql', (EXECUTION,))[0]
         if upper is not None:
             fence['upper_id'] = upper
-        actual, last, last_time = [], None, None
-        for _ in range(100):
-            rows = self.query('api-children-page.sql', (EXECUTION, take + 1, fence['upper_id'], last, last_time,
-                                                         int(sort == 'time'), int(descending)))
+        expected = [row for row in self.expected(sort, descending) if row[0] <= fence['upper_id']]
+
+        def page_after(key):
+            rows = self.query('api-children-page.sql', (EXECUTION, take + 1, fence['upper_id'], *key, ORDERS.index(sort),
+                                                         int(descending)))
             self.assertTrue(all(r['has_unidentified_starts'] for r in rows))
-            page = [r for r in rows if not r['page_empty']][:take]
-            actual.extend((r['observation_id'], r['package_name'], r['execution_path'], r['source_name'], r['source_type'],
-                           r['started_at'].utc_ticks, None if r['ended_at'] is None else r['ended_at'].utc_ticks) for r in page)
+            self.assertFalse(any(r['anchor_missing'] for r in rows))
+            return rows
+
+        def whole(r):
+            return (r['observation_id'], r['package_name'], r['execution_path'], r['source_name'], r['source_type'],
+                    r['started_at'].utc_ticks, None if r['ended_at'] is None else r['ended_at'].utc_ticks)
+
+        def key_of(row):
+            # The API's keys: the exact time or tick count, NULL flagged; name and ID orders continue from the ID.
+            last, last_time, last_number, last_null = row['observation_id'], None, None, 0
+            end = row['ended_at']
+            if sort == 'time':
+                last_time = sql_timestamp(row['started_at'])
+            elif sort == 'ended':
+                last_time, last_null = (None, 1) if end is None else (sql_timestamp(end), 0)
+            elif sort == 'duration':
+                last_number, last_null = (None, 1) if end is None else (end.utc_ticks - row['started_at'].utc_ticks, 0)
+            elif sort == 'state':
+                last_number = int(end is None)
+            return last, last_time, last_number, last_null
+
+        actual, key = [], (None, None, None, None)
+        for _ in range(400):
+            returned = page_after(key)
+            rows = [r for r in returned if not r['page_empty']]
+            # The whole page is the next take + 1 rows of the order, or the sentinel alone when none are left.
+            self.assertEqual([whole(r) for r in rows], expected[len(actual):len(actual) + take + 1])
+            self.assertEqual(len(returned), len(rows) or 1)
+            actual.extend(whole(r) for r in rows[:take])
             if len(rows) <= take:
+                if rows:
+                    # Continuing from the last row, which still exists, gives an empty page, not an expired anchor.
+                    empty = page_after(key_of(rows[-1]))
+                    self.assertEqual([(int(r['page_empty']), r['observation_id']) for r in empty], [(1, None)])
                 return fence, actual
-            last = page[-1]['observation_id']
-            last_time = sql_timestamp(page[-1]['started_at']) if sort == 'time' else None
+            # The look-ahead row is the next row of the order, whole.
+            self.assertEqual(whole(rows[take]), expected[len(actual)])
+            key = key_of(rows[take - 1])
         self.fail('Unbounded or non-progressing cursor chain')
 
     def test_fixture_covers_each_pairing_outcome(self):
-        expected = control(self.events, 'id', False)
+        expected = self.expected('id', False)
         ends = [row[6] for row in expected]
         self.assertGreater(sum(e is not None for e in ends), 40)
         self.assertGreater(sum(e is None for e in ends), 40)
@@ -226,16 +322,25 @@ class ChildPairingSQLTests(unittest.TestCase):
         self.assertEqual([row[6] for row in expected if row[2] == '\\Parent\\Twice'], [None, None])
         self.assertTrue(all(row[6] is None for row in expected if row[2] == '\\Parent\\C'))
         self.assertIsNotNone([row for row in expected if row[2] == '\\Parent\\Lone'][0][6])
+        self.assertEqual([row[6] for row in expected if len(row[2]) == PREFIX], [None])
+        self.assertTrue(any(e['message_time'] < OLD_TICKS + 1 for e in self.events))
         self.assertEqual([row[6] is not None for row in expected if row[2] == '\\Parent\\Spread'],
                          [True, True, False, False, True, False, False, True, False])
+        same = [row[6] for row in expected if row[2] in ('\\Parent\\Same', '\\Parent\\SAME')]
+        self.assertEqual((len(same), all(e is not None for e in same)), (12, True))
+        ends_at = lambda path: [row[6] is not None for row in expected if row[2] == path]
+        self.assertEqual([ends_at(path) for path in ('\\Parent\\Nameless', '\\Parent\\Sourceless', '\\Parent\\Typed', '\\Parent')],
+                         [[False], [False], [True, True], []])
 
-    def test_every_page_of_both_orders_matches_independent_pairing(self):
-        for sort in ('id', 'time'):
+    def test_every_page_of_every_order_matches_independent_pairing(self):
+        for sort in ORDERS:
             for descending in (False, True):
-                with self.subTest(sort=sort, descending=descending):
-                    fence, actual = self.chain(sort, descending)
-                    self.assertTrue(fence['has_unidentified_starts'])
-                    self.assertEqual(actual, control(self.events, sort, descending))
+                # Whole-execution orders pair every start on every page, so they walk larger pages.
+                for take in (7, 2) if sort == 'name' else (11,) if sort in ('ended', 'duration', 'state') else (7,):
+                    with self.subTest(sort=sort, descending=descending, take=take):
+                        fence, actual = self.chain(sort, descending, take)
+                        self.assertTrue(fence['has_unidentified_starts'])
+                        self.assertEqual(actual, self.expected(sort, descending))
 
     def test_post_above_the_start_fence_still_pairs(self):
         # A fence taken before the last start: Far's post lies above it, beyond
@@ -247,10 +352,12 @@ class ChildPairingSQLTests(unittest.TestCase):
         far_post = next(e['event_message_id'] for e in events
                         if e['execution_path'] == '\\Parent\\Far' and e['event_name'] == 'OnPostExecute')
         self.assertGreater(far_post, upper)
-        _, actual = self.chain('id', True, take=200, upper=upper)
-        expected = [row for row in control(self.events, 'id', True) if row[0] <= upper]
-        self.assertIsNotNone([row for row in expected if row[2] == '\\Parent\\Far'][0][6])
-        self.assertEqual(actual, expected)
+        for sort in ('id', 'ended'):
+            with self.subTest(sort=sort):
+                _, actual = self.chain(sort, True, take=200, upper=upper)
+                expected = [row for row in self.expected(sort, True) if row[0] <= upper]
+                self.assertIsNotNone([row for row in expected if row[2] == '\\Parent\\Far'][0][6])
+                self.assertEqual(actual, expected)
 
     def separate_page(self, rows, key, change=None):
         # Rows of one key in execution 9, alone on its page; change edits the page SQL.
@@ -264,7 +371,7 @@ class ChildPairingSQLTests(unittest.TestCase):
         if change:
             sql = change(sql)
         self.run_batch('DROP TABLE IF EXISTS #child_page;')
-        return [r for r in self.run_batch(sql, (9, 8, fence['upper_id'], None, None, 0, 1)) if not r['page_empty']]
+        return [r for r in self.run_batch(sql, (9, 8, fence['upper_id'], None, None, None, None, 0, 1)) if not r['page_empty']]
 
     def test_starts_at_the_top_of_the_bigint_range(self):
         # Two starts 138 events and a post apart, the second at the largest
@@ -286,7 +393,7 @@ class ChildPairingSQLTests(unittest.TestCase):
         far = 10**12 + 100
         rows = [(100, 'OnPreExecute', '\\Package'), (101, 'OnPostExecute', '\\Package'),
                 (far, 'OnInformation', '\\Package\\Task'), (far + 1, 'OnPreExecute', '\\Package')]
-        marker = '    UPDATE g SET\n        low_found'
+        marker = '        UPDATE g SET\n            low_found'
 
         def delete_post(sql):
             self.assertEqual(sql.count(marker), 1)
@@ -314,7 +421,31 @@ class ChildPairingSQLTests(unittest.TestCase):
         self.assertEqual(sql.count('UPDATE k SET before_id = w.'), 1)
         sql = sql.replace('UPDATE k SET before_id = w.', f'DELETE #child_events WHERE event_message_id = {start + 1};\nUPDATE k SET before_id = w.')
         self.run_batch('DROP TABLE IF EXISTS #child_page;')
-        page = [r for r in self.run_batch(sql, (9, 8, fence['upper_id'], None, None, 0, 1)) if not r['page_empty']]
+        page = [r for r in self.run_batch(sql, (9, 8, fence['upper_id'], None, None, None, None, 0, 1)) if not r['page_empty']]
         self.assertEqual([r['observation_id'] for r in page], [start])
         self.assertIsNotNone(page[0]['ended_at'])
         self.assertEqual(page[0]['ended_at'].utc_ticks, BASE_TICKS + start + 65)
+
+    def test_a_name_continuation_reports_a_vanished_or_unfenced_anchor_and_other_orders_continue(self):
+        fence = self.query('api-children-fence.sql', (EXECUTION,))[0]
+        expected = self.expected('name', False)
+        # A paired start, so every order has a key to continue from.
+        anchor, _, _, _, _, start, end = next(row for row in expected[10:] if row[6] is not None)
+        above = max(e['event_message_id'] for e in self.events if e['operation_id'] == EXECUTION
+                    and e['event_name'] == 'OnPreExecute' and e['package_path'] == '\\Package' and e['event_message_id'])
+        lower = max(row[0] for row in expected if row[0] < above)
+        # A start above the fence: the anchor read keeps the fence.
+        rows = self.query('api-children-page.sql', (EXECUTION, 8, lower, above, None, None, 0, ORDERS.index('name'), 0))
+        self.assertEqual([(r['anchor_missing'], r['page_empty']) for r in rows], [(1, 1)])
+        self.run_batch('DELETE #child_events WHERE event_message_id = ?', (anchor,))
+        for sort in ORDERS:
+            with self.subTest(sort=sort):
+                time = {'time': start, 'ended': end}.get(sort)
+                number = {'duration': end - start, 'state': 0}.get(sort)
+                rows = self.query('api-children-page.sql', (EXECUTION, 8, fence['upper_id'], anchor,
+                                                             None if time is None else sql_timestamp(Timestamp(time)),
+                                                             number, 0, ORDERS.index(sort), 0))
+                if sort == 'name':
+                    self.assertEqual([(r['anchor_missing'], r['page_empty']) for r in rows], [(1, 1)])
+                else:
+                    self.assertTrue(rows and not any(r['anchor_missing'] or r['page_empty'] for r in rows))

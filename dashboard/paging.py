@@ -57,13 +57,16 @@ def fence(query, resource, parameters, *, scoped=False, flag=None):
 def observation_rows(rows, *, limit, execution_id, identity, label, flag=None):
     """Check one execution's fenced page and drop its page_empty sentinel.
 
-    Returns (rows, flag value); a flag column must hold one value on every row, sentinel included."""
+    Returns (rows, flag value), or a tuple of values for a tuple of flags; a flag column must hold one value on
+    every row, sentinel included."""
     if not rows:
         raise NotFound()
-    value = None if flag is None else wire.boolean(rows[0][flag])
+    flags = () if flag is None else flag if isinstance(flag, tuple) else (flag,)
+    values = tuple(wire.boolean(rows[0][name]) for name in flags)
     if (len(rows) > limit + 1 or any(wire.bigint(row['execution_id']) != execution_id
-                                     or flag is not None and wire.boolean(row[flag]) != value for row in rows)):
+                                     or any(wire.boolean(row[name]) != v for name, v in zip(flags, values)) for row in rows)):
         raise ValueError(f'Unexpected {label} page.')
+    value = values if isinstance(flag, tuple) else values[0] if values else None
     if any(wire.boolean(row['page_empty']) for row in rows):
         if len(rows) != 1 or rows[0][identity] is not None:
             raise ValueError(f'Unexpected empty {label} page.')

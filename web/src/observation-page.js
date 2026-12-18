@@ -31,7 +31,8 @@ export function readObservationMeta({ data, meta }, query, metadata, display, { 
 // A page's order check: call it per row with the row's ID (BigInt) and sort value (null when missing). Missing values
 // come last in either direction, and the ID breaks ties in the order's direction. Values compare with < unless
 // `collated` (names follow the catalog's collation, which the browser cannot reproduce). Under any collation a value
-// that repeats ties with every row between its two occurrences, so that whole span must follow the ID order.
+// that repeats ties with every row between its two occurrences, so that whole span must follow the ID order; SQL
+// Server compares strings with trailing spaces removed, so values differing only in those repeat too.
 export function observationOrder(descending, { collated = false } = {}) {
   const ids = [], lastIndexByValue = new Map(), before = (a, b) => descending ? a > b : a < b;
   let previous = null;
@@ -47,9 +48,9 @@ export function observationOrder(descending, { collated = false } = {}) {
     }
     ids.push(id);
     if (collated && !missing) {
-      const start = lastIndexByValue.get(value);
+      const key = value.replace(/ +$/, ''), start = lastIndexByValue.get(key);
       if (start !== undefined) for (let k = start + 1; k <= index; k++) if (!before(ids[k - 1], ids[k])) throw new TypeError();
-      lastIndexByValue.set(value, index);
+      lastIndexByValue.set(key, index);
     }
     previous = { id, value, missing };
   };

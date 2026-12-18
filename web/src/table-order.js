@@ -28,7 +28,7 @@ export function mountTableOrder(root, { resource, metadata, onOrder, sorts = [] 
     if (sort) sort.value = query.sort ? `${query.sort}:${query.direction}` : '';
     for (const item of sorts.filter(item => item.header)) {
       // Only the sorted column carries aria-sort (WAI-ARIA sortable table pattern).
-      const cell = headers[`header-${item.key}`].parentElement;
+      const cell = headers[`header-${item.key}`].closest('th'); // a button with a tip sits in a label span
       if (query.sort === item.key) cell.setAttribute('aria-sort', query.direction === 'asc' ? 'ascending' : 'descending');
       else cell.removeAttribute('aria-sort');
     }
