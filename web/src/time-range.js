@@ -35,6 +35,15 @@ export function nextDate(value) {
   return result;
 }
 
+function previousDate(value) {
+  timestampTicks(`${value}T00:00:00Z`);
+  const date = new Date(`${value}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  const result = date.toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(result)) throw new SelectionError('Choose a start date after 1 January 0001.');
+  return result;
+}
+
 function nearbyOffsets(wall, timeZone) {
   const offsets = new Set();
   for (const hours of [-36, -12, 0, 12, 36]) {
@@ -124,6 +133,38 @@ export function calendarBound(date, time, timeZone, { end = false, includeTime =
   return selected.value;
 }
 
+// A custom range whose bounds each fall where a whole date puts them (a start date's first instant, an end date's
+// following day start) reads back as those dates: { from, to } with the inclusive end date, a blank bound null.
+// Any bound with another time of day, or no bound at all, gives null.
+export function wholeDates(selection, timeZone) {
+  if (selection.from === null && selection.to === null) return null;
+  try {
+    const dates = { from: null, to: null };
+    if (selection.from !== null) {
+      const date = projectTime(selection.from, timeZone).date;
+      if (timestampTicks(dayStart(date, timeZone)) !== timestampTicks(selection.from)) return null;
+      dates.from = date;
+    }
+    if (selection.to !== null) {
+      // The end date is the day before the bound's own date, or earlier when that day was skipped entirely. A day
+      // whose start falls before 1 January 0001 (UTC) is not skipped: its end can still be a bound.
+      let date = previousDate(projectTime(selection.to, timeZone).date);
+      for (let step = 0; step < 2; step += 1) {
+        let skipped = false;
+        try { skipped = dateBoundary(date, timeZone).date !== date; } catch { /* Outside the wire calendar. */ }
+        if (!skipped) break;
+        date = previousDate(date);
+      }
+      if (timestampTicks(calendarBound(date, '', timeZone, { end: true })) !== timestampTicks(selection.to)) return null;
+      dates.to = date;
+    }
+    if (dates.from !== null && dates.to !== null && dates.to < dates.from) return null;
+    return dates;
+  } catch {
+    return null;
+  }
+}
+
 // With maxHours, Today (local midnight to now) is refused once it is longer: it grows through the day, and a
 // clock-change day can run to 25 hours.
 export function presetRange(preset, serverTime, timeZone, maxHours = null) {
@@ -175,6 +216,8 @@ export function rangeLabel(selection, timeZone, defaultHours = 24) {
     return createdPresets[defaultRangePreset(defaultHours)]
       ?? `Last ${defaultHours % 24 === 0 ? `${defaultHours / 24} days` : `${defaultHours} hours`}`;
   }
+  const dates = wholeDates(selection, timeZone);
+  if (dates) return `${dates.from ?? 'Default'} → ${dates.to ?? 'Default'}`;
   const label = value => {
     if (value === null) return 'Default';
     const local = projectTime(value, timeZone);

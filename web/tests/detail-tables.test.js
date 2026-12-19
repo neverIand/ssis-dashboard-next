@@ -297,7 +297,7 @@ test('observation Started/Ended cells never wrap and get room for a full cross-d
       '[data-children-table] col:nth-child(2)', '[data-children-table] col:nth-child(3)']) {
       await expectStyle(assert, sheet, column, 'width', '12.5rem', { width });
     }
-    for (const [table, minimum] of [['executables', '58rem'], ['children', '56rem']]) {
+    for (const [table, minimum] of [['executables', '62rem'], ['children', '56rem']]) {
       await expectStyle(assert, sheet, `[data-${table}-table]`, 'min-width', minimum, { width });
     }
   }
@@ -351,6 +351,25 @@ test('table cells share one padding, the tables keep their column widths, and Hi
   // Overview names: 10rem on phones and wide screens, 7rem in between.
   for (const [width, expected] of [[420, '10rem'], [700, '7rem'], [900, '7rem'], [1066.66, '7rem'], [1400, '10rem']]) {
     await expectStyle(assert, sheet, ['[data-execution-table] .name-cell', '.name-cell'], 'min-width', expected, { width });
+  }
+  // Names wrap between words at every width; the 22rem cap sits on the name lines, the folder link as a box.
+  for (const width of [420, 760, 1400]) {
+    await expectStyle(assert, sheet, '.name-cell', 'overflow-wrap', 'break-word', { width });
+    await expectStyle(assert, sheet, '.name-cell > a', 'max-width', '22rem', { width });
+    await expectStyle(assert, sheet, '.name-cell > a:not(.cell-detail)', 'display', 'inline-block', { width });
+  }
+  // A duration keeps one line at every width; below wide screens its elapsed note may still wrap.
+  for (const width of [420, 760, 1066.66, 1400]) {
+    await expectStyle(assert, sheet, ['[data-execution-table] td.number-cell:not(.count-cell)',
+      '[data-execution-table] td.number-cell:not(.count-cell), [data-history-table] td:nth-child(5)'], 'white-space', 'nowrap', { width });
+  }
+  for (const width of [420, 760]) {
+    await expectStyle(assert, sheet, '[data-execution-table] td.number-cell .cell-detail', 'white-space', 'normal', { width });
+  }
+  // Where the toolbar wraps, a count beside presets wraps in its own space instead of being cut short.
+  for (const width of [420, 760, 1066.66]) {
+    await expectStyle(assert, sheet, '.filter-presets + .toolbar-meta > .inline-status', 'white-space', 'normal', { width });
+    await expectStyle(assert, sheet, '.filter-presets + .toolbar-meta > .inline-status', 'text-wrap', 'balance', { width });
   }
   await expectStyle(assert, sheet, '[data-history-table] .status-badge', 'font-size', 'var(--sd-font-2xs)');
   await expectStyle(assert, sheet, '[data-history-table] tr[data-current="true"]', 'background', 'var(--sd-action-soft)');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calendarBound, dayStart, localCandidates, nextDate, presetRange, projectTime, rangeLabel } from '../src/time-range.js';
+import { calendarBound, dayStart, localCandidates, nextDate, presetRange, projectTime, rangeLabel, wholeDates } from '../src/time-range.js';
 import { SelectionError, timestampTicks } from '../src/selection.js';
 
 test('creation range labels retain seconds in the fixed display-zone format', () => {
@@ -120,4 +120,46 @@ test('relative presets use the supplied server instant, keep 100ns precision and
   assert.equal(presetRange('today', now, 'Europe/London').from, '2026-10-24T23:00:00Z');
   assert.equal(presetRange('7d', '1969-12-31T23:59:59.1234567Z', 'UTC').from, '1969-12-24T23:59:59.1234567Z');
   assert.throws(() => presetRange('bad', now, 'UTC'));
+});
+
+test('a custom range of whole dates reads back as its dates, the end date inclusive', () => {
+  const london = 'Europe/London';
+  // 15 to 16 October entered as dates: from the 15th's midnight to the 17th's (BST).
+  const range = { from: '2026-10-14T23:00:00Z', to: '2026-10-16T23:00:00Z' };
+  assert.deepEqual(wholeDates(range, london), { from: '2026-10-15', to: '2026-10-16' });
+  assert.equal(rangeLabel(range, london), '2026-10-15 → 2026-10-16');
+  // Another spelling of the same instants, a one-day range and blank bounds read the same way.
+  assert.deepEqual(wholeDates({ from: '2026-10-15T00:00:00.0000000+01:00', to: '2026-10-16T00:00:00+01:00' }, london),
+    { from: '2026-10-15', to: '2026-10-15' });
+  assert.deepEqual(wholeDates({ from: null, to: '2026-10-16T23:00:00Z' }, london), { from: null, to: '2026-10-16' });
+  assert.equal(rangeLabel({ from: '2026-10-14T23:00:00Z', to: null }, london), '2026-10-15 → Default');
+  // Across the 25-hour day, the end is still the next day's start.
+  assert.deepEqual(wholeDates({ from: '2026-10-24T23:00:00Z', to: '2026-10-26T00:00:00Z' }, london),
+    { from: '2026-10-25', to: '2026-10-25' });
+  // Any other time of day, a fraction past midnight or no bound at all keeps the times.
+  for (const other of [{ from: '2026-10-14T23:00:00Z', to: '2026-10-16T23:30:00Z' },
+    { from: '2026-10-14T23:00:00.0000001Z', to: null }, { from: '2026-10-15T00:00:00Z', to: null },
+    { from: null, to: null }]) assert.equal(wholeDates(other, london), null);
+  assert.equal(rangeLabel({ from: '2026-10-14T23:00:00Z', to: '2026-10-16T23:30:00Z' }, london),
+    '2026-10-15 00:00:00 → 2026-10-17 00:30:00');
+});
+
+test('whole dates read back across skipped and repeated midnights', () => {
+  // Santiago skips 00:00 on 6 September 2026: the day starts at 01:00, which is still a whole date.
+  const santiago = 'America/Santiago';
+  const start = dayStart('2026-09-06', santiago), end = calendarBound('2026-09-06', '', santiago, { end: true });
+  assert.deepEqual(wholeDates({ from: start, to: end }, santiago), { from: '2026-09-06', to: '2026-09-06' });
+  assert.deepEqual(wholeDates({ from: null, to: start }, santiago), { from: null, to: '2026-09-05' });
+  // Apia never had 30 December 2011: an end date of the 29th ends at the 31st's start and reads back as the 29th.
+  const apia = calendarBound('2011-12-29', '', 'Pacific/Apia', { end: true });
+  assert.deepEqual(wholeDates({ from: null, to: apia }, 'Pacific/Apia'), { from: null, to: '2011-12-29' });
+  // In the Azores midnight repeats on 25 October 2026; only the first one starts the date.
+  const azores = 'Atlantic/Azores';
+  assert.deepEqual(wholeDates({ from: '2026-10-25T00:00:00Z', to: '2026-10-26T01:00:00Z' }, azores),
+    { from: '2026-10-25', to: '2026-10-25' });
+  assert.equal(wholeDates({ from: '2026-10-25T01:00:00Z', to: '2026-10-26T01:00:00Z' }, azores), null);
+  // East of UTC, 1 January 0001 starts before the wire calendar, but an end date of that day is still a bound.
+  const first = calendarBound('0001-01-01', '', 'Etc/GMT-1', { end: true });
+  assert.equal(first, '0001-01-01T23:00:00Z');
+  assert.deepEqual(wholeDates({ from: null, to: first }, 'Etc/GMT-1'), { from: null, to: '0001-01-01' });
 });

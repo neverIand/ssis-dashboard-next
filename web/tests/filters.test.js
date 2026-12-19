@@ -273,6 +273,112 @@ test('reopening an applied one-sided range keeps its blank bound blank, though t
   assert.equal(preset.get('#from').value, '2026-10-19T00:00:00Z', 'a preset still starts from the window it read');
 });
 
+test('an applied range of whole dates reopens as those dates; a range with times keeps them', t => {
+  const dom = setup(t); dom.open('created'); dom.click('[data-created-preset="custom"]');
+  assert.equal(dom.get('#include-time').checked, false);
+  dom.edit('#from-date', '2026-10-15'); dom.edit('#to-date', '2026-10-16'); dom.click('[data-use-range]'); dom.submit();
+  assert.deepEqual([dom.applied.at(-1).from, dom.applied.at(-1).to], ['2026-10-14T23:00:00Z', '2026-10-16T23:00:00Z']);
+  assert.equal(dom.get('[data-filter-label="created"]').textContent, '2026-10-15 → 2026-10-16');
+  dom.open('created');
+  assert.equal(dom.get('#include-time').checked, false);
+  assert.equal(dom.get('[data-time-fields]').hidden, true);
+  assert.deepEqual([dom.get('#from-date').value, dom.get('#to-date').value], ['2026-10-15', '2026-10-16']);
+  assert.deepEqual([dom.get('#from').value, dom.get('#to').value], ['2026-10-14T23:00:00Z', '2026-10-16T23:00:00Z']);
+  // Using it unchanged applies the same bounds; a new end date is a whole date again.
+  dom.click('[data-use-range]'); dom.submit();
+  assert.deepEqual([dom.applied.at(-1).from, dom.applied.at(-1).to], ['2026-10-14T23:00:00Z', '2026-10-16T23:00:00Z']);
+  // Include time keeps an untouched bound's instant: the end date 16 shows as 17 at 00:00, and back again.
+  const include = () => dom.get('#include-time').dispatchEvent(new Event('change'));
+  dom.open('created'); dom.get('#include-time').checked = true; include();
+  assert.deepEqual([dom.get('#to-date').value, dom.get('#to-time').value], ['2026-10-17', '00:00:00']);
+  dom.get('#include-time').checked = false; include();
+  assert.deepEqual([dom.get('#to-date').value, dom.get('#from-date').value], ['2026-10-16', '2026-10-15']);
+  dom.get('#include-time').checked = true; include();
+  dom.edit('#from-time', '06:00'); dom.click('[data-use-range]'); dom.submit();
+  assert.deepEqual([dom.applied.at(-1).from, dom.applied.at(-1).to], ['2026-10-15T05:00:00Z', '2026-10-16T23:00:00Z'],
+    'only the edited start changes');
+  // An edited bound takes its fields in the new meaning: without times, the end date 17 is inclusive.
+  dom.open('created'); dom.edit('#to-date', '2026-10-17'); dom.get('#include-time').checked = false; include();
+  dom.click('[data-use-range]'); dom.submit();
+  assert.deepEqual([dom.applied.at(-1).from, dom.applied.at(-1).to], ['2026-10-14T23:00:00Z', '2026-10-17T23:00:00Z'],
+    'a start with a time of day has no date form, so turning times off reads it from its date');
+  // A link with a time of day reopens with Include time and its times.
+  const timed = setup(t, '?' + new URLSearchParams({ from: '2026-10-14T23:00:00Z', to: '2026-10-16T23:30:00Z' }));
+  timed.open('created');
+  assert.equal(timed.get('#include-time').checked, true);
+  assert.deepEqual([timed.get('#to-date').value, timed.get('#to-time').value], ['2026-10-17', '00:30:00']);
+});
+
+test('switching Include time keeps each bound that the new form can show, exact text included', t => {
+  const include = (dom, checked) => {
+    dom.get('#include-time').checked = checked; dom.get('#include-time').dispatchEvent(new Event('change'));
+  };
+  const bounds = dom => [dom.applied.at(-1).from, dom.applied.at(-1).to];
+  // A start at 06:00 has no date form, but the end of 16 October does: turning times off keeps that end.
+  const mixed = setup(t, '?' + new URLSearchParams({ from: '2026-10-15T05:00:00Z', to: '2026-10-16T23:00:00Z' }));
+  mixed.open('created'); include(mixed, false);
+  assert.deepEqual([mixed.get('#from-date').value, mixed.get('#to-date').value], ['2026-10-15', '2026-10-16']);
+  mixed.click('[data-use-range]'); mixed.submit();
+  assert.deepEqual(bounds(mixed), ['2026-10-14T23:00:00Z', '2026-10-16T23:00:00Z']);
+  // Exact text that does not parse stays as typed through the switch and is refused, not replaced by the fields.
+  const dates = '?' + new URLSearchParams({ from: '2026-10-14T23:00:00Z', to: '2026-10-16T23:00:00Z' });
+  const dom = setup(t, dates);
+  dom.open('created'); dom.edit('#to', '2026-10-16T23:00:00'); include(dom, true); dom.click('[data-use-range]');
+  assert.match(dom.get('[data-time-notice]').textContent, /valid RFC 3339/);
+  assert.equal(dom.get('#to').value, '2026-10-16T23:00:00');
+  // A valid exact timestamp stays as entered, fractional digits included, and shows in each form that has it.
+  dom.click('[data-cancel-range]'); dom.open('created');
+  dom.edit('#to', '2026-10-17T06:00:00.1234567+01:00'); include(dom, true);
+  assert.deepEqual([dom.get('#to-date').value, dom.get('#to-time').value], ['2026-10-17', '06:00:00']);
+  dom.click('[data-use-range]'); dom.submit();
+  assert.deepEqual(bounds(dom), ['2026-10-14T23:00:00Z', '2026-10-17T06:00:00.1234567+01:00']);
+  dom.open('created'); dom.edit('#to', '2026-10-18T00:00:00+01:00'); include(dom, false);
+  assert.equal(dom.get('#to-date').value, '2026-10-17');
+  dom.click('[data-use-range]'); dom.submit();
+  assert.deepEqual(bounds(dom), ['2026-10-14T23:00:00Z', '2026-10-18T00:00:00+01:00']);
+  // Typed without times, an end at a day's start shows the inclusive date before it.
+  dom.open('created'); dom.edit('#to', '2026-10-17T00:00:00+01:00');
+  assert.equal(dom.get('#to-date').value, '2026-10-16');
+  // A kept exact bound gives way to a calendar edit on the same bound.
+  include(dom, true); dom.edit('#to-time', '06:00'); dom.click('[data-use-range]'); dom.submit();
+  assert.deepEqual(bounds(dom), ['2026-10-14T23:00:00Z', '2026-10-17T05:00:00Z']);
+  // An exact time of day has no date form: turning times off reads it from its date, the whole day included.
+  dom.open('created'); assert.equal(dom.get('#include-time').checked, true);
+  dom.edit('#to', '2026-10-17T12:00:00.1234567+01:00'); include(dom, false);
+  dom.click('[data-use-range]'); dom.submit();
+  assert.deepEqual(bounds(dom), ['2026-10-14T23:00:00Z', '2026-10-17T23:00:00Z']);
+});
+
+test('an untouched bound at a repeated time shows its occurrence and can change it', t => {
+  const azores = { ...settings, display_timezone: 'Atlantic/Azores' };
+  const range = '?' + new URLSearchParams({ from: '2026-10-25T00:00:00Z', to: '2026-10-26T01:00:00Z' });
+  const dom = setup(t, range, () => null, azores);
+  dom.open('created');
+  assert.equal(dom.get('#include-time').checked, false);
+  dom.get('#include-time').checked = true; dom.get('#include-time').dispatchEvent(new Event('change'));
+  assert.equal(dom.get('[data-occurrence-label="from"]').hidden, false);
+  assert.equal(dom.get('#from-occurrence').value, '0');
+  dom.edit('#from-occurrence', '1', 'change'); dom.click('[data-use-range]'); dom.submit();
+  assert.deepEqual([dom.applied.at(-1).from, dom.applied.at(-1).to], ['2026-10-25T01:00:00Z', '2026-10-26T01:00:00Z']);
+  // Reopened, the second occurrence is selected; using it unchanged keeps it.
+  dom.open('created');
+  assert.equal(dom.get('[data-occurrence-label="from"]').hidden, false);
+  assert.equal(dom.get('#from-occurrence').value, '1');
+  dom.click('[data-use-range]'); dom.submit();
+  assert.equal(dom.applied.at(-1).from, '2026-10-25T01:00:00Z');
+  // Cancel discards a changed occurrence; clearing the date after choosing one leaves the bound blank.
+  dom.open('created'); dom.edit('#from-occurrence', '0', 'change'); dom.click('[data-cancel-range]'); dom.submit();
+  assert.equal(dom.applied.at(-1).from, '2026-10-25T01:00:00Z');
+  dom.open('created'); assert.equal(dom.get('#from-occurrence').value, '1');
+  dom.edit('#from-occurrence', '0', 'change'); dom.edit('#from-date', ''); dom.click('[data-use-range]'); dom.submit();
+  assert.deepEqual([dom.applied.at(-1).from, dom.applied.at(-1).to], [null, '2026-10-26T01:00:00Z']);
+  // A repeated time with fractional seconds still shows its occurrence.
+  const london = setup(t, '?' + new URLSearchParams({ from: '2026-10-25T01:30:00.5Z', to: '2026-10-26T00:00:00Z' }));
+  london.open('created');
+  assert.equal(london.get('[data-occurrence-label="from"]').hidden, false);
+  assert.equal(london.get('#from-occurrence').value, '1');
+});
+
 test('an exact edit cannot hide an invalid calendar bound or an unresolved repeated time', t => {
   const dom = setup(t, '?' + new URLSearchParams({ from: '2026-10-24T00:00:00Z', to: '2026-10-26T00:00:00Z' }));
   dom.open('created');

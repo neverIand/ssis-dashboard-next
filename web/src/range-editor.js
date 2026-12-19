@@ -1,5 +1,5 @@
-import { presetHours, SelectionError, validateSelection } from './selection.js';
-import { calendarBound, defaultRangePreset, localCandidates, presetRange, projectTime } from './time-range.js';
+import { presetHours, SelectionError, timestampTicks, validateSelection } from './selection.js';
+import { calendarBound, defaultRangePreset, localCandidates, presetRange, projectTime, wholeDates } from './time-range.js';
 import { mountClearButton } from './ui.js';
 import { requireNodes } from './mount-parts.js';
 
@@ -21,6 +21,7 @@ export function mountRangeEditor(form, { metadata, listen, onChoose }) {
   }
   let original = null, dirty = new Set(), mode = null, serverTime = () => null;
   const exact = new Set();
+  const parses = value => { try { timestampTicks(value); return true; } catch { return false; } };
   const zone = metadata.display_timezone, maxHours = metadata.limits.max_range_hours;
   // Today runs from local midnight to the server's time now, so whether it fits the maximum changes through the day.
   const todayProblem = (now = serverTime()) => {
@@ -52,8 +53,10 @@ export function mountRangeEditor(form, { metadata, listen, onChoose }) {
     for (const [key, field] of Object.entries(fields)) {
       field.time.disabled = !field.date.value;
       field.occurrenceLabel.hidden = true;
-      if (!dirty.has(key) || exact.has(key)) continue;
-      field.exact.value = '';
+      if (exact.has(key)) continue;
+      // An applied bound left untouched keeps its instant; at a repeated time it shows which occurrence it is.
+      const kept = !dirty.has(key);
+      if (!kept) field.exact.value = '';
       if (!field.date.value) continue;
       try {
         // Whole dates start at the day's first real instant, so only an entered time can be repeated.
@@ -64,27 +67,60 @@ export function mountRangeEditor(form, { metadata, listen, onChoose }) {
             field.occurrence.querySelector(`option[value="${index}"]`).textContent =
               `${index ? 'Second' : 'First'} occurrence (${candidates[index].offset})`;
           }
+          if (kept) {
+            const second = timestampTicks(original[key]) / 10000000n;
+            const index = candidates.findIndex(candidate => timestampTicks(candidate.value) / 10000000n === second);
+            field.occurrence.value = index < 0 ? '' : String(index);
+          }
         }
-        field.exact.value = calendarBound(field.date.value, field.time.value, zone,
-          { end: key === 'to', includeTime: include.checked, occurrence: field.occurrence.value }) ?? '';
+        if (!kept) {
+          field.exact.value = calendarBound(field.date.value, field.time.value, zone,
+            { end: key === 'to', includeTime: include.checked, occurrence: field.occurrence.value }) ?? '';
+        }
       } catch { /* Incomplete dates/times are validated when the user uses the range. */ }
     }
     for (const field of Object.values(fields)) field.clear.sync();
   }
+  // The fields that show an instant in the current form: any local time with times, and without them only a day's
+  // start (an end date of 16 October is 17 October 00:00 with times). Null where the form cannot show it.
+  const formOf = (key, value) => {
+    if (include.checked) return projectTime(value, zone);
+    const date = wholeDates({ from: null, to: null, [key]: value }, zone)?.[key];
+    return date ? { date, time: '00:00:00' } : null;
+  };
   listen(include, 'change', () => {
-    exact.clear(); dirty = new Set(['from', 'to']);
-    for (const field of Object.values(fields)) field.occurrence.value = '';
+    // Each bound keeps its instant where the new form can show it: an applied bound left untouched, or a valid exact
+    // timestamp, which stays exact. Exact text that does not parse stays as typed, to be refused on Use range. Other
+    // bounds take their fields in the new meaning.
+    const edited = new Set(), typed = new Set();
+    for (const [key, field] of Object.entries(fields)) {
+      field.occurrence.value = '';
+      const value = exact.has(key) ? field.exact.value : dirty.has(key) ? null : original?.[key] ?? '';
+      if (value === null) { edited.add(key); continue; }
+      if (value === '' || !parses(value)) {
+        if (exact.has(key)) { typed.add(key); edited.add(key); }
+        continue;
+      }
+      const form = formOf(key, value);
+      if (!form) { edited.add(key); continue; }
+      field.date.value = form.date; field.time.value = form.time;
+      if (exact.has(key)) { typed.add(key); edited.add(key); }
+    }
+    exact.clear(); for (const key of typed) exact.add(key);
+    dirty = edited;
     notice.textContent = ''; show();
   });
   for (const [key, field] of Object.entries(fields)) {
     for (const control of [field.date, field.time]) listen(control, 'input', () => {
       exact.delete(key); dirty.add(key); field.occurrence.value = ''; notice.textContent = ''; show();
     });
-    listen(field.occurrence, 'change', show);
+    listen(field.occurrence, 'change', () => { dirty.add(key); show(); });
     listen(field.exact, 'input', () => {
       exact.add(key); dirty.add(key); notice.textContent = '';
       try {
-        const projected = field.exact.value ? projectTime(field.exact.value, zone) : { date: '', time: '00:00:00' };
+        // Without times an end that falls at a day's start shows the inclusive date before it, as Use range reads it.
+        const value = field.exact.value;
+        const projected = value ? formOf(key, value) ?? projectTime(value, zone) : { date: '', time: '00:00:00' };
         field.date.value = projected.date; field.time.value = projected.time;
       } catch { /* Exact text is validated on Use range. */ }
       show();
@@ -126,9 +162,12 @@ export function mountRangeEditor(form, { metadata, listen, onChoose }) {
         : { ...selection, from: effectiveWindow?.from ?? null, to: effectiveWindow?.to ?? null };
       dirty = new Set(); exact.clear();
       mode = selection.created ?? (custom ? 'custom' : defaultRangePreset(metadata.limits.default_range_hours));
-      include.checked = original.from !== null || original.to !== null;
+      // A custom range of whole dates reopens as those dates, without times, as it was entered.
+      const dates = custom ? wholeDates(original, zone) : null;
+      include.checked = dates === null && (original.from !== null || original.to !== null);
       for (const [key, field] of Object.entries(fields)) {
-        const projected = original[key] ? projectTime(original[key], zone) : { date: '', time: '00:00:00' };
+        const projected = dates ? { date: dates[key] ?? '', time: '00:00:00' }
+          : original[key] ? projectTime(original[key], zone) : { date: '', time: '00:00:00' };
         field.date.value = projected.date; field.time.value = projected.time;
         field.exact.value = original[key] ?? ''; field.occurrence.value = '';
       }

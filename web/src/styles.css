@@ -312,10 +312,13 @@ main {
 }
 .id-cell { font-weight: 500; }
 
+/* Names wrap between words, so a narrow table scrolls instead of splitting a word; only a word longer than 22rem
+   breaks. A table cell ignores its own max-width, so the cap is on the name lines. */
 .name-cell {
   min-width: 10rem;
-  max-width: 22rem;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  & > a { max-width: 22rem; }
+  & > a:not(.cell-detail) { display: inline-block; }
 }
 
 .package-cell { font-weight: 600; }
@@ -716,7 +719,8 @@ tbody tr:hover { background: var(--sd-subtle); }
 .first-error { margin-top: 0.4rem; font-size: var(--sd-font-xs); overflow-wrap: anywhere; }
 .first-error > span:first-child { color: var(--sd-secondary); }
 /* Started/Ended stay on one line even with a full cross-day date; narrow screens scroll the table instead. */
-[data-executables-table] { min-width: 58rem; }
+/* The name column keeps 15rem beside the fixed ones, so a name and its arrow share a line. */
+[data-executables-table] { min-width: 62rem; }
 [data-executables-table] col:nth-child(1) { width: 8rem; }
 [data-executables-table] col:nth-child(3), [data-executables-table] col:nth-child(4),
 [data-children-table] col:nth-child(2), [data-children-table] col:nth-child(3) { width: 12.5rem; }
@@ -931,11 +935,16 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
     & .time-cell span { white-space: nowrap; }
     & .name-cell { min-width: 7rem; }
     & :is(th, td) { padding-inline: 0.4rem; }
+    /* A duration stays on one line, as on wide screens; its elapsed note still wraps between parts. */
+    & td.number-cell:not(.count-cell) { white-space: nowrap; }
+    & td.number-cell .cell-detail { white-space: normal; }
   }
   /* Number above label in every card, so 4-5 digit counts never collide or wrap unevenly. */
   .summary-card { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
   .table-toolbar, .toolbar-filters, .filter-bar { flex-wrap: wrap; }
   .toolbar-meta { flex-basis: 12rem; }
+  /* Beside status or scope presets the page count wraps in its own space instead of being cut short. */
+  .filter-presets + .toolbar-meta > .inline-status { white-space: normal; text-wrap: balance; }
   /* The refresh state keeps the title row, at its own width. */
   .page-heading > .section-actions { width: auto; }
 }

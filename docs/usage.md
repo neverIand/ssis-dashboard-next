@@ -24,6 +24,8 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 - **Default window.** It uses the server default (`HOUR_SPAN` hours).
 - **Custom range.** It applies only on **Use range**. Calendar dates use the display time zone. A date-only range includes both dates, and **Include time** makes the end exclusive.
 - **Blank bounds.** A blank bound keeps its server default: a blank From starts `HOUR_SPAN` hours before the end, and a blank To is `AS_OF_DATE` when set, otherwise the current time. Reopening an applied range shows its blank bound blank.
+- **Reopening a range of dates.** A custom range whose bounds fall at the start of a day reopens as those dates, with **Include time** off. Its label shows the dates.
+- **Switching Include time.** An applied bound you have not edited, or a valid exact timestamp, keeps its instant where the new form can show it: any time with times, only a day's start without. An exact timestamp kept this way stays as entered. Exact text that does not parse stays as typed, and **Use range** refuses it. Other bounds take the dates or times their fields show.
 - **Effective window.** The window actually used appears in the count hint above the cards.
 - **Clock changes.**
   - A date starts at its first real instant: after the change when midnight is skipped, the earlier one when it repeats. An end date before a date that is skipped entirely runs to the next real day.
