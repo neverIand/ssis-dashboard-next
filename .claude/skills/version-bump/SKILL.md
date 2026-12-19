@@ -1,6 +1,6 @@
 ---
 name: version-bump
-description: Release a new version of the dashboard. Set it in every place the code, contract and README state it, retake the README Overview screenshots (light and dark), record it in PROGRESS and the roadmap, commit, and tag the commit locally. Only when the user asks to bump or release a version.
+description: Release a new version of the dashboard. Set it in every place the code, contract and README state it, retake the README Overview screenshots (light and dark), record it in PROGRESS and the roadmap, commit, tag the commit, and on the user's word push it and create the GitHub release. Only when the user asks to bump or release a version.
 disable-model-invocation: true
 ---
 
@@ -14,7 +14,7 @@ The version is `X.Y.Z (stage)` in `dashboard/version.py`, for example `0.7.1 (al
 
 - Require a clean tree on `dev-next` with the release's work committed, and no other `.active` run. Otherwise, ask the user whether to wait.
 - The version comes from the user. If they named none, propose the next patch number (or the next minor number for a new phase) and ask. Keep the current stage unless they name another.
-- Refuse if the tag already exists (`git rev-parse -q --verify refs/tags/X.Y.Z`).
+- Refuse if the tag already exists (`git rev-parse -q --verify refs/tags/X.Y.Z`). The exception is publishing a version that was bumped and tagged earlier but not published. Then check that the tag is annotated, that it points to a commit on `dev-next`, and that `bump.py --check` passes at that commit. Run it in a throwaway worktree of the tag, after copying in the current `.claude/skills/version-bump/bump.py` and `tests/export_openapi_examples.py`, since an older tag may predate them. Also check that the version and stage in that commit's `dashboard/version.py` match the tag's message. That stage, not the current branch's, decides the release title and pre-release flag. Create the run dir and go straight to section 5, with the same approval for that version.
 - Create `.local/tmp/version-bump-<YYYYMMDD>-<NN>/` and put `.active` in it (the run dir).
 
 ## 1. Set the version
@@ -75,16 +75,41 @@ If any fail, fix them before committing.
 - Commit only the bump: the edited places, the PROGRESS and roadmap lines, any other current-version statements, and the two images. The message is `Bump to X.Y.Z for <what the release marks>`, with the commit trailer.
 - No Codex review is needed for the bump itself. If this run changed `bump.py`, `screenshots.mjs` or `preview.py`, those changes go through the usual Sol review in a separate commit first.
 - Tag that commit: `git tag -a X.Y.Z -m "X.Y.Z (stage)" <commit>`.
-- **Push nothing.** Pushing the branch or the tag publishes the release, so it waits for the user's word. Push only to `origin` (`neverIand/ssis-dashboard-next`), after verifying the resolved destination, and only the named tag (`git push origin refs/tags/X.Y.Z`), never `--tags`. Never push to the original repository or the `upstream` remote, in any form.
+- Keep `<run>/.active` until section 5 is finished or the user defers publishing.
+
+## 5. Publish (only on the user's word)
+
+Every version gets a GitHub release (the user's rule, 19 December 2026). Pushing and creating the release publish it, so ask first, and act only on a clear yes for this version. Approval for an earlier version does not carry over.
+
+- **Notes.** Write `<run>/release-notes.md` first. Look up the base only after the preflight's URL checks below:
+  - a line saying what the release marks;
+  - the commit subjects since the previous tag (`git log --no-merges --format='- %s' <previous tag>..X.Y.Z`, where the previous tag is `git describe --tags --abbrev=0 X.Y.Z^`);
+  - a final line `Full changes: https://github.com/neverIand/ssis-dashboard-next/compare/<base>...X.Y.Z`. The base is the previous tag if `git ls-remote origin refs/tags/<previous tag>` finds it, otherwise its commit SHA (`git rev-list -n 1 <previous tag>`).
+
+  Show the notes and ask one question that names everything: push `dev-next` and tag `X.Y.Z` to origin (`neverIand/ssis-dashboard-next`), and create the GitHub release "X.Y.Z (stage)", marked as a pre-release when the stage is alpha or beta.
+- **Preflight, before any push:**
+  - `git remote get-url --push --all origin` must print exactly one line, `https://github.com/neverIand/ssis-dashboard-next.git`. Git pushes to every push URL, so if there are other lines or a different URL, stop. `git ls-remote --get-url origin`, the URL that `ls-remote` reads, must be the same repository. Never push to the original repository, the `upstream` or `old-fork` remotes, or any URL.
+  - The GitHub CLI is `C:\Program Files\GitHub CLI\gh.exe`. A shell opened before it was installed may not have it on PATH, so use the full path. `gh auth status --hostname github.com --active` must succeed. If it does not, ask the user to run `gh auth login` themselves, and push nothing until they have. Never handle a token.
+- **Push**, each with an explicit source and destination and no other tags. Never use `--tags`, `--mirror` or `--force`.
+  1. The branch: `git push --no-follow-tags origin refs/heads/dev-next:refs/heads/dev-next`.
+  2. This tag: `git push --no-follow-tags origin refs/tags/X.Y.Z:refs/tags/X.Y.Z`.
+  3. Confirm that `git ls-remote origin refs/heads/dev-next refs/tags/X.Y.Z` shows the local commit and tag object.
+
+  If any step fails, stop, and report exactly what reached origin.
+- **Release**, only after both pushes are confirmed:
+  - Create the release with `gh release create X.Y.Z --repo github.com/neverIand/ssis-dashboard-next --verify-tag --title "X.Y.Z (stage)" --notes-file <run>/release-notes.md`. Add `--prerelease` for alpha and beta. `--verify-tag` refuses unless the pushed tag exists.
+  - Confirm it with `gh release view X.Y.Z --repo github.com/neverIand/ssis-dashboard-next`.
+- **After any failure,** check the state again before reporting: repeat the preflight's URL checks, then `git ls-remote origin` for the branch and the tag, and `gh release view` for the release. If the URLs cannot be verified, report the refs as unknown and give no retry command. Report each one as confirmed, absent or unknown. Give a command to retry only for a step that is confirmed absent; an unknown state is reported as unknown.
+- If the user says not now, leave everything local, and say in the report which commands remain.
 - Remove `<run>/.active`.
 
-## 5. Report
+## 6. Report
 
 Report:
 - the commit and the tag;
 - the places changed;
 - what the screenshots show;
 - the checks;
-- that nothing was pushed.
+- what was published: the pushed branch and tag and the release URL, or that nothing was pushed.
 
 If PROGRESS or memory ties work to this release (a smoke test, for example), raise it as the next step.
