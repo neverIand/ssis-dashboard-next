@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ApiError } from '../src/api.js';
 import { mountDetail } from '../src/render-detail.js';
-import { deferred, metadata } from './fixtures.js';
-import { detailDOM, detailResponse } from './detail-fixture.js';
+import { deferred, metadata, wireTime } from './fixtures.js';
+import { detailDOM, detailResponse, runningDetailResponse } from './detail-fixture.js';
 import { executable, executablePage } from './executable-fixture.js';
 import { childPage } from './child-fixture.js';
 
@@ -140,4 +140,80 @@ test('a first page without observations has a compact message without "on this p
     resource.endsWith('/executables') ? executablePage([], { availability: 'available' }) : reply(resource));
   t.after(view.dispose); await flush();
   assert.equal(dom.body.textContent, 'No executable observations.');
+});
+
+const badge = row => row.children[5].firstChild;
+const ended = { ended_at: wireTime, duration_seconds: 0 };
+
+test('a missing result reads Running only for a started, unfinished step of a running execution', async t => {
+  // Started order: the step without a start comes last.
+  // A recorded result wins over a missing end, and the step without a start comes last.
+  const steps = [executable('1'), executable('2', ended), executable('3', { result: { code: 0, name: 'success' } }),
+    executable('4', { ...ended, result: { code: 0, name: 'success' } }), executable('5', { started_at: null })];
+  const running = detail(t, runningDetailResponse('17'), () => executablePage(steps));
+  await flush(); await flush();
+  assert.deepEqual(running.body.children.map(row => badge(row).textContent),
+    ['Running', '—No result recorded', 'Success', 'Success', '—No result recorded']);
+  assert.deepEqual(running.body.children.map(row => badge(row).dataset.result), ['running', '', '0', '0', '']);
+  // The unfinished step's duration stays empty.
+  assert.equal(running.body.children[0].children[4].textContent, '—');
+  const missing = ['—No result recorded', '—No result recorded', 'Success', 'Success', '—No result recorded'];
+  // Pending and stopping executions, and a status 2 that has an end, show no Running.
+  for (const status of [{ code: 5, name: 'pending' }, { code: 8, name: 'stopping' }]) {
+    const response = runningDetailResponse('17');
+    response.data.status = status;
+    const dom = detail(t, response, () => executablePage(steps));
+    await flush(); await flush();
+    assert.deepEqual(dom.body.children.map(row => badge(row).textContent), missing, status.name);
+  }
+  const ending = runningDetailResponse('17');
+  Object.assign(ending.data, { ended_at: wireTime, duration_seconds: 0 });
+  const ended2 = detail(t, ending, () => executablePage(steps));
+  await flush(); await flush();
+  assert.deepEqual(ended2.body.children.map(row => badge(row).textContent), missing);
+  // The dash is decoration; the cell's text for assistive technology names what it means.
+  const [dash, hidden] = badge(running.body.children[1]).children;
+  assert.equal(dash.attributes.get('aria-hidden'), 'true');
+  assert.equal(hidden.className, 'visually-hidden');
+  const finished = detail(t, detailResponse('17'), () => executablePage(steps));
+  await flush(); await flush();
+  assert.deepEqual(finished.body.children.map(row => badge(row).textContent),
+    missing);
+});
+
+test('rows on view stop reading Running when the execution ends, before the next executables page', async t => {
+  const pending = deferred(); let base = 0, pages = 0;
+  const run = mount(t, async resource => resource.endsWith('/executables')
+    ? ++pages === 1 ? executablePage([executable('1'), executable('2', { ...ended, result: { code: 1, name: 'unknown' } })])
+      : pending.promise
+    : ++base === 1 ? runningDetailResponse('17') : detailResponse('17'));
+  await settle(); run.click('toggle'); await settle();
+  const [first, second] = run.dom.body.children, node = badge(first);
+  assert.equal(node.textContent, 'Running');
+  run.dom.get('detail-refresh').dispatchEvent(new Event('click')); await settle();
+  assert.equal(run.dom.body.children[0], first);
+  assert.equal(badge(first), node);
+  assert.equal(node.textContent, '—No result recorded');
+  assert.equal(node.dataset.result, '');
+  assert.equal(badge(second).textContent, 'Unknown (1)');
+  assert.equal(badge(second).dataset.result, 'unknown');
+  pending.resolve(executablePage([executable('1', { ...ended, result: { code: 0, name: 'success' } })])); await settle();
+  assert.equal(badge(run.dom.body.children[0]).textContent, 'Success');
+  assert.equal(badge(run.dom.body.children[0]).dataset.result, '0');
+});
+
+test('rows on view start reading Running when a pending execution starts running', async t => {
+  const pending = deferred(); let base = 0, pages = 0;
+  const waiting = runningDetailResponse('17');
+  waiting.data.status = { code: 5, name: 'pending' };
+  const run = mount(t, async resource => resource.endsWith('/executables')
+    ? ++pages === 1 ? executablePage([executable('1')]) : pending.promise
+    : ++base === 1 ? waiting : runningDetailResponse('17'));
+  await settle(); run.click('toggle'); await settle();
+  const node = badge(run.dom.body.children[0]);
+  assert.equal(node.textContent, '—No result recorded');
+  run.dom.get('detail-refresh').dispatchEvent(new Event('click')); await settle();
+  assert.equal(badge(run.dom.body.children[0]), node);
+  assert.equal(node.textContent, 'Running');
+  assert.equal(node.dataset.result, 'running');
 });

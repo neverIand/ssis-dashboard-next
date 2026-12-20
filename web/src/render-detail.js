@@ -238,6 +238,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       // SSISDB status 6 records no outcome of its own: say why the run may have no error messages.
       endedNote.hidden = state.response?.data.status.name !== 'halted';
       executableView.setEntryPackage(state.response?.data.package_name);
+      executableView.setExecutionRunning(state.response?.data.status.code === 2 && !state.terminal);
       executableView.render(state.executables, state.busy, state.response !== null, state.response?.data.started_at);
       childView.render(state.children, state.busy, state.response !== null, state.response?.data.started_at);
       eventView.render(state.events, state.busy, state.response !== null, state.response?.data.started_at);

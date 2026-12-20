@@ -13,7 +13,7 @@ A layered, read-only review of the whole project, run when the user asks a newly
 
 1. **Read-only.** No tracked file changes during the review. Probes and failing tests go under `.local/tmp/`.
 2. **Coarse to fine.** Finish each layer's notes before starting the next. When a lower layer contradicts an earlier conclusion, append a correction to the earlier note instead of rewriting it.
-3. **Independent first.** Until synthesis, do not open earlier review reports (`.local/reports/reviews/`, review and handoff files under `.local/tmp/`) or expand recalled review memories. AGENTS.md, the [roadmap](roadmap.md) and [architecture](ARCHITECTURE.md) state intent. Completion and acceptance statements in [Progress](PROGRESS.md) and the acceptance documents are claims to check.
+3. **Independent first.** Until synthesis, do not open earlier review reports (`.local/reports/reviews/`, review and handoff files under `.local/tmp/`) or expand recalled review memories, and read no memory note whose name starts with `full-review-`, even when the session's memory index lists it. AGENTS.md, the [roadmap](roadmap.md) and [architecture](ARCHITECTURE.md) state intent. Completion and acceptance statements in [Progress](PROGRESS.md) and the acceptance documents are claims to check.
 4. **Evidence.** Each finding is VERIFIED (reproduced by a test, probe, local SSISDB query or browser), PLAUSIBLE (reading only) or REFUTED. P1 and P2 findings must be VERIFIED or state why they could not be reproduced.
 5. **No duplicate gates.** Do not re-report hosting holds, environment-blocked checks or NOT RUN items already in Progress unless their premise has changed.
 6. **Provable coverage.** A ledger maps every in-scope tracked file to the unit that read it.

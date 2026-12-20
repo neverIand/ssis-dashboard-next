@@ -4,7 +4,7 @@ import { executableSorts } from './executables.js';
 import { mountSectionTable } from './section-table.js';
 
 export function mountObservationTable(root, { metadata, actions, resource = 'executables' }) {
-  let entryPackage = null;
+  let entryPackage = null, running = false, repaintResults = () => {};
   const child = resource === 'children', singular = child ? 'package call' : 'executable';
   const idKey = child ? 'observation_id' : 'statistics_id';
   const columns = child ? { count: 5, name: 0, started_at: 1, ended_at: 2, duration: 3, state: 4 }
@@ -20,6 +20,22 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
   }, view => {
     const { rows, display, element, text } = view;
     const literal = (value) => value === null ? '—' : value === '' ? '(empty)' : value;
+    // A missing result means the step is still running only while the execution runs and the step has started
+    // without an end; otherwise no result was recorded (the logging level, or an end that was never seen).
+    function paintResult(record) {
+      const { result, started_at: started, ended_at: ended } = record.item, badge = record.cells[columns.state].firstChild;
+      const state = result !== null ? String(result.name === 'unknown' ? 'unknown' : result.code)
+        : running && started !== null && ended === null ? 'running' : '';
+      if (state === '') {
+        if (badge.dataset.result !== '' || badge.textContent !== '—No result recorded') {
+          const dash = element('span', '—');
+          dash.setAttribute('aria-hidden', 'true');
+          badge.replaceChildren(dash, element('span', 'No result recorded', 'visually-hidden'));
+        }
+      } else text(badge, state === 'running' ? 'Running' : formatCode(result));
+      badge.dataset.result = state;
+    }
+    repaintResults = () => { if (!child) for (const record of rows.values()) if (record.item) paintResult(record); };
     function paintRow(item, record, executionStart) {
       if (!record) {
         const row = element('tr');
@@ -103,11 +119,9 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
         }
       }
       text(record.cells[columns.duration], display.duration(item.duration_seconds));
-      text(record.cells[columns.state].firstChild,
-        child ? item.state === 'complete' ? 'Start/end recorded' : 'End unconfirmed' : formatCode(item.result));
-      if (!child) record.cells[columns.state].firstChild.dataset.result = item.result?.name === 'unknown' ? 'unknown'
-        : String(item.result?.code ?? '');
+      if (child) text(record.cells[columns.state].firstChild, item.state === 'complete' ? 'Start/end recorded' : 'End unconfirmed');
       record.item = item;
+      if (!child) paintResult(record);
       record.executionStart = executionStart;
       return record;
     }
@@ -133,5 +147,11 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
   });
   // Lets rows say "package X" only for child packages; the detail screen knows the entry package.
   mounted.setEntryPackage = name => { entryPackage = name ?? null; };
+  // The execution's own status decides whether an unfinished step is shown as running; rows on view follow it.
+  mounted.setExecutionRunning = value => {
+    if (running === value) return;
+    running = value;
+    repaintResults();
+  };
   return mounted;
 }

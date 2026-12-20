@@ -835,6 +835,7 @@ tbody tr:hover { background: var(--sd-subtle); }
 .result-badge[data-result="0"] { background: var(--sd-success-soft); color: var(--sd-success); }
 .result-badge[data-result="1"] { background: var(--sd-error-soft); color: var(--sd-error); }
 .result-badge[data-result="3"] { background: var(--sd-warning-soft); color: var(--sd-warning); }
+.result-badge[data-result="running"] { background: var(--sd-status-running-soft); color: var(--sd-status-running); }
 /* The badge starts at the same line-box edge and uses the cell's line height. */
 td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; padding-block: 0; }
 

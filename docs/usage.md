@@ -71,7 +71,7 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 - `/app/executions/{id}` works directly, independently of any Overview filter. Refresh and automatic refresh follow the Overview's rules.
 - Once a read shows the execution has ended, the current refresh finishes and automatic refresh stops; manual Refresh stays available.
 - A Failed (status 4) execution opens on Errors when Events are allowed. Every other execution opens on Executables, including status 6 (*Ended unexpectedly*), although the cards count it as Failed. A URL fragment can select a tab and category.
-- Every tab opens at page one in a fresh or reloaded page, with an empty event search and **All** parameters.
+- Every tab opens at page one in its default order in a fresh or reloaded page, with an empty event search and **All** parameters. A tab's order stays out of the URL.
 - A tab that a server capability switch turns off stays visible with a note and reads nothing. Turning value access off disables both Parameters and Overrides.
 - A temporary error keeps the previous data, labelled.
 - If the execution itself is denied, not found or invalid, the whole page is cleared and automatic refresh stops.
@@ -80,6 +80,7 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 ### Executables and package calls
 
 - A repeated executable ID shows each invocation separately. Result and duration are separate, and what is recorded depends on the execution's logging level.
+- While the execution is running, a step that has started without an end or a recorded result shows **Running** as its result; it still sorts as a missing result. Any other step without a result shows a dash, which screen readers announce as "No result recorded": the logging level did not record one, or its end was never seen. The duration of an unfinished step stays empty.
 - **Start/end recorded** means a matched start and end. **End unconfirmed** means no unambiguous end was seen. Neither is the child package's result.
 - Starts without an identity are left out of paging.
 - Executables open ordered by start time. Each column header orders by that column (**Executable** by name, **Result** by its code) and a second press reverses it. Missing times, durations, results and names come last in either direction, and a duration counts only an end at or after its start. Names compare as the catalog's collation does; rows that tie go by statistics ID.
