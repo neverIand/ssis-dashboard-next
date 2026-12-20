@@ -6,7 +6,7 @@ Updated 20 December 2026. Development base: `dev-next`. [Roadmap](roadmap.md) ow
 
 | Area | Status |
 | --- | --- |
-| Release | 0.7.1 (alpha), 18 December 2026 (sortable column headers; the user's word); alpha entered with 0.7.0 on 15 December 2026 on the user's word ([roadmap](roadmap.md#delivery-phases)); the standalone public repository is `neverIand/ssis-dashboard-next`. |
+| Release | 0.7.2 (alpha), 20 December 2026 (UI smoke-test fixes: custom date ranges reopen as dates, narrow table layouts; the user's word); 0.7.1 on 18 December 2026 (sortable column headers); alpha entered with 0.7.0 on 15 December 2026 on the user's word ([roadmap](roadmap.md#delivery-phases)); the standalone public repository is `neverIand/ssis-dashboard-next`. |
 | Backend and read-only API | 16 GET operations, 12 execution sorts, an exact package filter and opt-in active-run estimates, implemented locally, plus the change stream, an optional 17th GET served only by the development entry point. Stage C stays open for reader and representative-environment acceptance. |
 | Native screens | Overview, execution detail and History with legacy bookmark mapping (P4.1a–P4.7c, G01/G02/G05) and the later UX and office-feedback rounds, complete locally. This does not approve legacy retirement or a homepage switch. |
 | Live updates (Phase 5) | Complete on the development server (P5.3a–f, 2–4 December); on 7 December the user raised the detector page caps (budgets 3 and 4) to 2,200 and 1,600 ([summary](ACCEPTANCE.md#earlier-results)). The proxy idle timeout (budget 6) stays NOT RUN and production streams stay under the hosting hold. |
