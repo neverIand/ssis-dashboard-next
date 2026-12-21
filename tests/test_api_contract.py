@@ -53,9 +53,10 @@ class APIContractTests(unittest.TestCase):
         return node
 
     def validator(self, name):
+        reference = f'headers/{name[7:]}/schema' if name.startswith('header ') else f'schemas/{name}'
         return Draft202012Validator({
             '$schema': 'https://json-schema.org/draft/2020-12/schema',
-            '$ref': f'#/components/schemas/{name}',
+            '$ref': f'#/components/{reference}',
             'components': self.spec['components'],
         }, format_checker=FormatChecker())
 
@@ -114,7 +115,7 @@ class APIContractTests(unittest.TestCase):
                 for value in node:
                     walk(value)
         walk(self.spec)
-        self.assertGreaterEqual(len(patterns), 10)
+        self.assertGreaterEqual(len(patterns), 9)
         for pattern in patterns:
             with self.subTest(pattern=pattern[:40]):
                 self.assertFalse(pattern.endswith('$'))
@@ -135,10 +136,8 @@ class APIContractTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), [])
 
     def test_lexical_schemas_reject_line_breaks_and_codes_outside_sql_int(self):
-        headers = self.spec['components']['headers']
         def check(name, values, valid):
-            schema = (Draft202012Validator(headers[name[7:]]['schema'], format_checker=FormatChecker())
-                      if name.startswith('header ') else self.validator(name))
+            schema = self.validator(name)
             for value in values:
                 with self.subTest(schema=name, value=value):
                     self.assertEqual(schema.is_valid(value), valid)
@@ -316,23 +315,21 @@ class APIContractTests(unittest.TestCase):
                          logging_level={'code': 123, 'name': 'unknown'})
         self.validator('Execution').validate(execution)
 
-    def test_value_meta_binds_section_to_its_sorts(self):
-        for example, section, sort in (('ParametersResponse', 'parameters', 'object_type'),
-                                       ('OverridesResponse', 'overrides', 'property_path')):
-            meta = deepcopy(self.examples[example]['value']['meta'])
-            self.assertEqual((meta['section'], meta['sort'], meta['direction']), (section, sort, 'asc'))
-            self.validator('ValuesPageMeta').validate(meta)
-            wrongs = ('execution_parameter_id', 'property_id') if section == 'parameters' else (
-                'execution_parameter_id', 'object_type', 'name')
-            for wrong in wrongs:
-                self.assertFalse(self.validator('ValuesPageMeta').is_valid({**meta, 'sort': wrong}))
-            # Parameters sort by scope or name, overrides by ID or path, each in either direction.
-            other = 'name' if section == 'parameters' else 'property_path'
-            for changes in ({'sort': other}, {'direction': 'desc'}, {'sort': other, 'direction': 'desc'}):
-                self.validator('ValuesPageMeta').validate({**meta, **changes})
-            if section == 'parameters':
-                self.assertFalse(self.validator('ValuesPageMeta').is_valid({**meta, 'sort': 'property_path'}))
-            self.assertFalse(self.validator('ValuesPageMeta').is_valid({**meta, 'direction': 'up'}))
+    def test_value_pages_accept_only_their_sections_sorts(self):
+        for name, section, sorts, wrongs in (
+                ('ParametersResponse', 'parameters', ('object_type', 'name'), ('property_id', 'property_path')),
+                ('OverridesResponse', 'overrides', ('property_path', 'property_id'), ('object_type', 'name'))):
+            page, validator = self.examples[name]['value'], self.validator(name)
+            meta = page['meta']
+            self.assertEqual((meta['section'], meta['sort'], meta['direction']), (section, sorts[0], 'asc'))
+            valid = lambda **changes: validator.is_valid({**page, 'meta': {**meta, **changes}})  # noqa: B023, E731
+            for sort in sorts:
+                for direction in ('asc', 'desc'):
+                    self.assertTrue(valid(sort=sort, direction=direction), (name, sort, direction))
+            for wrong in (*wrongs, 'execution_parameter_id'):
+                self.assertFalse(valid(sort=wrong), (name, wrong))
+            self.assertFalse(valid(direction='up'), name)
+            self.assertFalse(valid(section='overrides' if section == 'parameters' else 'parameters'), name)
 
     def test_sensitive_values_and_invalid_cross_field_states_are_rejected(self):
         cases = []

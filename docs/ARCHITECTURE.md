@@ -14,15 +14,17 @@ Keep Python, Flask, pyodbc and checked-in SQL. Serve a read-only API and prebuil
 | `frontend.py`, `templates/app/` | Native shells, validated packaged-entry assets, prefix-aware bootstrap URLs and the build-failure response |
 | `executions.py`, `execution_order.py`, `navigation.py`, `metrics.py`, `timeline.py`, `inspection.py`, `executables.py`, `children.py`, `events.py`, `values.py`, `history.py`, `estimates.py` | Resource-specific query coordination and DTO assembly; opt-in active-run estimates with a bounded per-process cache |
 | `db.py`, `query/` | Bound SQL, timeouts and ownership of each connection and cursor |
-| `timestamps.py`, `serialization.py`, `cursors.py` | Exact typed data, explicit JSON primitives and authenticated paging state |
+| `timestamps.py`, `serialization.py`, `cursors.py`, `paging.py` | Exact typed data, explicit JSON primitives, authenticated paging state and the fenced-paging steps the paged resources share |
 | `changes.py`, `detector.py`, `stream.py`, `query/detector-*.sql` | Change detection and the change stream ([live updates](#live-updates)) |
-| `ssis.py`, `views.py`, `filters.py`, `processors.py`, `validation.py`, legacy templates | Retained legacy presentation |
+| `ssis.py`, `views.py`, `filters.py`, `processors.py`, `validation.py`, legacy templates | Retained legacy presentation; the API shares the input error, event kinds and package status codes in `validation.py` |
 | `legacy_navigation.py` | Opt-in translation of legacy bookmarks to native pages, without catalog reads |
 | `web/src/entry-*.js`, `main.js`, `app.js`, `*-screen.js` | One build entry per page; `main.js` starts its screen, reports startup errors, disposes on `pagehide` and reloads on a persisted `pageshow` |
-| `web/src/api.js`, `bootstrap.js`, `display.js`, `ui.js`, `theme-init.js`, `loading-space.js` | Same-origin requests and safe errors, metadata startup, typed display, shared controls, the pre-paint theme and reserved loading space |
+| `web/src/api.js`, `bootstrap.js`, `display.js`, `ui.js`, `theme-init.js`, `loading-space.js`, `mount-parts.js` | Same-origin requests and safe errors, metadata startup, typed display, shared controls, the pre-paint theme, reserved loading space and the rollback of a mount that fails partway |
 | `web/src/selection.js`, `filters.js`, `table-order.js`, `catalog-search.js`, `navigation.js`, `range-editor.js`, `time-range.js` | Selection, filters, table order, catalog pickers and time ranges |
-| `web/src/refresh-loop.js`, `change-stream.js`, `live-updates.js` | One refresh owner per screen; the shared change stream |
-| `web/src/overview.js`, `timeline.js`, `detail*.js`, `section-table.js`, `history*.js`, `render-*.js`, `chart-view.js` | Screens, their sections and renderers |
+| `web/src/refresh-loop.js`, `refresh-pause.js`, `change-stream.js`, `live-updates.js` | One refresh owner per screen and its saved pause; the shared change stream |
+| `web/src/overview.js`, `timeline.js`, `detail*.js`, `history*.js`, `render-*.js`, `chart-view.js` | Screens, their sections and renderers |
+| `web/src/observation-page.js`, `events.js`, `executables.js`, `children.js`, `values.js` | The detail sections' queries and strict page readers; `observation-page.js` also checks the row order for the Overview, and the order, page metadata and text for History |
+| `web/src/section-table.js`, `filter-picker.js`, `table-viewport.js`, `column-widths.js` | Shared table behaviour: paging, the Custom filter popover, sticky headers and steady column widths |
 
 The initial mode is loopback under one configured SQL identity; browser headers cannot select it. Each query opens its own connection and reads live catalog views, so a cursor is not a database snapshot. Read-only access may create connection-local temporary tables and never modifies SSISDB objects or data.
 

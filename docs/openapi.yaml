@@ -1135,88 +1135,6 @@ components:
         then:
           properties:
             from: {type: 'null'}
-    ValuesPageMeta:
-      type: object
-      additionalProperties: false
-      required: [request_id, generated_at, from, to, limit, sort, direction, as_of, upper_id, next_cursor, has_more,
-        consistency, section]
-      properties:
-        request_id: {$ref: '#/components/schemas/RequestId'}
-        generated_at: {$ref: '#/components/schemas/UtcTimestamp'}
-        from:
-          anyOf:
-          - {$ref: '#/components/schemas/UtcTimestamp'}
-          - {type: 'null'}
-        to:
-          anyOf:
-          - {$ref: '#/components/schemas/UtcTimestamp'}
-          - {type: 'null'}
-        limit: {type: integer, minimum: 1, maximum: 200}
-        sort:
-          type: string
-          enum: [object_type, name, property_id, property_path]
-          description: Parameters use object_type or name, then execution_parameter_id; overrides use property_id or
-            property_path, then property_id; each in the requested direction.
-        direction:
-          type: string
-          enum: [asc, desc]
-        as_of: {$ref: '#/components/schemas/UtcTimestamp'}
-        upper_id:
-          anyOf:
-          - {$ref: '#/components/schemas/Id'}
-          - {type: 'null'}
-        next_cursor:
-          anyOf:
-          - {$ref: '#/components/schemas/Cursor'}
-          - {type: 'null'}
-        has_more: {type: boolean}
-        consistency: {type: string, const: live}
-        section:
-          type: string
-          enum: [parameters, overrides]
-      allOf:
-      - if:
-          properties:
-            section: {const: parameters}
-          required: [section]
-        then:
-          properties:
-            sort: {enum: [object_type, name]}
-      - if:
-          properties:
-            section: {const: overrides}
-          required: [section]
-        then:
-          properties:
-            sort: {enum: [property_id, property_path]}
-      - if:
-          properties:
-            has_more: {const: false}
-          required: [has_more]
-        then:
-          properties:
-            next_cursor: {type: 'null'}
-      - if:
-          properties:
-            has_more: {const: true}
-          required: [has_more]
-        then:
-          properties:
-            next_cursor: {$ref: '#/components/schemas/Cursor'}
-      - if:
-          properties:
-            from: {const: null}
-          required: [from]
-        then:
-          properties:
-            to: {type: 'null'}
-      - if:
-          properties:
-            to: {const: null}
-          required: [to]
-        then:
-          properties:
-            from: {type: 'null'}
     SummaryMeta:
       type: object
       additionalProperties: false
@@ -2020,7 +1938,7 @@ components:
               - {$ref: '#/components/schemas/UtcTimestamp'}
               - {type: 'null'}
             limit: {type: integer, minimum: 1, maximum: 200}
-            sort: {type: string, maxLength: 40}
+            sort: {type: string, enum: [object_type, name]}
             direction:
               type: string
               enum: [asc, desc]
@@ -2091,7 +2009,7 @@ components:
               - {$ref: '#/components/schemas/UtcTimestamp'}
               - {type: 'null'}
             limit: {type: integer, minimum: 1, maximum: 200}
-            sort: {type: string, maxLength: 40}
+            sort: {type: string, enum: [property_id, property_path]}
             direction:
               type: string
               enum: [asc, desc]
@@ -2165,12 +2083,6 @@ components:
       required: true
       description: Exact project name, required.
       schema: {$ref: '#/components/schemas/Name128'}
-    RequiredPackage:
-      name: package
-      in: query
-      required: true
-      description: Exact package name, required.
-      schema: {$ref: '#/components/schemas/PackageName'}
     Package:
       name: package
       in: query
@@ -2459,7 +2371,7 @@ components:
         position (generation:sequence) taken before the response's SQL ran, so the data reflects every change the
         detector reported up to a change-stream frame whose id is at or before it in the same generation. A window
         whose end the client fixed before the request can still exclude what such a frame reports.
-      schema: {type: string, pattern: '^[0-9a-f]{16}:[0-9]{1,18}(?![\s\S])'}
+      schema: {$ref: '#/components/schemas/ChangeCursor'}
     RetryAfter:
       description: Seconds before a non-browser client retries; EventSource cannot read it.
       schema: {type: string, pattern: '^[0-9]{1,4}(?![\s\S])'}

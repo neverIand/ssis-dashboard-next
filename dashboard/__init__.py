@@ -81,7 +81,7 @@ def create_app(config_overrides=None, *, config_path=None):
     register_views(app)
     register_frontend(app)
     register_observability(app)
-    # The change-stream admission runs before the Fetch Metadata and API input checks (P5.2 prototype).
+    # The change-stream admission runs before the Fetch Metadata and API input checks.
     register_stream(app)
     # Before API input checks and every route's SQL; after request timing starts.
     register_browser_policy(app)

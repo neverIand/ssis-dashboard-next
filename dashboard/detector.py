@@ -48,7 +48,7 @@ class Detector:
         if self.limits.gap_seconds < 2 * self.interval:
             raise ValueError('gap_seconds must cover at least two poll intervals.')
         self.max_interval = max(self.interval, float(max_interval))
-        # Healthy only while a poll has succeeded this recently (a prototype budget, P5.2).
+        # Healthy only while a poll has succeeded this recently; by default three poll intervals, at least 15 s.
         self.freshness = float(freshness if freshness is not None else max(15.0, 3 * self.interval))
         if self.freshness < self.interval:
             raise ValueError('freshness must cover at least one poll interval.')
