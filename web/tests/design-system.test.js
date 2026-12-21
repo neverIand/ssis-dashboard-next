@@ -307,6 +307,12 @@ test('Overview sorts in run column order and History has a separate trailing Sta
   const width = await sheet.get(count, 'width');
   assert.match(width, /^[\d.]+rem$/);
   for (const property of ['min-width', 'max-width']) assert.equal(await sheet.get(count, property), width, property);
+  // Below wide screens the counts give their spare room to a running row's elapsed note, which else hides Status.
+  for (const at of [420, 853, 1066.66]) {
+    for (const property of ['width', 'min-width', 'max-width']) await expectStyle(assert, sheet, count, property, '3.5rem', { width: at });
+    await expectStyle(assert, sheet, [count, '[data-execution-table] :is(th, td)'], 'padding-inline', '0.3rem', { width: at });
+  }
+  await expectStyle(assert, sheet, count, 'width', '4.4rem', { width: 1400 });
   for (const status of [4, 6]) {
     assert.ok(await sheet.get(`[data-execution-table] tr[data-status="${status}"] > td:first-child`, 'box-shadow'), status);
   }

@@ -119,6 +119,15 @@ test('history accepts names that differ from the base execution and refuses a st
     assert.throws(()=>readHistoryPage(outside,'17',query,metadata,display),e=>e.kind==='invalid_response');}
 });
 
+test('history accepts a row at the fence and refuses one above it',()=>{
+  const row='9007199254740993';
+  const at=historyPage([historyRow(row)],{upper_id:row});
+  assert.equal(readHistoryPage(at,'17',query,metadata,display),at);
+  // One below: equal to the row's ID once rounded to a JSON number.
+  const above=historyPage([historyRow(row)],{upper_id:'9007199254740992'});
+  assert.throws(()=>readHistoryPage(above,'17',query,metadata,display),e=>e.kind==='invalid_response');
+});
+
 test('history rejects empty names, wrong order/status names, inherited bounds and malformed estimate semantics',()=>{
   const mutations=[p=>{p.meta.from=wireTime;},p=>{p.meta.sort='created_at';},p=>{p.data[0].folder_name='';},
     p=>{p.data[0].package_name='Main\0.dtsx';},p=>{p.data[0].execution_id='0';},p=>{p.meta.upper_id='0';},

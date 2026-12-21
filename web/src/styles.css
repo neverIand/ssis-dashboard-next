@@ -787,7 +787,7 @@ tbody tr:hover { background: var(--sd-subtle); }
 /* History: deviation from the estimate, chart scope and mixed-package note. */
 .deviation[data-level="warning"] { color: var(--sd-warning); font-weight: 600; }
 .chart-count { margin-inline-start: auto; color: var(--sd-secondary); font-size: var(--sd-font-xs); text-align: end; }
-.chart-mixed { display: block; margin: 0.3rem 0 0; color: var(--sd-warning); }
+.chart-mixed { display: block; margin: 0.3rem 0 0; white-space: normal; color: var(--sd-warning); }
 [data-history-results][data-idle] :is(.table-toolbar, [data-history-chart-panel], [data-history-status-options]) { display: none; }
 .history-duration-chart, .timeline-panel { padding: 0.6rem; border-bottom: 1px solid var(--sd-border); }
 /* Where the legend does not fit on one row beside the count, it takes its own rows and the count moves below. */
@@ -948,6 +948,8 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
     /* A duration stays on one line, as on wide screens; its elapsed note still wraps between parts. */
     & td.number-cell:not(.count-cell) { white-space: nowrap; }
     & td.number-cell .cell-detail { white-space: normal; }
+    /* Room for five digits. The elapsed note of a running row takes the rest, so Status stays in view beside it. */
+    & .count-cell { width: 3.5rem; min-width: 3.5rem; max-width: 3.5rem; padding-inline: 0.3rem; }
   }
   /* Number above label in every card, so 4-5 digit counts never collide or wrap unevenly. */
   .summary-card { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }

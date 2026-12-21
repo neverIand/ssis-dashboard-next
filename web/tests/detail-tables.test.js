@@ -371,6 +371,11 @@ test('table cells share one padding, the tables keep their column widths, and Hi
     await expectStyle(assert, sheet, '.filter-presets + .toolbar-meta > .inline-status', 'white-space', 'normal', { width });
     await expectStyle(assert, sheet, '.filter-presets + .toolbar-meta > .inline-status', 'text-wrap', 'balance', { width });
   }
+  // The chart's mixed-package warning wraps instead of ending in an ellipsis.
+  for (const width of [390, 760, 1400]) {
+    await expectStyle(assert, sheet, ['.chart-mixed', '.inline-notice'], 'white-space', 'normal', { width });
+    await expectStyle(assert, sheet, '.inline-notice', 'white-space', 'nowrap', { width });
+  }
   await expectStyle(assert, sheet, '[data-history-table] .status-badge', 'font-size', 'var(--sd-font-2xs)');
   await expectStyle(assert, sheet, '[data-history-table] tr[data-current="true"]', 'background', 'var(--sd-action-soft)');
   await expectStyle(assert, sheet, '[data-history-table] tr[data-current="true"] td:first-child', 'box-shadow', 'inset 3px 0 var(--sd-action)');
