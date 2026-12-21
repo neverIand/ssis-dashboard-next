@@ -135,8 +135,12 @@ SELECT selected.position, p.execution_parameter_id, p.object_type, p.parameter_n
            WHEN N'varbinary' THEN CONVERT(nvarchar(max), CONVERT(varbinary(8000), v.permitted_value), 1)
            ELSE CONVERT(nvarchar(max), v.permitted_value, 126)
        END
-FROM @value_page AS selected JOIN catalog.execution_parameter_values AS p
-    ON p.execution_id = @execution_id AND p.execution_parameter_id = selected.execution_parameter_id
+-- One seek per page row: a join to the catalog view checks permission for every parameter of the execution first.
+FROM @value_page AS selected CROSS APPLY (
+    SELECT TOP (1) o.execution_parameter_id, o.object_type, o.parameter_name, o.parameter_data_type, o.parameter_value,
+           o.sensitive, o.[required], o.value_set, o.runtime_override
+    FROM catalog.execution_parameter_values AS o
+    WHERE o.execution_id = @execution_id AND o.execution_parameter_id = selected.execution_parameter_id) AS p
 CROSS APPLY (SELECT CASE WHEN p.sensitive = 0 THEN p.parameter_value END AS permitted_value) AS v;
 
 SELECT CASE WHEN r.execution_parameter_id IS NULL THEN 1 ELSE 0 END AS page_empty,
