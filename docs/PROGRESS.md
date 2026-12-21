@@ -1,6 +1,6 @@
 # Implementation progress
 
-Updated 20 December 2026. Development base: `dev-next`. [Roadmap](roadmap.md) owns scope and priorities; [architecture](ARCHITECTURE.md) owns design. This file owns current status, open work, user decisions and acceptance gates. Completed work keeps one index line; its full record is in Git: through 4 December 2026 at `718fb00` (`git show 718fb00:docs/PROGRESS.md`), through 1 December at `42ace55`, through 15 November at `6180174`, through 25 October at `864ec53`, and before the 17 October consolidation at `36b48f8`.
+Updated 21 December 2026. Development base: `dev-next`. [Roadmap](roadmap.md) owns scope and priorities; [architecture](ARCHITECTURE.md) owns design. This file owns current status, open work, user decisions and acceptance gates. Completed work keeps one index line; its full record is in Git: through 4 December 2026 at `718fb00` (`git show 718fb00:docs/PROGRESS.md`), through 1 December at `42ace55`, through 15 November at `6180174`, through 25 October at `864ec53`, and before the 17 October consolidation at `36b48f8`.
 
 ## Current status
 
@@ -22,11 +22,86 @@ Updated 20 December 2026. Development base: `dev-next`. [Roadmap](roadmap.md) ow
 | Full-project review fixes | The 12 December review ([reviews](#reviews)) proposed batches A–L. A–E and G–N are done; the follow-ups for A and D are done (14 December) and B's remain. The user decided D1–D4, adding batches M and N; F waits per D4 (all in [next actions](#next-actions); `.local/reports/reviews/20261212-full-review-gpt-6.3-astra/decisions.md`). |
 | Full-review leftovers | R-14 at cutover (the native event-kind tuple and two legacy links). R-05/D7: the user chose A on 20 December and will cap `max server memory` on the local `SSISDEV` instance; until then, local timings can include plan evictions. Records: `.local/reports/reviews/20261109-full-review-claude-opus-5-5/decisions.md`, `.local/reports/reviews/20261110-full-review-claude-fable-5-2/decisions.md`. |
 | Named stream frames | Frames stay anonymous; a comparison of anonymous and named frames comes later. Authorization expiry waits for the hosting policy. |
-| Chart library (J5/L3) | On hold: a lightweight library with interactive legends. The user judged ECharts too heavy (7 December); small features such as interactive legends favour a specialised library, since adding them to in-house chart code adds maintenance. Axis design and selecting narrow bars on long ranges remain open. A candidate that needs a lazy chunk also needs its load/failure state and previous-build asset retention. |
+| Chart library (J5/L3) | On hold: a lightweight library with interactive legends. The user judged ECharts too heavy (7 December); small features such as interactive legends favour a specialised library, since adding them to in-house chart code adds maintenance (repeated 21 December, for later). Axis design and selecting narrow bars on long ranges remain open. A candidate that needs a lazy chunk also needs its load/failure state and previous-build asset retention. |
+| Capability defaults (21 December) | The user asked whether `API_EVENTS_ENABLED`, `API_VALUES_ENABLED` and `API_OVERRIDE_VALUES_ENABLED` are off for performance. They are not: they are a disclosure policy (event text and nonsensitive values can hold server names, paths and data, and a shared SQL identity shows its whole scope to every viewer; [contract](API_CONTRACT.md#transport-and-local-access)). While the legacy pages are served they show the same text and values ungated, so the flags only narrow exposure after cutover or under hosting. Open: keep the shipped defaults off (a local `config.cfg` turns them on), or turn them on by default and revisit at the hosting gate. |
+| Tree view second opinion | The user's TODO (21 December): ask Codex gpt-6.3-astra about the Phase 6 feasibility study (`.local/reports/backend/20261218-tree-view-feasibility/README.md`): the basic tree from SSISDB, the detailed `.dtsx` view processed in the browser, and where it lives (its own tab first; later merged into Package calls, perhaps Executables). Runs on the user's word. |
 | Accessibility batch (K8, N-10) | High contrast was tried in the office on 25 November and closed for now. Reduced motion and the forced-colors row marker passed local Chrome emulation. Screen-reader checks including the live status line and refresh-progress announcements remain open. Office checks with reduced motion on and off are low priority: Windows animations lag on the user's CPU-only VDI (7 December). |
 | `.local` leftovers | Five Codex scratch folders this account cannot read, the root `.venv`, the empty `collab-access/` and the stale `design-system-gallery` launch entry; `npm-cache/` stays (the user, 2 December: later; 20 December: decide at the next `/local-tidy`). |
 
 ## Next actions
+
+- [x] **0.7.2 confirmed on the local SSISDB (the user, 21 December):** range 2026-01-01 to 2026-12-09, 50 rows a page. Package calls list the child packages, and they and the Executables tab match the legacy pages; History's folder suggestions work as intended; the Overview heading row is fixed; Duration stays on one line. Layout shift between pages has improved; keep rechecking it from time to time, tables above all.
+- [ ] **Parameters filter (the user, 21 December):** filter the Parameters tab by data type (the Type column, `sql_type`) and by several scopes, like History's custom status filter. The user chose to keep the Scope presets and add **Custom…** beside them. Codex rejected round 1 and accepted round 2 with changes (`.local/reports/reviews/20261221-param-filter/`); the round-2 changes are in. Round 3 (after the user's change to Done) and round 4 accepted with changes, which are in; round 5 accepted, and its two wording nits are in.
+  - **API and SQL.** `scope` is now a comma-separated set of `project`, `package` and `system`. The new `sql_type` is a set of the 13 SSIS data types, matched exactly. Both are canonicalized into the cursor; one scope binds as before, so earlier cursors continue (tested for all 16 earlier order, direction and scope bindings). Omitting either selects everything, unknown codes and types included.
+    - `api-values-parameters-page.sql` takes a scope mask. It seeks from the first to the last selected code on the index `(execution_id, object_type)`; the mask is a residual check, so a scope between two selected ones is read and skipped.
+    - The type is in no index. A type selection runs `api-values-parameters-typed-page.sql`: the same seeks with a check of each row's type. The comparison is binary, with a mark appended, because equality ignores trailing spaces.
+  - **Measured** (`.local/tmp/param-filter-20261221-02/`, local SSISDB, against HEAD's page statement; statistics reset with FULLSCAN to the real 477 rows after every rolled-back fixture, which leaked into them each time):
+    - **Round 1's design** listed the non-matching rows in a table variable that every seek skipped (`perf-2000*.json`). Its reads matched HEAD, but unfiltered and scope pages were 2.5–10 ms slower. Interleaved variants (`variants-*.json`) traced the cost to declaring the table variable, even when empty and even inside the type branch. Without a key it took 370–590 ms on type pages. Hence the second file.
+    - **Reads, final files** (`perf2.py`, each implementation timed in turn):
+      - Real execution 6 (18 rows; `final-real.json`): unfiltered and one-scope pages read as HEAD (`execution_parameter_values` 19–21 pages). Type pages read 21–30.
+      - 2,000 rows in execution 6, pages 1–3 of every order and direction (`final-2000-reads.json`): unfiltered and System-only pages read as HEAD on every page (45–46 in type order, 64 by name) and return HEAD's execution parameter IDs in the same order. Project + system pages read the same 45–64 but have no HEAD comparison, as HEAD cannot ask for two scopes; their rows are checked by the native tests. Type pages read 55–84.
+    - **Time, final files** (`variants.py`, executions interleaved, 40 rounds, 2,000 rows, pages 1–2; `final-2000.json`):
+      - Unfiltered medians 32.8 ms against HEAD's 32.4 (each case within 1.3 ms).
+      - System-only medians 27.8 against 25.9 ms, with cases from −2.3 to +6.1 ms.
+      - Per-filter medians of the type selections were 28–45 ms, against round 1's 45–65 ms.
+    - **Plus 50,000 rows across the other executions** (separate runs):
+      - `final-2000-bg50000.json`: HEAD and the new page both read 549–567 pages unfiltered and System-only, with the same execution parameter IDs in the same order. Type pages read 545–6,202. Per-filter medians (twelve pages a filter; the empty Byte selection has four, the first page of each order and direction): type selections 33–51 ms, against 29 ms unfiltered and 36 ms for System and for project + system.
+      - Actual plans (`plans.py`, `plans-bg50000.json`):
+        - The empty Byte selection in type order seeks the execution's 2,078 index rows and looks up each row's type (5,958 logical reads, 16 ms). By name it scans the execution's clustered range (39 reads, 10 ms).
+        - A project + system continuation after the last project row reads the 2,000 package rows in the covered seek (2,036 rows read, 21 logical reads, 2 ms).
+    - **Granted reader** (`dashboard_limited`, `EXECUTE AS USER`, granted every execution inside the rolled-back fixture; `plans.py`). Times are medians of 15 sequential calls; operator figures come from one actual plan of each case.
+      - 2,000 rows, no background (`plans-small-head.json`, `plans-small.json`): HEAD's page took 554–680 ms and the new unfiltered and System-only pages 518–590 ms (662–718 ms in the later run), against 17–33 ms as administrator.
+      - There a String page took 1.3 s. Its page statement scanned the whole clustered index (2,537 rows) instead of seeking, and checked permission 2,032 times (844 ms in its plan).
+      - The empty Byte page took 1,064 ms in type order and 473 ms by name. The value-conversion statement still scanned and checked the execution's 2,078 rows for an empty page.
+      - With 50,000 background rows (`plans-bg50000.json`) the plans change: the String page seeks 73 rows (586 ms), the empty Byte page skips the conversion entirely (19 ms in type order, 12 ms by name), and the unfiltered page took 527 ms against HEAD's 395 ms (as administrator 25 against 54 ms).
+      - So reader times depend on which plan the optimizer picks for the catalog's size, not only on the filter.
+      - Two statements carry the reader's cost (elapsed times from the actual plans, which add their own overhead):
+        - The page selection: 4–21 ms unfiltered, by scope and with background rows, but 564–844 ms for the String page without background rows, where the type check's scan checks permission on each row. That cost is the new filter's.
+        - The value conversion (pre-existing, unchanged from HEAD): it scans the whole parameter table (52,537 rows read with the background rows) and checks permission on each of the execution's rows, instead of seeking the page's IDs. On the new pages it took 287–2,065 ms where it ran (HEAD 901–1,595 ms), and nothing for the empty Byte page with background rows; as administrator 4–32 ms.
+    - **Cold compile** (unique text each call; `compile.json`): about 430 ms for HEAD, the page and the typed page alike (typed +15 ms). This server evicts plans within seconds, so a first request often pays it. Plan-cache counts taken during the runs show reuse and eviction only. The claim that NULL and integer masks keep separate plans rests on their different parameter types, not on inspected plan signatures.
+    - **Response size** (the API on the real execution 6, `response-sizes.txt`): 5,681 B unfiltered (18 rows), 4,030 B for String (12 rows), 856 B for system + String (2), 321 B empty.
+    - Not run: a cold buffer cache, and the office server.
+  - **Browser.** Custom… opens a popover with Scope checkboxes, Type checkboxes in four columns, **All types** / **No types**, and Done. `web/src/filter-picker.js` holds the popover rules, modeled on History's: Done, a click outside or focus leaving sends the draft; Esc or a preset drops it; a sort-header press sends the draft with its order as one request.
+    - Every box ticked means no filter. A preset changes only the scope, focuses itself and clears a refused choice's notice.
+    - Custom shows as pressed, with a tooltip naming the filter. The empty message is "No parameters match this filter."
+    - Review fixes, the first two in History's popover too:
+      - Esc discards the draft wherever focus is, including with focus back on Custom (the browser's own close request had sent it).
+      - Esc also drops a draft held for a header press, and returns the focus to Custom.
+      - While a read runs, Done applies at once and replaces the read, as the Scope presets, the Overview's filters and the Events filters do (the user, 21 December). Round 2 had made it wait; History still waits, as its presets, Custom and Apply all do during a read, and now keeps the open popover and its draft through them: Apply and Custom leave it open, and a preset whose press closed it reopens it (rounds 3–4). The kept draft belongs to that one press, whether or not a read had started when the press closed the popover: a press that ends without its click, a new press, Escape, or a change of query, package or visibility gives the boxes back the applied statuses.
+      - A valid Done clears a refused choice's notice.
+      - The boxes follow a new applied filter even while the popover is open.
+      - Unmounting removes the generated boxes.
+    - History keeps its own copy of the popover rules; moving it onto the module is a possible follow-up.
+  - **Checks.** Python 692 OK (50 opt-in skips).
+    - The new tests:
+      - A cursor sealed with an earlier version's binding continues in every order.
+      - An out-of-filter look-ahead row is a safe 500.
+      - Both fail when their check is removed.
+    - Native value SQL on the local SSISDB: 4/4.
+      - Each page is compared with its expected slice, look-ahead row included.
+      - The walk covers each type alone, every non-empty scope mask with and without types, and unknown scopes at both smallint ends. Spellings differing in case, with a trailing space or of an unknown type stay out.
+      - It also covers a continuation after the last row, and an empty page from a fence below every row.
+      - Swapping the DateTime and Decimal bits fails it.
+    - Node 946/946. The new tests fail without, each in turn:
+      - the header hold;
+      - the reader's type check;
+      - the open-popover sync;
+      - Done applying during a read, and the busy table refusing a header's order while the held draft goes out alone;
+      - History's Apply, Custom and a refused preset keeping the draft during a read, the reopened draft itself applied after the read, and the press-bound draft (a read starting between the dismissal and the click, a press with no click followed by another, another package shown mid-press); each guard fails them when removed. Escape's own drop of the press is equivalent to the close it already makes, so no test separates it;
+      - the disposal;
+      - the notice clearing;
+      - the Esc focus return;
+      - the later-page message;
+      - the replaced read's late response reaching nothing shown, also after a republication forced by hiding and showing the page (removing the abort check with the early generation checks, or every generation check, fails it).
+    - Chrome on the local SSISDB (execution 6), after round 1:
+      - Esc with focus on Custom sends nothing and restores the boxes, in Parameters and History.
+      - A preset clears the refused-choice notice.
+      - `sql_type=Int32` returns the one Int32 row through the typed page.
+      - No console errors.
+    - History, round 4: with Failed chosen in the open popover and a refresh held by a rolled-back lock on execution 6, a real click on Running left Running unapplied and reopened the popover with Failed, focus on its first box; once the read ended, Done applied Failed and the table showed the two failed runs. No console errors.
+    - Done during a read (21 December, after the user's decision): a rolled-back lock on execution 6's rows held the Project preset's read; Custom opened during it, Done sent `scope=project&sql_type=Boolean` at once, and when the lock went the table showed the project Boolean rows. No console errors.
+    - Before round 1: the request carried `scope=package%2Csystem&sql_type=Int32%2CString`; a preset kept the types; a header press with a draft sent one request; at 375 px the types took two columns with no overflow.
+- [ ] **Detector poll time (the user, 21 December; later):** the log shows `detector-poll.sql` at about 8.3 ms with no rows. A probe on the local SSISDB (`.local/tmp/detector-poll-split-20261221-01/`, 200 calls each, medians) put a pooled connect at about 2 ms and the poll on an open connection at 8.8 ms, against 0.5 ms for `SELECT 1`; `STATISTICS TIME` reports about 1 ms of compile and 0 ms of execution, so most of the time is outside the statements' own execution (the catalog views' permission checks or per-call recompiles are the suspects). Declaring and shredding the empty XML list alone cost 3.7 ms. At the 5 s interval this is about 0.2% of one connection. Look again if the interval shortens or the office poll is slower.
 
 - [x] **UI smoke test with computer use (19 December):** Codex drove 0.7.1 in Chrome on the local SSISDB (long-range configuration) and the synthetic preview. It recorded 16 PASS, 3 FAIL and 3 partial NOT RUN (the local catalog has no missing sort values, mixed results or more than three folders); report: `.local/reports/frontend/20261219-ui-smoke/report.md`.
   - **D1 (preview only).** The synthetic preview put missing durations first when sorting descending. The real queries order missing values last in both directions. Fixed in `.local/tools/ux-preview/preview_server.py`.

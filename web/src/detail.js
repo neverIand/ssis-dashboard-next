@@ -361,7 +361,7 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     next: () => next(key), previous: () => previous(key), latest: () => latest(key),
     retry: () => retry(key),
     ...(key === 'events' ? { applyEvents: changes => applySection(key, changes) }
-      : key === 'parameters' ? { applyScope: scope => applySection(key, { scope }) } : {}),
+      : key === 'parameters' ? { applyFilter: changes => applySection(key, changes) } : {}),
   }]));
   return { load, refresh: load, selectTab,
     section(key) {

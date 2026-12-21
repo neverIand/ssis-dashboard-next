@@ -762,6 +762,15 @@ tbody tr:hover { background: var(--sd-subtle); }
 .filter-presets [aria-pressed="true"], [data-history-chart-toggle][aria-expanded="true"], [data-timeline-toggle][aria-expanded="true"] { background: var(--sd-action-soft); border-color: var(--sd-action); color: var(--sd-action); }
 .history-status-popover { width: 26.6667rem; }
 .history-status-popover form { max-height: min(24rem, 60vh); overflow: auto; }
+/* Parameters' Custom filter: scopes, then the SSIS data types in four columns, with All / No types on the Type line. */
+.parameter-filter-popover { width: 30rem; }
+.parameter-filter-popover fieldset + fieldset { margin-top: 0.6rem; }
+/* A floated legend is laid out as content, so the type actions can share its line. */
+.parameter-filter-popover legend { float: left; padding: 0; font-weight: 600; line-height: 1.8rem; }
+.choice-actions { float: right; display: flex; gap: 0.2rem; }
+.choice-actions button { min-height: 1.8rem; padding: 0 0.5rem; }
+.parameter-choices { clear: both; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 0.8rem; margin: 0 0 0.8rem; }
+.parameter-choices .check-label { margin-top: 0; }
 .current-execution { display: inline; font-size: 0.75rem; font-weight: 600; color: var(--sd-action); }
 /* Standalone History: scope form and Exact-mode name suggestions. */
 .history-scope { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; border: 0; padding: 0.75rem 0; }
@@ -965,6 +974,7 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   .detail-title h1 { flex-basis: 100%; }
   .detail-title .info-tip { translate: none; }
   .history-choices { grid-template-columns: minmax(0, 1fr); }
+  .parameter-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   main { padding: 1rem; }
   .header-content nav { gap: 0.5rem; }
   .detail-title { gap: 0.3rem; }

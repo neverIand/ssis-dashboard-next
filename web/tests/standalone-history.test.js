@@ -607,3 +607,43 @@ test('a page move that fails temporarily keeps its target for Retry and refresh;
   assert.equal(lastCursor(), undefined);
   assert.deepEqual(shown(), ['ready', 1, '30']);
 });
+
+test('a preset press keeps an open draft only for itself: refused during a read it reopens with it, else the boxes return', t => {
+  const dom = detailDOM(), orders = [];
+  const view = mountHistory(dom.root, { metadata, actions: { toggle() {}, order: changes => orders.push(changes), retry() {},
+    previous() {}, next() {}, latest() {} }, executionId: '17',
+    navigation: { appBase: navigation.appBase, origin: navigation.origin, metadata, selection: defaultSelection(metadata) } });
+  t.after(() => view.dispose());
+  const query = defaults(), execution = { execution_id: '17', folder_name: 'Folder', project_name: 'Project', package_name: 'Main.dtsx' };
+  const show = ({ busy = false, packageName = 'Main.dtsx' } = {}) => view.render({ open: true, phase: 'ready', page: page(query), query,
+    pageNumber: 1, hasPrevious: false, hasNext: false, error: null, stale: false, notice: '' }, busy, true,
+    { ...execution, package_name: packageName });
+  const popover = dom.get('history-status-options'), custom = dom.get('history-custom');
+  const boxes = () => dom.get('history-choices').children.map(label => label.firstChild);
+  const checked = () => boxes().filter(input => input.checked).map(input => input.value);
+  const preset = key => dom.get('history-presets').children.find(button => button.dataset.historyPreset === key);
+  const press = (type, target) => {
+    const event = new Event(type); Object.defineProperty(event, 'target', { value: target }); dom.document.dispatchEvent(event);
+  };
+  const draft = () => { custom.dispatchEvent(new Event('click')); for (const input of boxes()) input.checked = input.value === '4'; };
+  const click = button => { button.dispatchEvent(new Event('click')); press('click', button); };
+  show();
+  const applied = checked();
+  assert.notDeepEqual(applied, ['4']);
+  // The read starts after the press dismissed the popover and before its click: the click reopens it with the draft.
+  draft(); press('pointerdown', preset('running')); popover.hidePopover();
+  show({ busy: true }); click(preset('running'));
+  assert.equal(popover.matches(':popover-open'), true); assert.deepEqual(checked(), ['4']);
+  // A press that ends without any click leaves nothing behind: the next refused preset does not reopen its draft.
+  press('pointerdown', preset('running')); popover.hidePopover();
+  press('pointerdown', preset('failed'));
+  assert.deepEqual(checked(), applied, 'a new press gives the boxes back first');
+  click(preset('failed'));
+  assert.equal(popover.matches(':popover-open'), false); assert.deepEqual(checked(), applied);
+  // Another package shown between the press and its dismissal drops the draft.
+  show();
+  draft(); press('pointerdown', preset('running'));
+  show({ busy: true, packageName: 'Other.dtsx' }); popover.hidePopover(); click(preset('running'));
+  assert.equal(popover.matches(':popover-open'), false); assert.deepEqual(checked(), applied);
+  assert.deepEqual(orders, [], 'nothing is sent');
+});

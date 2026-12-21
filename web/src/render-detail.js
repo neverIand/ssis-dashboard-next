@@ -104,7 +104,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
     const eventView = own(mountEvents(root, { metadata,
       actions: { ...actionsFor('events'), apply: query => { void loader.section('events').applyEvents(query); } } }));
     const parameterView = own(mountParameters(root, { metadata,
-      actions: { ...actionsFor('parameters'), scope: scope => { void loader.section('parameters').applyScope(scope); } } }));
+      actions: { ...actionsFor('parameters'), filter: changes => { void loader.section('parameters').applyFilter(changes); } } }));
     const overrideView = own(mountOverrides(root, { metadata, actions: actionsFor('overrides') }));
     const historyView = own(mountHistory(root, { metadata, executionId,
       navigation: { appBase, origin: window.location.origin, metadata, selection: destination.selection ?? defaultSelection(metadata) },

@@ -1,6 +1,6 @@
 SET NOCOUNT ON;
 DECLARE @execution_id bigint = ?, @take int = ?, @upper bigint = ?,
-        @last_type smallint = ?, @last_name nvarchar(128) = ?, @last_id bigint = ?, @object_type smallint = ?,
+        @last_type smallint = ?, @last_name nvarchar(128) = ?, @last_id bigint = ?, @scopes tinyint = ?,
         @by_name bit = ?, @descending bit = ?;
 
 IF NOT EXISTS (SELECT 1 FROM catalog.executions WHERE execution_id = @execution_id)
@@ -11,12 +11,18 @@ END;
 
 -- Only the bounded page is copied, in its order (position); values are converted for it alone. One fixed
 -- order per statement keeps each cached plan to its own sort. Names compare in the catalog's collation, and
--- the ID breaks ties, including names equal under it.
+-- the ID breaks ties, including names equal under it. A NULL @scopes selects every scope, unknown codes included;
+-- otherwise it has one bit per scope (project 1, package 2, system 4), a residual check on object_type, which the
+-- seek's own index carries. A data type selection runs api-values-parameters-typed-page.sql instead, which keeps
+-- this file's seeks as they are.
 DECLARE @value_page TABLE (position int IDENTITY(1, 1) NOT NULL, execution_parameter_id bigint NOT NULL PRIMARY KEY);
 IF @by_name = 0
 BEGIN
     -- Two ordered range seeks, each stopping at the page: the rest of the last row's scope (a continuation only),
-    -- then the following scopes, bounded by the scope filter. Earlier pages and other scopes are not read again.
+    -- then the following codes, from the first to the last selected scope. Earlier pages and codes outside that range
+    -- are not sought; a scope between two selected ones (package, for project and system) is in the range and the
+    -- mask skips its rows, which the plan may still read.
+    -- The API accepts a continuation only from a selected scope, so its own seek has no scope check.
     DECLARE @low smallint = -32768, @high smallint = 32767, @after bit = 1;
     IF @last_id IS NOT NULL
     BEGIN
@@ -37,10 +43,14 @@ BEGIN
               AND execution_parameter_id <= @upper
             ORDER BY execution_parameter_id DESC;
     END;
-    IF @object_type IS NOT NULL
+    -- The selected scopes narrow the following range to their first and last codes; the mask skips any between.
+    IF @scopes IS NOT NULL
     BEGIN
-        IF @object_type < @low OR @object_type > @high SET @after = 0;
-        SELECT @low = @object_type, @high = @object_type;
+        DECLARE @first smallint = CASE WHEN @scopes & 1 = 1 THEN 20 WHEN @scopes & 2 = 2 THEN 30 ELSE 50 END,
+                @final smallint = CASE WHEN @scopes & 4 = 4 THEN 50 WHEN @scopes & 2 = 2 THEN 30 ELSE 20 END;
+        IF @first > @low SET @low = @first;
+        IF @final < @high SET @high = @final;
+        IF @low > @high SET @after = 0;
     END;
     DECLARE @rest int = @take - (SELECT COUNT(*) FROM @value_page);
     IF @after = 1 AND @rest > 0
@@ -48,11 +58,13 @@ BEGIN
             INSERT @value_page (execution_parameter_id)
             SELECT TOP (@rest) execution_parameter_id FROM catalog.execution_parameter_values
             WHERE execution_id = @execution_id AND object_type BETWEEN @low AND @high AND execution_parameter_id <= @upper
+              AND (@scopes IS NULL OR (CASE object_type WHEN 20 THEN 1 WHEN 30 THEN 2 WHEN 50 THEN 4 ELSE 0 END & @scopes) <> 0)
             ORDER BY object_type ASC, execution_parameter_id ASC;
         ELSE
             INSERT @value_page (execution_parameter_id)
             SELECT TOP (@rest) execution_parameter_id FROM catalog.execution_parameter_values
             WHERE execution_id = @execution_id AND object_type BETWEEN @low AND @high AND execution_parameter_id <= @upper
+              AND (@scopes IS NULL OR (CASE object_type WHEN 20 THEN 1 WHEN 30 THEN 2 WHEN 50 THEN 4 ELSE 0 END & @scopes) <> 0)
             ORDER BY object_type DESC, execution_parameter_id DESC;
 END
 ELSE
@@ -61,7 +73,7 @@ BEGIN
         INSERT @value_page (execution_parameter_id)
         SELECT TOP (@take) execution_parameter_id FROM catalog.execution_parameter_values
         WHERE execution_id = @execution_id AND execution_parameter_id <= @upper
-          AND (@object_type IS NULL OR object_type = @object_type)
+          AND (@scopes IS NULL OR (CASE object_type WHEN 20 THEN 1 WHEN 30 THEN 2 WHEN 50 THEN 4 ELSE 0 END & @scopes) <> 0)
           AND (@last_id IS NULL OR parameter_name > @last_name
                OR (parameter_name = @last_name AND execution_parameter_id > @last_id))
         ORDER BY parameter_name ASC, execution_parameter_id ASC;
@@ -69,7 +81,7 @@ BEGIN
         INSERT @value_page (execution_parameter_id)
         SELECT TOP (@take) execution_parameter_id FROM catalog.execution_parameter_values
         WHERE execution_id = @execution_id AND execution_parameter_id <= @upper
-          AND (@object_type IS NULL OR object_type = @object_type)
+          AND (@scopes IS NULL OR (CASE object_type WHEN 20 THEN 1 WHEN 30 THEN 2 WHEN 50 THEN 4 ELSE 0 END & @scopes) <> 0)
           AND (@last_id IS NULL OR parameter_name < @last_name
                OR (parameter_name = @last_name AND execution_parameter_id < @last_id))
         ORDER BY parameter_name DESC, execution_parameter_id DESC;

@@ -5,7 +5,7 @@ import { ApiError, createApi } from '../src/api.js';
 import { createDetailLoader } from '../src/detail.js';
 import { createDisplay } from '../src/display.js';
 import { overrideQuery, parameterQuery, readParameterPage } from '../src/values.js';
-import { parameterTypeFamily } from '../src/render-values.js';
+import { mountParameters, parameterTypeFamily } from '../src/render-values.js';
 import { mountDetail } from '../src/render-detail.js';
 import { deferred, jsonResponse } from './fixtures.js';
 import { detailDOM, detailResponse, runningDetailResponse } from './detail-fixture.js';
@@ -497,4 +497,334 @@ test('invalid sizes remain editable, busy size changes cannot mislabel the appli
   assert.equal(dom.get('parameters-limit').value, '50'); assert.equal(dom.calls.length, count + 2);
   dom.get('overview-link').focus(); wait.resolve(parameterPage()); await flush(); assert.equal(dom.document.activeElement, dom.get('overview-link'));
   dom.mounted.dispose(); const closed = dom.calls.length; dom.get('parameters-toggle').dispatchEvent(new Event('click')); assert.equal(dom.calls.length, closed); assert.equal(dom.parameterBody.textContent, '');
+});
+
+test('parameter queries canonicalize scope and type sets and refuse malformed ones', () => {
+  assert.deepEqual(parameterQuery({ ...query, scope: 'system,project', sql_type: 'String,Int32' }, metadata),
+    { ...query, scope: 'project,system', sql_type: 'Int32,String' });
+  assert.deepEqual(parameterQuery({ ...query, scope: undefined, sql_type: undefined }, metadata), query);
+  for (const scope of ['project,project', 'project,', ',system', 'project, system', 'project,unknown']) {
+    assert.throws(() => parameterQuery({ ...query, scope }, metadata), TypeError, scope);
+  }
+  for (const sql_type of ['', 'string', 'Int32,Int32', 'Int32,', 'Int32, String', 'Object', null, 7]) {
+    assert.throws(() => parameterQuery({ ...query, sql_type }, metadata), TypeError, String(sql_type));
+  }
+  // A valid override query is refused only for the parameter filter it carries.
+  const overrides = { limit: 50, sort: 'property_path', direction: 'asc' };
+  assert.deepEqual(overrideQuery(overrides, metadata), { section: 'overrides', ...overrides });
+  assert.throws(() => overrideQuery({ ...overrides, sql_type: 'String' }, metadata));
+  assert.throws(() => overrideQuery({ ...overrides, scope: 'project' }, metadata));
+});
+
+test('a filtered response rejects rows outside its scopes or types', async () => {
+  const rows = [parameterRow('1', { object_type: { code: 20, name: 'project' }, sql_type: 'String' }),
+    parameterRow('2', { object_type: { code: 50, name: 'system' }, sql_type: 'Int32' })];
+  const page = parameterPage(rows);
+  for (const filter of [{ scope: 'project,system' }, { sql_type: 'Int32,String' }, { scope: 'project,system', sql_type: 'Int32,String' }]) {
+    assert.equal(readParameterPage(page, '17', { ...query, ...filter }, metadata, display), page);
+  }
+  for (const filter of [{ scope: 'project,package' }, { sql_type: 'String' }, { sql_type: 'Int32,Single' }]) {
+    assert.throws(() => readParameterPage(page, '17', { ...query, ...filter }, metadata, display), ApiError);
+  }
+  // A type that differs only in case or a trailing space is another type.
+  const spelled = parameterPage([parameterRow('1', { sql_type: 'String ' })]);
+  assert.throws(() => readParameterPage(spelled, '17', { ...query, sql_type: 'String' }, metadata, display), ApiError);
+  const urls = [], api = createApi('/api/v1/', { origin: 'https://example.test', fetchImpl: async url => {
+    urls.push(url); return jsonResponse(parameterPage());
+  } });
+  await api.get('executions/17/values', { params: parameterQuery({ ...query, scope: 'package,system', sql_type: 'String' }, metadata) });
+  assert.deepEqual([urls[0].searchParams.get('scope'), urls[0].searchParams.get('sql_type')], ['package,system', 'String']);
+});
+
+test('the Custom button opens the scope and type filter beside the scope presets', () => {
+  const template = readFileSync(new URL('../../dashboard/templates/app/execution.html', import.meta.url), 'utf8');
+  const group = template.match(/<div[^>]+role="group" aria-label="Parameter scope">([\s\S]*?)<\/div>/);
+  assert.match(group[1], /data-parameters-custom aria-pressed="false" aria-haspopup="dialog" popovertarget="parameters-filter-picker">Custom…</);
+  assert.match(template, /id="parameters-filter-picker"[^>]+data-parameters-filter-options role="dialog"[^>]+popover="auto"/);
+  for (const node of ['scope-choices', 'type-choices', 'types-all', 'types-none', 'apply']) {
+    assert.match(template, new RegExp(`data-parameters-${node}`));
+  }
+});
+
+const pointer = (dom, target, type = 'pointerdown') => {
+  const event = new Event(type, { cancelable: true });
+  Object.defineProperty(event, 'target', { value: target });
+  dom.document.dispatchEvent(event);
+};
+const escape = dom => {
+  const event = new Event('keydown', { cancelable: true });
+  Object.defineProperty(event, 'key', { value: 'Escape' });
+  Object.defineProperty(event, 'target', { value: dom.document.activeElement });
+  dom.document.dispatchEvent(event); return event;
+};
+const choice = (dom, kind, name) => [...dom.get(`parameters-${kind}-choices`).children]
+  .map(label => label.firstChild).find(input => input.value === name);
+function choose(dom, { scopes, types }) {
+  for (const label of dom.get('parameters-scope-choices').children) label.firstChild.checked = !scopes || scopes.includes(label.firstChild.value);
+  for (const label of dom.get('parameters-type-choices').children) label.firstChild.checked = !types || types.includes(label.firstChild.value);
+}
+// Answers as the server would: one row in the first selected scope and type, or none when it asks for Byte.
+const filteredPage = (resource, { params }) => {
+  if (!resource.endsWith('/values')) return response(resource);
+  const scope = params.scope?.split(',')[0] ?? 'package', type = params.sql_type?.split(',')[0] ?? 'String';
+  return parameterPage(type === 'Byte' ? [] : [parameterRow('1', { object_type: { code: { project: 20, package: 30, system: 50 }[scope],
+    name: scope }, sql_type: type })], params);
+};
+
+test('Custom sends the chosen scopes and types; presets keep the types and Escape drops a draft', async t => {
+  const dom = screen(t, async (resource, options) => filteredPage(resource, options));
+  await flush(); click(dom.get('parameters-toggle')); await flush();
+  const custom = dom.get('parameters-custom'), popover = dom.get('parameters-filter-options');
+  assert.equal(dom.get('parameters-scope-choices').children.length, 3);
+  assert.deepEqual([...dom.get('parameters-type-choices').children].map(label => label.firstChild.value),
+    ['Boolean', 'Byte', 'DateTime', 'Decimal', 'Double', 'Int16', 'Int32', 'Int64', 'SByte', 'Single', 'String', 'UInt32', 'UInt64']);
+  click(custom);
+  assert.equal(popover.matches(':popover-open'), true);
+  assert.ok([...dom.get('parameters-type-choices').children].every(label => label.firstChild.checked));
+  click(dom.get('parameters-types-none'));
+  assert.ok([...dom.get('parameters-type-choices').children].every(label => !label.firstChild.checked));
+  choice(dom, 'type', 'String').checked = choice(dom, 'type', 'Int32').checked = true;
+  choice(dom, 'scope', 'project').checked = false;
+  dom.get('parameters-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush();
+  assert.equal(popover.matches(':popover-open'), false);
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, scope: 'package,system', sql_type: 'Int32,String' });
+  assert.equal(custom.getAttribute('aria-pressed'), 'true');
+  assert.equal(custom.title, 'Scope: Package, System · Type: Int32, String');
+  assert.equal(dom.document.activeElement, custom);
+  for (const preset of ['all', 'project', 'package', 'system']) assert.equal(scopeButton(dom, preset).getAttribute('aria-pressed'), 'false');
+  // A preset changes the scope alone; All drops it, and Custom stays pressed while a type is chosen.
+  click(scopeButton(dom, 'project')); await flush();
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, scope: 'project', sql_type: 'Int32,String' });
+  assert.equal(scopeButton(dom, 'project').getAttribute('aria-pressed'), 'true');
+  assert.equal(custom.title, 'Scope: Project · Type: Int32, String');
+  click(scopeButton(dom, 'all')); await flush();
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, sql_type: 'Int32,String' });
+  // The boxes show the applied filter when reopened; Escape closes without sending.
+  click(custom);
+  assert.deepEqual([...dom.get('parameters-scope-choices').children].map(label => label.firstChild.checked), [true, true, true]);
+  assert.equal(choice(dom, 'type', 'Boolean').checked, false);
+  const count = dom.calls.length;
+  choice(dom, 'type', 'Boolean').checked = true;
+  // Escape reaches the document from wherever the focus is (this DOM double does not bubble), Custom included.
+  assert.equal(escape(dom).defaultPrevented, true); await flush();
+  assert.equal(popover.matches(':popover-open'), false);
+  assert.equal(dom.calls.length, count);
+  assert.equal(choice(dom, 'type', 'Boolean').checked, false);
+  assert.equal(dom.document.activeElement, custom);
+  click(custom); choice(dom, 'type', 'Boolean').checked = true; custom.focus();
+  assert.equal(popover.matches(':popover-open'), true);
+  escape(dom); await flush();
+  assert.equal(popover.matches(':popover-open'), false);
+  assert.equal(dom.calls.length, count);
+  assert.equal(choice(dom, 'type', 'Boolean').checked, false);
+  // Ticking every box clears the filter, so unknown scopes and types show again.
+  click(custom); click(dom.get('parameters-types-all'));
+  dom.get('parameters-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush();
+  assert.deepEqual(dom.calls.at(-1).params, query);
+  assert.equal(custom.getAttribute('aria-pressed'), 'false');
+  assert.equal(custom.title, '');
+  assert.equal(scopeButton(dom, 'all').getAttribute('aria-pressed'), 'true');
+});
+
+test('Custom refuses an empty choice, names a filter with no matches, and a preset pressed while open drops the draft', async t => {
+  const dom = screen(t, async (resource, options) => filteredPage(resource, options));
+  await flush(); click(dom.get('parameters-toggle')); await flush();
+  const custom = dom.get('parameters-custom'), popover = dom.get('parameters-filter-options');
+  click(custom); click(dom.get('parameters-types-none'));
+  let count = dom.calls.length;
+  dom.get('parameters-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush();
+  assert.equal(dom.calls.length, count);
+  assert.equal(dom.get('parameters-notice').textContent, 'Choose at least one scope and one type.');
+  assert.ok([...dom.get('parameters-type-choices').children].every(label => label.firstChild.checked));
+  click(custom); choose(dom, { scopes: [], types: ['String'] });
+  dom.get('parameters-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush();
+  assert.equal(dom.calls.length, count);
+  click(custom); choose(dom, { types: ['Byte'] });
+  dom.get('parameters-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush();
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, sql_type: 'Byte' });
+  assert.equal(dom.parameterBody.textContent, 'No parameters match this filter.');
+  assert.equal(dom.get('parameters-notice').textContent, '');
+  // The preset's press dismisses the popover natively first: its draft is not sent, the preset is.
+  click(custom); choose(dom, { scopes: ['system'], types: ['Int32'] });
+  count = dom.calls.length;
+  pointer(dom, scopeButton(dom, 'project')); popover.hidePopover(); await flush();
+  assert.equal(dom.calls.length, count);
+  click(scopeButton(dom, 'project')); pointer(dom, scopeButton(dom, 'project'), 'click'); await flush();
+  assert.equal(dom.calls.length, count + 1);
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, scope: 'project', sql_type: 'Byte' });
+  assert.equal(choice(dom, 'type', 'Int32').checked, false);
+});
+
+test('a sort header pressed with a Custom draft open sends the draft with its order as one request', async t => {
+  const dom = screen(t, async (resource, options) => filteredPage(resource, options));
+  await flush(); click(dom.get('parameters-toggle')); await flush();
+  const custom = dom.get('parameters-custom'), popover = dom.get('parameters-filter-options'), header = dom.get('parameters-header-name');
+  let count = dom.calls.length;
+  click(custom); choose(dom, { scopes: ['project', 'system'], types: ['String'] });
+  pointer(dom, header); pointer(dom, header, 'focusin');
+  assert.equal(popover.matches(':popover-open'), true, 'Focus moving to the header leaves the popover to the press');
+  popover.hidePopover(); await flush();
+  assert.equal(dom.calls.length, count, 'Native dismissal before the header click sends nothing');
+  click(header); pointer(dom, header, 'click'); await flush();
+  assert.equal(dom.calls.length, count + 1);
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, sort: 'name', scope: 'project,system', sql_type: 'String' });
+  // A press dragged off the header sends the draft alone.
+  count = dom.calls.length;
+  click(custom); choose(dom, { types: ['Int32'] });
+  pointer(dom, header); popover.hidePopover(); await flush();
+  pointer(dom, dom.get('parameters-table'), 'click'); await flush();
+  assert.equal(dom.calls.length, count + 1);
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, sort: 'name', sql_type: 'Int32' });
+  // A click outside the popover (not a header) sends the draft at once.
+  click(custom); choose(dom, { scopes: ['package'] });
+  pointer(dom, dom.get('parameters-table')); popover.hidePopover(); await flush();
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, sort: 'name', scope: 'package' });
+});
+
+// The Parameters table alone, rendered with the states a loader would publish.
+function parameterTable(t, dom = detailDOM(), filters = []) {
+  const view = mountParameters(dom.root, { metadata, actions: { toggle() {}, order() {}, retry() {}, previous() {}, next() {},
+    latest() {}, filter: changes => filters.push(changes) } });
+  t.after(() => view.dispose());
+  const show = (shownQuery, { busy = false, data = [parameterRow('1', { object_type: { code: 20, name: 'project' },
+    sql_type: 'Int32' })], pageNumber = 1 } = {}) => view.render({ open: true, phase: busy ? 'loading' : 'ready',
+    page: parameterPage(data), query: shownQuery, pageNumber, hasPrevious: pageNumber > 1, hasNext: false, error: null,
+    stale: false, notice: '' }, busy, true);
+  return { dom, view, show, filters };
+}
+
+test('the open popover keeps a draft through a refresh of its filter and shows a new applied filter', t => {
+  const { dom, show, filters } = parameterTable(t);
+  const applied = { ...query, sql_type: 'String' };
+  show(applied); click(dom.get('parameters-custom'));
+  choose(dom, { types: ['Boolean'] });
+  show({ ...applied });
+  assert.equal(choice(dom, 'type', 'Boolean').checked, true, 'a refresh of the same filter keeps the draft');
+  show({ ...query, scope: 'project', sql_type: 'Int32' });
+  assert.deepEqual([...dom.get('parameters-type-choices').children].filter(label => label.firstChild.checked)
+    .map(label => label.firstChild.value), ['Int32']);
+  assert.deepEqual([...dom.get('parameters-scope-choices').children].map(label => label.firstChild.checked), [true, false, false]);
+  dom.get('parameters-filters').dispatchEvent(new Event('submit', { cancelable: true }));
+  assert.deepEqual(filters, [], 'Done on the shown applied filter sends nothing');
+});
+
+test('Custom and Done stay available while a read runs, like the presets, and disposal removes the generated boxes', t => {
+  const dom = detailDOM();
+  const first = parameterTable(t, dom);
+  first.show(query, { busy: true });
+  for (const key of ['custom', 'apply', 'scope-all']) assert.notEqual(dom.get(`parameters-${key}`).getAttribute('aria-disabled'), 'true');
+  first.show(query);
+  first.view.dispose();
+  assert.equal(dom.get('parameters-scope-choices').children.length, 0);
+  assert.equal(dom.get('parameters-type-choices').children.length, 0);
+  const second = parameterTable(t, dom);
+  second.show(query);
+  assert.equal(dom.get('parameters-scope-choices').children.length, 3);
+  assert.equal(dom.get('parameters-type-choices').children.length, 13);
+});
+
+test('a preset clears a refused Custom notice and focuses itself; later empty pages name the filter', t => {
+  const { dom, show } = parameterTable(t);
+  show(query); click(dom.get('parameters-custom')); click(dom.get('parameters-types-none'));
+  dom.get('parameters-filters').dispatchEvent(new Event('submit', { cancelable: true }));
+  assert.equal(dom.get('parameters-notice').textContent, 'Choose at least one scope and one type.');
+  click(scopeButton(dom, 'all'));
+  assert.equal(dom.get('parameters-notice').textContent, '');
+  assert.equal(dom.document.activeElement, scopeButton(dom, 'all'));
+  show({ ...query, sql_type: 'Byte' }, { data: [], pageNumber: 2 });
+  assert.equal(dom.parameterBody.textContent, 'No parameters matching this filter remain on this page. Use Previous or First page.');
+  show({ ...query, scope: 'package' }, { data: [], pageNumber: 2 });
+  assert.equal(dom.parameterBody.textContent, 'No package parameters remain on this page. Use Previous or First page.');
+});
+
+test('Done during a read sends its filter at once, and a valid Done clears a refused choice note', t => {
+  const { dom, show, filters } = parameterTable(t);
+  const popover = dom.get('parameters-filter-options'), submit = () =>
+    dom.get('parameters-filters').dispatchEvent(new Event('submit', { cancelable: true }));
+  show(query, { busy: true });
+  click(dom.get('parameters-custom'));
+  assert.equal(popover.matches(':popover-open'), true, 'Custom opens during a read');
+  choose(dom, { types: ['String'] });
+  submit();
+  assert.equal(popover.matches(':popover-open'), false);
+  assert.equal(dom.document.activeElement, dom.get('parameters-custom'));
+  assert.deepEqual(filters, [{ scope: undefined, sql_type: 'String' }], 'the filter goes out during the read');
+  show(query);
+  // A refusal, then an unchanged valid choice: the note goes.
+  click(dom.get('parameters-custom')); click(dom.get('parameters-types-none')); submit();
+  assert.equal(dom.get('parameters-notice').textContent, 'Choose at least one scope and one type.');
+  click(dom.get('parameters-custom')); submit();
+  assert.equal(dom.get('parameters-notice').textContent, '');
+  assert.equal(filters.length, 1);
+});
+
+test('Escape drops a draft held for a header press and returns the focus to Custom', async t => {
+  const dom = screen(t, async (resource, options) => filteredPage(resource, options));
+  await flush(); click(dom.get('parameters-toggle')); await flush();
+  const custom = dom.get('parameters-custom'), popover = dom.get('parameters-filter-options'), header = dom.get('parameters-header-name');
+  const count = dom.calls.length;
+  click(custom); choose(dom, { types: ['String'] });
+  pointer(dom, header); popover.hidePopover(); await flush();
+  header.focus();
+  escape(dom); await flush();
+  assert.equal(dom.document.activeElement, custom);
+  assert.equal(choice(dom, 'type', 'String').checked, true, 'the boxes show the applied filter (every type)');
+  assert.equal(choice(dom, 'type', 'Int32').checked, true);
+  pointer(dom, dom.get('parameters-table'), 'click'); await flush();
+  assert.equal(dom.calls.length, count, 'a later click sends nothing');
+});
+
+test('Done pressed while a slow read runs replaces it: the newer filter is the one shown', async t => {
+  const slow = []; let hold = false;
+  const dom = screen(t, async (resource, options) => {
+    if (hold) return new Promise(resolve => slow.push(() => resolve(filteredPage(resource, options))));
+    return filteredPage(resource, options);
+  });
+  await flush(); click(dom.get('parameters-toggle')); await flush();
+  hold = true; click(scopeButton(dom, 'package')); await flush();
+  assert.equal(slow.length, 1, 'the preset read is in flight');
+  assert.equal(scopeButton(dom, 'package').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual([...dom.get('parameters-scope-choices').children].map(label => label.firstChild.checked), [false, true, false],
+    'the boxes show the filter being read');
+  hold = false;
+  click(dom.get('parameters-custom')); choose(dom, { scopes: ['package'], types: ['Int32'] });
+  const presetRead = dom.calls.at(-1);
+  dom.get('parameters-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush();
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, scope: 'package', sql_type: 'Int32' });
+  assert.equal(presetRead.signal?.aborted, true, 'the preset read is aborted');
+  const shown = () => [dom.get('parameters-status').textContent, [...dom.parameterBody.children].map(row => row.textContent)];
+  const before = shown();
+  assert.match(before[0], /^Page 1 · 1 parameters?$/);
+  assert.equal(before[1].length, 1); assert.match(before[1][0], /Int32/);
+  slow.shift()(); await flush();
+  assert.deepEqual(shown(), before, 'the late preset response changes nothing shown');
+  // Nor anything held for the next publication: one forced by a visibility change shows the same page.
+  const calls = dom.calls.length;
+  for (const state of ['hidden', 'visible']) {
+    dom.document.visibilityState = state; dom.document.dispatchEvent(new Event('visibilitychange')); await flush();
+  }
+  assert.equal(dom.calls.length, calls, 'the republication reads nothing');
+  assert.deepEqual(shown(), before, 'the late response did not reach the section state');
+  assert.equal(dom.get('parameters-custom').getAttribute('aria-pressed'), 'true');
+  assert.equal(dom.get('parameters-custom').title, 'Scope: Package · Type: Int32');
+});
+
+test('a header press with a Custom draft during a read: the busy table refuses the order and the draft goes out alone, once', async t => {
+  const slow = []; let hold = false;
+  const dom = screen(t, async (resource, options) => {
+    if (hold) return new Promise(resolve => slow.push(() => resolve(filteredPage(resource, options))));
+    return filteredPage(resource, options);
+  });
+  await flush(); click(dom.get('parameters-toggle')); await flush();
+  const custom = dom.get('parameters-custom'), popover = dom.get('parameters-filter-options'), header = dom.get('parameters-header-name');
+  hold = true; click(scopeButton(dom, 'system')); await flush();
+  const count = dom.calls.length;
+  click(custom); choose(dom, { scopes: ['system'], types: ['Boolean'] });
+  pointer(dom, header); popover.hidePopover(); await flush();
+  assert.equal(dom.calls.length, count, 'nothing goes out before the press ends');
+  click(header); pointer(dom, header, 'click'); await flush();
+  const sent = dom.calls.slice(count).filter(call => call.resource.endsWith('/values'));
+  assert.equal(sent.length, 1, 'one request');
+  assert.deepEqual(sent[0].params, { ...query, scope: 'system', sql_type: 'Boolean' }, 'the draft, in the applied order');
+  hold = false; while (slow.length) slow.shift()(); await flush();
 });

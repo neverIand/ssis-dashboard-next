@@ -2,7 +2,8 @@ import { formatBoolean, formatCode, formatId } from './display.js';
 import { clippedText } from './observation-page.js';
 import { mountSectionTable } from './section-table.js';
 import { requireNodes } from './mount-parts.js';
-import { parameterScopes, valueSorts } from './values.js';
+import { mountFilterPicker } from './filter-picker.js';
+import { parameterScopes, parameterTypeNames, valueSorts } from './values.js';
 
 const typeFamilies = {
   String: 'text', Byte: 'integer', SByte: 'integer', Int16: 'integer', Int32: 'integer', Int64: 'integer',
@@ -11,28 +12,90 @@ const typeFamilies = {
 };
 export const parameterTypeFamily = type => Object.hasOwn(typeFamilies, type) ? typeFamilies[type] : 'other';
 
+const titleCase = name => name[0].toUpperCase() + name.slice(1);
+// The Custom filter's choices: every box ticked selects nothing, which includes unknown scopes and types.
+const filterParts = { scope: parameterScopes, sql_type: parameterTypeNames };
+
 function mountValueTable(root, { metadata, actions }, resource) {
   const parameter = resource === 'parameters', identity = parameter ? 'execution_parameter_id' : 'property_id';
   const valueColumn = parameter ? 3 : 1, enabled = metadata.capabilities.values;
-  return mountSectionTable(root, { metadata, actions }, {
+  // The Custom popover may hold its draft for a header's order (filter-picker.js).
+  let picker = null;
+  const ordered = { ...actions, order: changes => picker ? picker.order(changes, actions.order) : actions.order(changes) };
+  return mountSectionTable(root, { metadata, actions: ordered }, {
     resource,
     columns: parameter ? 5 : 3,
     identity,
     enabled,
     capability: true,
-    controlNames: ['toggle', 'retry', 'previous', 'next', 'latest', 'limit', 'scroll'],
+    controlNames: ['toggle', 'retry', 'previous', 'next', 'latest', 'limit', 'scroll', ...(parameter ? ['custom', 'apply'] : [])],
     sorts: valueSorts[resource]
   }, view => {
-    const { get, rows, element, text, display } = view;
+    const { get, rows, element, text, display, controls } = view;
     if (!parameter) requireNodes('override policy', get('policy'));
     const presets = parameter ? [undefined, ...parameterScopes].map(scope => {
       const key = `scope-${scope ?? 'all'}`, button = get(key);
-      view.controls[key] = button;
+      controls[key] = button;
       view.listen(button, 'click', () => {
-        if (!view.panel.hidden && view.state?.open && scope !== view.state.query.scope) actions.scope(scope);
+        if (view.panel.hidden || !view.state?.open) return;
+        picker.dismiss();
+        // The press may not have focused the button (Safari), and a refused Custom choice no longer applies.
+        button.focus({ preventScroll: true });
+        view.notice.textContent = '';
+        if (scope !== view.state.query.scope) actions.filter({ scope });
       });
       return { scope, button };
     }) : [];
+    // Scope and type checkboxes, and All / None for the types.
+    const choices = { scope: new Map(), sql_type: new Map() };
+    const refusal = 'Choose at least one scope and one type.';
+    let restore = () => {}, shownFilter = null;
+    if (parameter) {
+      const popover = get('filter-options'), form = get('filters'), all = get('types-all'), none = get('types-none');
+      requireNodes('parameter filter', popover, form, get('scope-choices'), get('type-choices'), all, none);
+      // The boxes are made here, so they go with the mount, even one that fails later.
+      view.own(() => { get('scope-choices').replaceChildren(); get('type-choices').replaceChildren(); });
+      for (const [key, names] of Object.entries(filterParts)) {
+        for (const name of names) {
+          const label = element('label', undefined, 'check-label'), input = element('input');
+          input.type = 'checkbox';
+          input.value = name;
+          input.autofocus = key === 'scope' && choices.scope.size === 0;
+          label.append(input, element('span', key === 'scope' ? titleCase(name) : name));
+          get(key === 'scope' ? 'scope-choices' : 'type-choices').append(label);
+          choices[key].set(name, input);
+        }
+      }
+      for (const [button, checked] of [[all, true], [none, false]]) {
+        view.listen(button, 'click', () => { for (const input of choices.sql_type.values()) input.checked = checked; });
+      }
+      const applied = () => view.state?.query ?? {};
+      restore = () => {
+        for (const [key, inputs] of Object.entries(choices)) {
+          const chosen = applied()[key]?.split(',');
+          for (const [name, input] of inputs) input.checked = chosen?.includes(name) ?? true;
+        }
+      };
+      picker = view.own(mountFilterPicker(view, {
+        popover, trigger: controls.custom, form, presets: presets.map(item => item.button), filterKeys: Object.keys(filterParts),
+        sortHeader: target => valueSorts.parameters.some(item => get(`header-${item.key}`)?.contains(target)),
+        draft() {
+          const changes = {};
+          for (const [key, inputs] of Object.entries(choices)) {
+            const chosen = [...inputs].filter(([, input]) => input.checked).map(([name]) => name);
+            if (!chosen.length) return null;
+            changes[key] = chosen.length === inputs.size ? undefined : chosen.join(',');
+          }
+          return changes;
+        },
+        restore,
+        changed: changes => Object.keys(changes).some(key => changes[key] !== applied()[key]),
+        send: changes => actions.filter(changes),
+        refuse: () => { view.notice.textContent = refusal; },
+        accepted: () => { if (view.notice.textContent === refusal) view.notice.textContent = ''; },
+      }));
+      view.own(() => { picker = null; });
+    }
     const flags = [
       ['sensitive', 'Sensitive'],
       ['required', 'Required'],
@@ -137,15 +200,32 @@ function mountValueTable(root, { metadata, actions }, resource) {
       loading: `Loading ${resource}…`,
       notLoaded: `No ${resource} loaded.`,
       previousPage: `Previous ${parameter ? 'parameter' : 'override'} page shown.`,
-      disabled: presets.map(({ button }) => button),
+      disabled: [...presets.map(({ button }) => button), ...(parameter ? [controls.custom, controls.apply,
+        ...choices.scope.values(), ...choices.sql_type.values(), get('types-all'), get('types-none')] : [])],
       filters(state) {
         for (const { scope, button } of presets) button.setAttribute('aria-pressed', String(scope === state.query.scope));
+        if (!parameter) return;
+        picker.sync(state);
+        const { scope, sql_type: types } = state.query;
+        // The boxes follow the applied filter: a draft in the open popover survives a refresh of the same filter only.
+        const filter = JSON.stringify([scope, types]);
+        if (filter !== shownFilter || !get('filter-options').matches(':popover-open')) restore();
+        shownFilter = filter;
+        const custom = scope?.includes(',') || types !== undefined;
+        controls.custom.setAttribute('aria-pressed', String(custom));
+        controls.custom.title = custom ? [scope && `Scope: ${scope.split(',').map(titleCase).join(', ')}`,
+          types && `Type: ${types.split(',').join(', ')}`].filter(Boolean).join(' · ') : '';
       },
       emptyMessage(_page, number) {
-        const scope = view.state.query.scope;
+        const { scope, sql_type: types } = view.state.query;
+        const custom = types !== undefined || scope?.includes(',');
         const label = scope === undefined ? resource : `${scope} parameters`;
-        return number > 1 ? `No ${label} remain on this page. Use Previous or First page.` : `No ${label}.`;
+        if (number > 1) return `No ${custom ? 'parameters matching this filter' : label} remain on this page. Use Previous or First page.`;
+        return custom ? 'No parameters match this filter.' : `No ${label}.`;
       },
+      hide: () => picker?.close({ commit: false }),
+      afterStatus: () => picker?.position(),
+      beforeDispose: () => picker?.dispose(),
       availability() {
         if (!parameter) get('policy').hidden = !enabled || metadata.capabilities.override_values;
       },

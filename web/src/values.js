@@ -5,6 +5,17 @@ import { codePointCount, observationText, readObservationMeta } from './observat
 const identities = { parameters: 'execution_parameter_id', overrides: 'property_id' };
 const parameterTypes = { 20: 'project', 30: 'package', 50: 'system' };
 export const parameterScopes = Object.values(parameterTypes);
+// The SSIS parameter data types a filter can name, in the API's order (dashboard/values.py PARAMETER_TYPES).
+export const parameterTypeNames = ['Boolean', 'Byte', 'DateTime', 'Decimal', 'Double', 'Int16', 'Int32', 'Int64', 'SByte',
+  'Single', 'String', 'UInt32', 'UInt64'];
+// A selection is a comma-separated set of known tokens, written in the vocabulary's order.
+function selection(value, vocabulary) {
+  const tokens = typeof value === 'string' ? value.split(',') : [];
+  if (!tokens.length || new Set(tokens).size !== tokens.length || tokens.some(token => !vocabulary.includes(token))) {
+    throw new TypeError();
+  }
+  return vocabulary.filter(token => tokens.includes(token)).join(',');
+}
 
 // Each value section's orders, declared once: the query check, the initial order (the first, ascending) and the
 // header buttons use them. Scope orders by its code (project, package, system); ties within a scope, name or path
@@ -22,15 +33,16 @@ function valueQuery(value, metadata, section, sorts) {
       || !['asc', 'desc'].includes(value.direction)) throw new TypeError();
   return { section, limit: value.limit, sort: value.sort, direction: value.direction };
 }
+// Omitted scope or type selections include every scope or type, unknown ones too.
 export function parameterQuery(value, metadata) {
   const query = valueQuery(value, metadata, 'parameters', sortKeys('parameters'));
-  if (value.scope === undefined) return query;
-  if (!parameterScopes.includes(value.scope)) throw new TypeError();
-  return { ...query, scope: value.scope };
+  if (value.scope !== undefined) query.scope = selection(value.scope, parameterScopes);
+  if (value.sql_type !== undefined) query.sql_type = selection(value.sql_type, parameterTypeNames);
+  return query;
 }
 
 export function overrideQuery(value, metadata) {
-  if (value.scope !== undefined) throw new TypeError();
+  if (value.scope !== undefined || value.sql_type !== undefined) throw new TypeError();
   return valueQuery(value, metadata, 'overrides', sortKeys('overrides'));
 }
 
@@ -43,6 +55,7 @@ function readValuePage(response, query, metadata, display, section) {
     // Scope order is checked here. Name and path order follow the catalog's collation, which the browser
     // cannot reproduce; identical names or paths tie under every collation, so their IDs must follow the direction.
     const descending = query.direction === 'desc', byType = parameter && query.sort === 'object_type';
+    const scopes = query.scope?.split(','), types = query.sql_type?.split(',');
     const lastIdByName = new Map(), lastIdByPath = new Map();
     let previous = null, previousType = null;
     const seen = new Set();
@@ -57,7 +70,7 @@ function readValuePage(response, query, metadata, display, section) {
         const code = row.object_type?.code;
         if (!Number.isSafeInteger(code) || code < -32768 || code > 32767
             || row.object_type.name !== (parameterTypes[code] ?? 'unknown')
-            || query.scope !== undefined && row.object_type.name !== query.scope) throw new TypeError();
+            || scopes && !scopes.includes(row.object_type.name)) throw new TypeError();
         if (byType && previous !== null && (descending ? code > previousType || code === previousType && id >= previous
           : code < previousType || code === previousType && id <= previous)) throw new TypeError();
         const sameName = lastIdByName.get(row.name);
@@ -68,7 +81,7 @@ function readValuePage(response, query, metadata, display, section) {
           if (row[field] === null) throw new TypeError();
           observationText(row[field], 128, true);
         }
-        if (!row.name || row.name.includes('\0')) throw new TypeError();
+        if (!row.name || row.name.includes('\0') || types && !types.includes(row.sql_type)) throw new TypeError();
         for (const field of ['required', 'value_set', 'runtime_override']) if (typeof row[field] !== 'boolean') throw new TypeError();
       } else {
         if (typeof row.property_path !== 'string' || !row.property_path || row.property_path.includes('\0')) throw new TypeError();

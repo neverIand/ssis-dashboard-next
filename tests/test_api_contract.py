@@ -160,12 +160,17 @@ class APIContractTests(unittest.TestCase):
             check(name, valid, True)
             check(name, invalid, False)
 
-    def test_values_has_an_optional_parameter_scope_without_an_all_token(self):
+    def test_values_has_optional_parameter_scope_and_type_sets_without_an_all_token(self):
+        from dashboard.values import PARAMETER_SCOPES, PARAMETER_TYPES
         operation = self.spec['paths']['/api/v1/executions/{id}/values']['get']
         parameters = [self.resolve(p['$ref']) for p in operation['parameters']]
-        scope = next(p for p in parameters if p['name'] == 'scope')
-        self.assertEqual((scope['in'], scope['required']), ('query', False))
-        self.assertEqual(scope['schema'], {'type': 'string', 'enum': ['project', 'package', 'system']})
+        for name, vocabulary in (('scope', list(PARAMETER_SCOPES)), ('sql_type', list(PARAMETER_TYPES))):
+            with self.subTest(name=name):
+                selection = next(p for p in parameters if p['name'] == name)
+                self.assertEqual((selection['in'], selection['required'], selection['style'], selection['explode']),
+                                 ('query', False, 'form', False))
+                self.assertEqual(selection['schema'], {'type': 'array', 'items': {'type': 'string', 'enum': vocabulary},
+                                                       'minItems': 1, 'maxItems': len(vocabulary), 'uniqueItems': True})
         self.assertIn('400', operation['responses'])
 
     def test_the_browser_test_copy_of_the_examples_is_current(self):

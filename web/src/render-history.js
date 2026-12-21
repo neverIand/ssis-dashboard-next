@@ -52,6 +52,16 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
     };
     const chart = view.own(mountHistoryChart(root, { metadata, remember: rememberChart, openExecution }));
     let appliedStatus = null, commitOnClose = true, presetPointer = false, headerPointer = false;
+    // A preset press on an open popover dismisses it before the click: the draft is kept for that one press
+    // (presetPress). Its click applies the preset, or, refused during a read, reopens the popover with the draft
+    // (reopening lets it open during the read). A press that ends without its click, a new press, Escape or a change of
+    // query, scope or visibility (filters() below) gives the boxes back the applied statuses.
+    let presetPress = null, reopening = false;
+    const dropPresetPress = () => {
+      const press = presetPress;
+      presetPress = null; presetPointer = false;
+      if (press?.kept) restoreChoices();
+    };
     let shownQuery = null, shownScope = null, unscoped = false;
     const sortHeader = target => historySorts.some(item => get(`header-${item.key}`)?.contains(target));
     const commitPending = () => {
@@ -174,43 +184,63 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
     function positionStatuses() {
       if (statusesOpen()) positionPopover(statusOptions, custom);
     }
+    const refusal = 'Choose at least one history status.';
     listen(statusOptions, 'beforetoggle', event => {
       if (event.newState === 'open') {
-        if (view.busy || panel.hidden) { event.preventDefault(); return; }
+        if ((view.busy && !reopening) || panel.hidden) { event.preventDefault(); return; }
         presetPointer = false;
         return;
       }
       const commit = commitOnClose && !presetPointer, deferred = headerPointer;
+      if (presetPointer && presetPress && commitOnClose && !panel.hidden) {
+        commitOnClose = true; presetPointer = headerPointer = false; presetPress.kept = true;
+        return;
+      }
       commitOnClose = true; presetPointer = headerPointer = false;
       const status = [...choices].filter(([, input]) => input.checked).map(([code]) => code).join(',');
       if (!commit || view.busy || unscoped) restoreChoices();
       else if (!status) {
         restoreChoices();
-        notice.textContent = 'Choose at least one history status.';
-      } else if (status !== appliedStatus) {
+        notice.textContent = refusal;
+      } else {
+        // A valid choice, sent or unchanged, ends a refusal's note.
+        if (notice.textContent === refusal) notice.textContent = '';
+        if (status === appliedStatus) return;
         if (deferred) pendingStatus = status;
         else actions.order({ status });
       }
     });
     listen(statusOptions, 'toggle', positionStatuses);
-    listen(statusOptions, 'keydown', (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeStatuses({ commit: false, focus: true });
-      }
-    });
     listen(document, 'pointerdown', (event) => {
       // A draft is held for one press: one left from a press that ended without a click goes out alone first.
       commitPending();
-      presetPointer = statusesOpen() && [...presets.values()].some(({ button }) => button.contains(event.target));
+      dropPresetPress();
+      const preset = statusesOpen() ? [...presets.values()].find(({ button }) => button.contains(event.target)) : undefined;
+      presetPress = preset ? { button: preset.button, kept: false } : null;
+      presetPointer = presetPress !== null;
       headerPointer = (event.button ?? 0) === 0 && statusesOpen() && sortHeader(event.target);
     });
     // The press ends here: the header's own click handler ran first and took the draft; any other click (a press
     // dragged off the header, or an order the busy table refused) sends it alone, and keyboard focus closes the
     // popover again.
-    const pressEnded = () => { headerPointer = presetPointer = false; commitPending(); };
+    const pressEnded = () => {
+      headerPointer = false;
+      dropPresetPress();   // the preset's own click handler ran first and took its press; this one never clicked
+      commitPending();
+    };
     for (const type of ['pointercancel', 'click', 'auxclick']) listen(document, type, pressEnded);
-    listen(document, 'keydown', pressEnded);
+    // Escape discards the draft wherever the focus is while the popover is open (focus may move back to Custom and
+    // leave it open); the browser's own close request would otherwise close it as a light dismiss, which sends.
+    listen(document, 'keydown', (event) => {
+      if (event.key === 'Escape' && (statusesOpen() || pendingStatus !== null)) {
+        headerPointer = false; dropPresetPress();
+        if (statusesOpen()) { event.preventDefault(); closeStatuses({ commit: false, focus: true }); }
+        // A draft held for a header press is dropped, and the focus goes back to Custom as for an open popover.
+        if (pendingStatus !== null) { pendingStatus = null; restoreChoices(); custom.focus({ preventScroll: true }); }
+        return;
+      }
+      pressEnded();
+    });
     listen(document, 'focusin', (event) => {
       if (!presetPointer && !headerPointer && !statusOptions.contains(event.target) && !custom.contains(event.target)) {
         closeStatuses();
@@ -219,16 +249,27 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
     listen(document.defaultView, 'resize', positionStatuses);
     listen(document, 'scroll', positionStatuses);
     for (const { button, status } of presets.values()) listen(button, 'click', () => {
-      if (view.busy || panel.hidden) return;
+      const press = presetPress?.button === button ? presetPress : null;
+      if (press) presetPress = null;
+      if (view.busy || panel.hidden) {
+        if (press?.kept && !panel.hidden && !unscoped) {
+          reopening = true;
+          try { statusOptions.showPopover(); } finally { reopening = false; }
+        } else if (press?.kept) restoreChoices();
+        return;
+      }
       closeStatuses({ commit: false });
       button.focus({ preventScroll: true });
       for (const [code, input] of choices) input.checked = status.split(',').includes(code);
       notice.textContent = '';
       if (status !== appliedStatus) actions.order({ status });
     });
+    // Custom pressed during a read leaves the open popover and its draft as they are (Custom waits, as Apply does).
+    listen(custom, 'click', (event) => { if (view.busy && statusesOpen()) event.preventDefault(); });
     listen(form, 'submit', (event) => {
       event.preventDefault();
-      closeStatuses({ focus: true });
+      // Apply is marked busy during a read: the popover stays open with its draft until the read ends.
+      if (!view.busy && !panel.hidden) closeStatuses({ focus: true });
     });
     return {
       paintRow,
@@ -252,8 +293,9 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       filters(state, scope) {
         // A header press under way, or the draft it holds, belongs to the query and package scope on view when it began:
         // another one, or a hidden panel, ends it and drops the draft.
-        if ((pendingStatus !== null || headerPointer) && (panel.hidden || state.query !== shownQuery || scope !== shownScope)) {
-          pendingStatus = null; headerPointer = false; restoreChoices();
+        if ((pendingStatus !== null || headerPointer || presetPress !== null)
+            && (panel.hidden || state.query !== shownQuery || scope !== shownScope)) {
+          pendingStatus = null; headerPointer = false; presetPress = null; presetPointer = false; restoreChoices();
         } else if (state.unscoped) restoreChoices();   // without a scope no draft can apply: the boxes show the applied statuses
         shownQuery = state.query; shownScope = scope; unscoped = state.unscoped === true;
         if (appliedStatus !== state.query.status) {

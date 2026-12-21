@@ -421,10 +421,18 @@ test('Custom status popover applies exactly once on close; Escape cancels and re
   assert.equal(dom.get('history-custom').getAttribute('aria-pressed'), 'true');
   assert.equal(dom.document.activeElement, dom.get('history-custom'));
   clickNode(dom.get('history-custom')); chooseStatuses(dom, ['2']);
-  const event = dispatch(dom.get('history-status-options'), 'keydown', dom.document.activeElement, 'Escape');
+  // Escape reaches the document from wherever the focus is (this DOM double does not bubble).
+  const event = dispatch(dom.document, 'keydown', dom.document.activeElement, 'Escape');
   assert.equal(event.defaultPrevented, true); assert.equal(dom.calls.length, count + 1);
   assert.equal(!dom.get('history-status-options').matches(':popover-open'), true);
   assert.equal(dom.document.activeElement, dom.get('history-custom'));
+  assert.deepEqual(dom.get('history-choices').children.filter(label => label.firstChild.checked).map(label => label.firstChild.value), ['4', '7']);
+  // With the focus moved back to Custom and the popover still open, Escape still discards the draft.
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['2']); dom.get('history-custom').focus();
+  assert.equal(dom.get('history-status-options').matches(':popover-open'), true);
+  assert.equal(dispatch(dom.document, 'keydown', dom.get('history-custom'), 'Escape').defaultPrevented, true); await flush();
+  assert.equal(dom.get('history-status-options').matches(':popover-open'), false);
+  assert.equal(dom.calls.length, count + 1);
   assert.deepEqual(dom.get('history-choices').children.filter(label => label.firstChild.checked).map(label => label.firstChild.value), ['4', '7']);
 });
 
@@ -580,4 +588,64 @@ test('busy refresh preserves icon names/focus, and closing Custom cannot dispatc
   clickNode(dom.get('detail-poll-toggle'));
   assert.equal(dom.get('detail-poll-toggle').getAttribute('aria-label'), 'Resume auto refresh');
   assert.equal(dom.get('detail-poll-toggle').title, 'Resume auto refresh');
+});
+
+test('Apply does nothing while a read runs, a valid Apply clears a refusal note, and Escape returns a held draft to Custom', async t => {
+  const wait = deferred(); let slow = false;
+  const dom = historyTabScreen(t, { response: () => runningDetailResponse('17'), read: () => slow ? wait.promise : historyPage() }); await flush();
+  const popover = dom.get('history-status-options'), custom = dom.get('history-custom');
+  const checked = () => dom.get('history-choices').children.filter(label => label.firstChild.checked).map(label => label.firstChild.value);
+  const applied = checked();
+  clickNode(custom); chooseStatuses(dom, ['4']);
+  slow = true; clickNode(dom.get('detail-refresh')); await flush();
+  const count = dom.calls.length;
+  dom.get('history-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush();
+  assert.equal(popover.matches(':popover-open'), true, 'busy Apply keeps the popover and its draft');
+  assert.deepEqual(checked(), ['4']); assert.equal(dom.calls.length, count);
+  wait.resolve(historyPage()); await flush(); slow = false;
+  // A refusal, then an unchanged valid choice: the note goes and nothing is sent.
+  chooseStatuses(dom, []); dom.get('history-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush();
+  assert.match(dom.get('history-notice').textContent, /at least one/);
+  clickNode(custom); dom.get('history-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush();
+  assert.equal(dom.get('history-notice').textContent, ''); assert.equal(dom.calls.length, count);
+  // A draft held for a header press: Escape drops it and the focus returns to Custom.
+  const header = dom.get('history-header-execution_id');
+  clickNode(custom); chooseStatuses(dom, ['4']);
+  dispatch(dom.document, 'pointerdown', header); popover.hidePopover(); await flush();
+  header.focus(); dispatch(dom.document, 'keydown', header, 'Escape'); await flush();
+  assert.equal(dom.document.activeElement, custom); assert.deepEqual(checked(), applied);
+  dispatch(dom.document, 'click', dom.get('history-table')); await flush();
+  assert.equal(dom.calls.length, count, 'a later click sends nothing');
+});
+
+test('during a read, Custom and a refused preset keep the open draft; Apply sends it after the read', async t => {
+  let wait = deferred(), slow = false;
+  const dom = historyTabScreen(t, { response: () => runningDetailResponse('17'), read: () => slow ? wait.promise : historyPage() }); await flush();
+  const popover = dom.get('history-status-options'), custom = dom.get('history-custom');
+  const checked = () => dom.get('history-choices').children.filter(label => label.firstChild.checked).map(label => label.firstChild.value);
+  const press = node => node.dispatchEvent(new Event('click', { cancelable: true }));
+  clickNode(custom); chooseStatuses(dom, ['4']);
+  slow = true; clickNode(dom.get('detail-refresh')); await flush();
+  const count = dom.calls.length;
+  press(custom); await flush();
+  assert.equal(popover.matches(':popover-open'), true, 'Custom during a read leaves the popover open');
+  assert.deepEqual(checked(), ['4']);
+  const running = dom.get('history-presets').children.find(button => button.dataset.historyPreset === 'running');
+  dispatch(dom.document, 'pointerdown', running); popover.hidePopover();
+  clickNode(running); dispatch(dom.document, 'click', running); await flush();
+  assert.equal(popover.matches(':popover-open'), true, 'the refused preset reopens the popover with its draft');
+  assert.deepEqual(checked(), ['4']); assert.equal(dom.calls.length, count);
+  // The reopened draft itself goes out with Apply once the read ends.
+  wait.resolve(historyPage()); await flush(); slow = false;
+  assert.equal(popover.matches(':popover-open'), true); assert.deepEqual(checked(), ['4']);
+  dom.get('history-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush();
+  assert.equal(dom.calls.length, count + 1); assert.equal(dom.calls.at(-1).params.status, '4');
+  // A preset press that never clicks (dragged away) gives the boxes back their applied statuses.
+  wait = deferred(); slow = true;
+  clickNode(custom); chooseStatuses(dom, ['6']);
+  clickNode(dom.get('detail-refresh')); await flush();
+  dispatch(dom.document, 'pointerdown', running); popover.hidePopover();
+  dispatch(dom.document, 'pointercancel', running); await flush();
+  assert.equal(popover.matches(':popover-open'), false); assert.deepEqual(checked(), ['4']);
+  wait.resolve(historyPage()); await flush();
 });

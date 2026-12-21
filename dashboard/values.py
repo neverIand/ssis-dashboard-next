@@ -7,11 +7,23 @@ from dashboard.timestamps import utc_now
 from dashboard.validation import InvalidInput
 
 
-QUERY_PARAMETERS = ('limit', 'cursor', 'section', 'scope', 'sort', 'direction')
+QUERY_PARAMETERS = ('limit', 'cursor', 'section', 'scope', 'sql_type', 'sort', 'direction')
 SECTIONS = {'parameters': 'execution_parameter_id', 'overrides': 'property_id'}
 # Parameters sort by scope (object type) or name, overrides by property ID or path; the ID breaks ties.
 SORTS = {'parameters': ('object_type', 'name'), 'overrides': ('property_id', 'property_path')}
 PARAMETER_SCOPES = {name: code for code, name in wire.PARAMETER_OBJECT_TYPES.items()}
+# The SQL's scope and type masks: one bit per known scope (by code) and per SSIS parameter data type (by name).
+SCOPE_BITS = {20: 1, 30: 2, 50: 4}
+PARAMETER_TYPES = ('Boolean', 'Byte', 'DateTime', 'Decimal', 'Double', 'Int16', 'Int32', 'Int64', 'SByte', 'Single',
+                   'String', 'UInt32', 'UInt64')
+
+
+def _selection(value, vocabulary, label):
+    """A comma-separated set of known tokens, without spaces, duplicates or empty elements, in vocabulary order."""
+    tokens = value.split(',') if isinstance(value, str) else []
+    if not tokens or len(tokens) != len(set(tokens)) or any(token not in vocabulary for token in tokens):
+        raise InvalidInput(f'Unsupported parameter {label}.')
+    return tuple(token for token in vocabulary if token in tokens)
 
 
 def _display(row, *, permitted):
@@ -50,10 +62,12 @@ def _serialize(row, section, upper, config):
 def value_page(value, values, config):
     now = utc_now()
     section = values.get('section', 'parameters')
-    parameter_scope = values.get('scope')
-    if 'scope' in values and (section != 'parameters' or parameter_scope not in PARAMETER_SCOPES):
-        raise InvalidInput('Unsupported parameter scope.')
-    object_type = PARAMETER_SCOPES.get(parameter_scope)
+    for name, label in (('scope', 'scope'), ('sql_type', 'type')):
+        if name in values and section != 'parameters':
+            raise InvalidInput(f'Unsupported parameter {label}.')
+    scopes = _selection(values['scope'], tuple(PARAMETER_SCOPES), 'scope') if 'scope' in values else ()
+    types = _selection(values['sql_type'], PARAMETER_TYPES, 'type') if 'sql_type' in values else ()
+    scope_codes = {PARAMETER_SCOPES[scope] for scope in scopes}
     with paging.cursor_inputs(values):
         identifier = inputs.identifier(value)
         if section not in SECTIONS:
@@ -69,8 +83,11 @@ def value_page(value, values, config):
             # The default order keeps the selection earlier versions bound, so their cursors still continue.
             if (sort, direction) != ('object_type', 'asc'):
                 bound_selection['direction'] = direction
-            if parameter_scope is not None:
-                bound_selection['scope'] = parameter_scope
+            # One scope binds its token as earlier versions did, so their cursors still continue.
+            if scopes:
+                bound_selection['scope'] = ','.join(scopes)
+            if types:
+                bound_selection['sql_type'] = ','.join(types)
         elif (sort, direction) != (default_sort, 'asc'):
             # Overrides bound no order before their sorts; the default keeps that selection, so its cursors continue.
             bound_selection.update(order=[sort, 'property_id'], direction=direction)
@@ -88,7 +105,7 @@ def value_page(value, values, config):
             if section == 'parameters' and sort == 'object_type':
                 last_type = key[0]
                 if (type(last_type) is not int or not -32768 <= last_type <= 32767
-                        or object_type is not None and last_type != object_type):
+                        or scope_codes and last_type not in scope_codes):
                     raise cursors.InvalidCursor()
             elif section == 'parameters':
                 last_name = key[0]
@@ -106,20 +123,28 @@ def value_page(value, values, config):
     if upper is not None:
         parameters = (identifier, limit + 1, upper)
         if section == 'parameters':
-            parameters += (last_type, last_name, last, object_type, int(sort == 'name'), int(direction == 'desc'))
+            parameters += (last_type, last_name, last,
+                           sum(SCOPE_BITS[code] for code in scope_codes) if scopes else None,
+                           int(sort == 'name'), int(direction == 'desc'))
+            if types:
+                # A type selection has its own statements, so pages without one keep their covered seeks.
+                parameters += (sum(1 << PARAMETER_TYPES.index(name) for name in types),)
         if section == 'overrides':
             parameters += (last, int(config['API_OVERRIDE_VALUES_ENABLED']), int(sort == 'property_path'),
                            int(direction == 'desc'))
         # A path page continues from the last row's path, which the SQL reads by its ID (paths stay out of cursors).
         rows, anchor_missing = paging.observation_rows(
-            query('api-values-' + section + '-page.sql', parameters), limit=limit, execution_id=value,
+            query('api-values-' + section + ('-typed' if types else '') + '-page.sql', parameters),
+            limit=limit, execution_id=value,
             identity=identity, label='values', flag='anchor_missing' if section == 'overrides' else None)
         if anchor_missing:
             if state is None or sort != 'property_path' or rows:
                 raise ValueError('Unexpected override anchor.')
             raise cursors.InvalidCursor(expired=True)
-    if object_type is not None and any(row['object_type'] != object_type for row in rows):
+    if scopes and any(row['object_type'] not in scope_codes for row in rows):
         raise ValueError('Unexpected parameter scope.')
+    if types and any(row['sql_type'] not in types for row in rows):
+        raise ValueError('Unexpected parameter type.')
     serialized = paging.unique([_serialize(row, section, upper, config) for row in rows], identity,
                                'Duplicate value ID.')
     has_more = len(serialized) > limit

@@ -13,7 +13,7 @@ from werkzeug.exceptions import NotFound
 from dashboard.db import execute_query as real_execute_query
 from dashboard import create_app, cursors
 from dashboard.timestamps import Timestamp, TICKS_PER_SECOND, parse_timestamp
-from dashboard.values import SECTIONS
+from dashboard.values import PARAMETER_TYPES as VALUE_TYPES, SECTIONS
 from tests import test_api_contract as contract_tests
 from tests.test_db import ConnectionFixture
 from tests.test_executions import execution
@@ -56,12 +56,18 @@ class ValueTests(unittest.TestCase):
         if section == 'parameters':
             # The SQL's four fixed orders: scope or name (case-insensitive here, as a CI catalog collation), each
             # with the ID as tie-break, ascending or descending.
-            last_type, last_name, last, object_type, by_name, descending = seek
+            # A type selection runs its own file with one more parameter, the type mask.
+            last_type, last_name, last, scopes, by_name, descending, *typed = seek
+            self.assertEqual(resource, f'api-values-parameters{"-typed" if typed else ""}-page.sql')
+            types = typed[0] if typed else None
+            scope_bits, type_names = {20: 1, 30: 2, 50: 4}, VALUE_TYPES
             key = ((lambda r: (r['name'].casefold(), r[identity])) if by_name
                    else (lambda r: (r['object_type'], r[identity])))
             after = None if last is None else ((last_name.casefold(), last) if by_name else (last_type, last))
             selected = sorted((r for r in source if r[identity] <= upper
-                               and (object_type is None or r['object_type'] == object_type)
+                               and (scopes is None or scope_bits.get(r['object_type'], 0) & scopes)
+                               and (types is None or r['sql_type'] in type_names
+                                    and 1 << type_names.index(r['sql_type']) & types)
                                and (after is None or (key(r) < after if descending else key(r) > after))),
                               key=key, reverse=bool(descending))[:take]
         else:
@@ -167,7 +173,7 @@ class ValueTests(unittest.TestCase):
                     last = next(item for item in page['data'] if item['execution_parameter_id'] == key[1])
                     self.assertEqual(key[0], last['name'] if sort == 'name' else last['object_type']['code'])
                     page = self.page({**values, 'cursor': page['meta']['next_cursor']})
-                    by_name, descending = self.query.call_args.args[1][-2:]
+                    by_name, descending = self.query.call_args.args[1][7:9]
                     self.assertEqual((by_name, descending), (int(sort == 'name'), int(direction == 'desc')))
                 self.assertEqual(seen, expected)
         # A cursor belongs to its order: another sort or direction refuses it before any catalog work.
@@ -296,15 +302,16 @@ class ValueTests(unittest.TestCase):
                                    for i, code in enumerate((30, 20, 50, 20, 30, 50, 32767), 1)]
         self.assertEqual([r['object_type']['name'] for r in self.page()['data']],
                          ['project', 'project', 'package', 'package', 'system', 'system', 'unknown'])
-        for scope, code, expected in (('project', 20, ['2', '4']), ('package', 30, ['1', '5']), ('system', 50, ['3', '6'])):
+        for scope, code, mask, expected in (('project', 20, 1, ['2', '4']), ('package', 30, 2, ['1', '5']),
+                                            ('system', 50, 4, ['3', '6'])):
             with self.subTest(scope=scope):
                 values = {'limit': '1', 'scope': scope}
                 first = self.page(values)
-                self.assertEqual(self.query.call_args.args[1], (42, 2, 7, None, None, None, code, 0, 0))
+                self.assertEqual(self.query.call_args.args[1], (42, 2, 7, None, None, None, mask, 0, 0))
                 self.rows['parameters'].append(row(identifier=8, object_type=code))
                 second = self.page({**values, 'cursor': first['meta']['next_cursor']})
                 self.rows['parameters'].pop()
-                self.assertEqual(self.query.call_args.args[1], (42, 2, 7, code, None, int(expected[0]), code, 0, 0))
+                self.assertEqual(self.query.call_args.args[1], (42, 2, 7, code, None, int(expected[0]), mask, 0, 0))
                 self.assertEqual([r['execution_parameter_id'] for r in first['data'] + second['data']], expected)
                 self.assertEqual(second['meta']['upper_id'], '7')
                 self.assertFalse(second['meta']['has_more'])
@@ -327,6 +334,104 @@ class ValueTests(unittest.TestCase):
             if selected:
                 state = {**self.payload(first), 'sort_key': [0, first['data'][0]['execution_parameter_id']]}
                 self.invalid_cursor({'limit': '1', **selected, 'cursor': cursors.seal(state)})
+
+    def test_several_scopes_and_types_filter_keys_in_both_orders(self):
+        # Unknown scopes and types are left out of any selection, and the masks keep the scopes between the chosen ones out.
+        spec = ((20, 'String'), (30, 'Int32'), (50, 'Boolean'), (20, 'Int32'), (30, 'String'), (50, 'String'),
+                (32767, 'String'), (20, 'Object'), (50, 'Int32'))
+        self.rows['parameters'] = [row(identifier=i, object_type=code, sql_type=kind, name=f'p{10 - i}')
+                                   for i, (code, kind) in enumerate(spec, 1)]
+        cases = (({'scope': 'project,system'}, 5, None, ['1', '4', '8', '3', '6', '9']),
+                 ({'scope': 'system,project'}, 5, None, ['1', '4', '8', '3', '6', '9']),
+                 ({'sql_type': 'String,Int32'}, None, 64 | 1024, ['1', '4', '2', '5', '6', '9', '7']),
+                 ({'scope': 'package,system', 'sql_type': 'String'}, 6, 1024, ['5', '6']),
+                 ({'sql_type': 'Boolean'}, None, 1, ['3']))
+        for selected, scopes, types, expected in cases:
+            for sort, direction in (('object_type', 'asc'), ('object_type', 'desc'), ('name', 'asc')):
+                with self.subTest(selected=selected, sort=sort, direction=direction):
+                    values = {'limit': '1', 'sort': sort, 'direction': direction, **selected}
+                    page, seen = self.page(values), []
+                    while True:
+                        self.assertEqual(self.query.call_args.args[1][6], scopes)
+                        self.assertEqual(self.query.call_args.args[1][9:], () if types is None else (types,))
+                        seen += [item['execution_parameter_id'] for item in page['data']]
+                        if not page['meta']['has_more']:
+                            break
+                        page = self.page({**values, 'cursor': page['meta']['next_cursor']})
+                    order = {('object_type', 'asc'): expected,
+                             ('object_type', 'desc'): sorted(expected, key=lambda i: (spec[int(i) - 1][0], int(i)), reverse=True),
+                             ('name', 'asc'): sorted(expected, key=int, reverse=True)}[sort, direction]
+                    self.assertEqual(seen, order)
+
+    def test_scope_and_type_selections_bind_canonically_into_cursors(self):
+        self.rows['parameters'] = [row(identifier=i, object_type=code, sql_type=kind)
+                                   for i, (code, kind) in enumerate(((20, 'String'), (50, 'Int32')) * 3, 1)]
+        first = self.page({'limit': '1', 'scope': 'system,project', 'sql_type': 'String,Int32'})
+        # Another spelling of the same sets continues; another set, or none, refuses the cursor before any SQL.
+        token = first['meta']['next_cursor']
+        self.page({'limit': '1', 'scope': 'project,system', 'sql_type': 'Int32,String', 'cursor': token})
+        for values in ({'scope': 'project,system'}, {'sql_type': 'Int32,String'}, {},
+                       {'scope': 'project', 'sql_type': 'Int32,String'}, {'scope': 'project,system', 'sql_type': 'String'},
+                       {'scope': 'project,package,system', 'sql_type': 'Int32,String'}):
+            with self.subTest(values=values):
+                self.invalid_cursor({'limit': '1', **values, 'cursor': token})
+        # A cursor whose last scope is outside the selection is refused.
+        state = {**self.payload(first), 'sort_key': [30, first['data'][0]['execution_parameter_id']]}
+        self.invalid_cursor({'limit': '1', 'scope': 'project,system', 'sql_type': 'String,Int32', 'cursor': cursors.seal(state)})
+
+    def test_rows_outside_the_selected_scopes_or_types_fail_safely(self):
+        self.query.side_effect = lambda resource, *a, **kw: ({'upper_id': 2} if resource.endswith('fence.sql')
+                                                             else self.rows['parameters'])
+        for values, change in (({'scope': 'project,system'}, {'object_type': 30}),
+                               ({'scope': 'project,system'}, {'object_type': 32767}),
+                               ({'sql_type': 'Int32'}, {'sql_type': 'String'}),
+                               ({'sql_type': 'String'}, {'sql_type': 'string'})):
+            with self.subTest(values=values, change=change):
+                self.rows['parameters'] = [row(**change)]
+                with self.assertLogs(self.app.logger, level='ERROR'):
+                    self.assertEqual(self.get(values).status_code, 500)
+            # The look-ahead row is checked too, though it is never shown: a page of one with a bad second row.
+            with self.subTest(values=values, change=change, lookahead=True):
+                good = {'object_type': 20} if 'scope' in values else {'sql_type': values['sql_type']}
+                self.rows['parameters'] = [row(identifier=1, **good), row(identifier=2, **change)]
+                with self.assertLogs(self.app.logger, level='ERROR'):
+                    self.assertEqual(self.get({**values, 'limit': '1'}).status_code, 500)
+
+    def test_cursors_bound_before_scope_and_type_sets_continue_in_every_order(self):
+        # The selection earlier versions bound, written out: a direction except for the default order, and a single
+        # scope's token. A cursor sealed with it must continue, so a page open across the upgrade keeps paging.
+        self.rows['parameters'] = [row(identifier=i, object_type=code, name=f'p{i}')
+                                   for i, code in enumerate((20, 30, 50) * 2, 1)]
+        for sort, direction in (('object_type', 'asc'), ('object_type', 'desc'), ('name', 'asc'), ('name', 'desc')):
+            for scope in (None, 'project', 'package', 'system'):
+                with self.subTest(sort=sort, direction=direction, scope=scope):
+                    values = {'limit': '1', 'sort': sort, 'direction': direction, **({'scope': scope} if scope else {})}
+                    first = self.page(values)
+                    earlier = {'execution_id': '42', 'section': 'parameters', 'limit': 1,
+                               'order': [sort, 'execution_parameter_id']}
+                    if (sort, direction) != ('object_type', 'asc'):
+                        earlier['direction'] = direction
+                    if scope:
+                        earlier['scope'] = scope
+                    state = self.payload(first)
+                    self.assertEqual(state['selection'], cursors.digest(earlier))
+                    second = self.page({**values, 'cursor': cursors.seal({**state, 'selection': cursors.digest(earlier)})})
+                    self.assertNotEqual(second['data'][0]['execution_parameter_id'], first['data'][0]['execution_parameter_id'])
+
+    def test_invalid_parameter_types_have_the_safe_input_error_without_sql(self):
+        for value in ('', 'string', 'STRING', 'Int32,Int32', 'Int32,', ',Int32', 'Int32, String', ' Int32', 'Object',
+                      'all', 'String,unknown'):
+            with self.subTest(value=value):
+                response = self.get({'sql_type': value})
+                self.assertEqual((response.status_code, response.json['code']), (400, 'invalid_input'))
+                self.contract.validator('Problem').validate(response.json)
+        for values in ({'section': 'overrides', 'sql_type': 'String'}, [('sql_type', 'String'), ('sql_type', 'Int32')],
+                       {'scope': 'project,project'}, {'scope': 'project,'}, {'scope': 'project, system'}):
+            with self.subTest(values=values):
+                response = self.get(values)
+                self.assertEqual((response.status_code, response.json['code']), (400, 'invalid_input'))
+        self.visible.assert_not_called()
+        self.query.assert_not_called()
 
     def test_invalid_parameter_scopes_have_the_safe_input_error_without_sql(self):
         for values in ({'scope': scope} for scope in ('', 'all', 'system ', 'Project', '20', 'unknown')):
@@ -556,7 +661,8 @@ class ValueTests(unittest.TestCase):
         from dashboard.inspection import visible_execution
         self.visible.side_effect = visible_execution
         self.query.side_effect = execute_query
-        for section, scope in (('parameters', None), ('parameters', 'package'), ('overrides', None)):
+        for section, scope, sql_type in (('parameters', None, None), ('parameters', 'package', None),
+                                         ('parameters', 'package', 'String'), ('overrides', None, None)):
             records = [execution(42, logging_rows=1), {'upper_id':1}, row(section)]
             connections, cursors_used = [], []
             for record in records:
@@ -567,7 +673,8 @@ class ValueTests(unittest.TestCase):
                 connections.append(ConnectionFixture(cursor, []))
                 cursors_used.append(cursor)
             self.connect.side_effect = connections
-            self.page({'section': section, **({'scope': scope} if scope else {})})
+            self.page({'section': section, **({'scope': scope} if scope else {}),
+                       **({'sql_type': sql_type} if sql_type else {})})
             for connection, cursor in zip(connections, cursors_used):
                 sql, parameters = cursor.execute.call_args.args
                 self.assertEqual(sql.count('?'), len(parameters))
@@ -576,7 +683,8 @@ class ValueTests(unittest.TestCase):
                 cursor.close.assert_called_once()
                 connection.close.assert_called_once()
             seek = (pyodbc.BinaryNull, 0, 0, 0) if section == 'overrides' else (
-                pyodbc.BinaryNull, pyodbc.BinaryNull, pyodbc.BinaryNull, 30 if scope else pyodbc.BinaryNull, 0, 0)
+                pyodbc.BinaryNull, pyodbc.BinaryNull, pyodbc.BinaryNull, 2 if scope else pyodbc.BinaryNull, 0, 0,
+                *((1024,) if sql_type else ()))
             expected = (42, 51, 1, *seek)
             self.assertEqual(cursors_used[-1].execute.call_args.args[1], expected)
 

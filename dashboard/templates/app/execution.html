@@ -116,9 +116,18 @@
                             <button type="button" data-parameters-scope-project aria-pressed="false">Project</button>
                             <button type="button" data-parameters-scope-package aria-pressed="false">Package</button>
                             <button type="button" data-parameters-scope-system aria-pressed="false">System</button>
+                            <button type="button" data-parameters-custom aria-pressed="false" aria-haspopup="dialog" popovertarget="parameters-filter-picker">Custom…</button>
                         </div>
                         <div class="toolbar-meta"><span class="inline-notice" data-parameters-notice role="status"></span><p class="inline-status" data-parameters-status role="status"></p><button type="button" class="button-quiet" data-parameters-retry hidden>Retry</button></div>
                         {{ pager('parameters', 'Parameter') }}
+                    </div>
+                    <div id="parameters-filter-picker" class="filter-popover parameter-filter-popover" data-parameters-filter-options role="dialog" aria-labelledby="parameters-filter-heading" popover="auto">
+                        <div class="popover-heading"><h2 id="parameters-filter-heading">Parameter filter</h2></div>
+                        <form data-parameters-filters>
+                            <fieldset class="status-options"><legend>Scope</legend><div class="parameter-choices" data-parameters-scope-choices></div></fieldset>
+                            <fieldset class="status-options"><legend>Type</legend><div class="choice-actions"><button type="button" class="button-quiet" data-parameters-types-all>All types</button><button type="button" class="button-quiet" data-parameters-types-none>No types</button></div><div class="parameter-choices parameter-types" data-parameters-type-choices></div></fieldset>
+                            <button type="submit" data-parameters-apply>Done</button>
+                        </form>
                     </div>
                     <div class="table-scroll" data-parameters-scroll role="region" aria-label="Parameters table" tabindex="0">
                         <table class="detail-table" data-parameters-table>

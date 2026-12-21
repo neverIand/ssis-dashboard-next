@@ -392,7 +392,7 @@ paths:
       operationId: listValues
       summary: One bounded parameter or property-override section
       description: Implemented in C6. Disabled by default; deny before SQL. Parameters page by object_type (the default) or
-        name, then execution_parameter_id, ascending by default or descending, and may filter by scope; overrides page by
+        name, then execution_parameter_id, ascending by default or descending, and may filter by scopes and data types; overrides page by
         property_id (the default) or property_path, then property_id, in either direction. Both select bounded keys before
         value projection and retain an ID upper-bound fence. Override values default to NULL/policy-redacted; sensitive values are
         always redacted in SQL and serialization. Original parameter type labels and display strings are preserved.
@@ -404,6 +404,7 @@ paths:
       - {$ref: '#/components/parameters/Cursor'}
       - {$ref: '#/components/parameters/Section'}
       - {$ref: '#/components/parameters/ParameterScope'}
+      - {$ref: '#/components/parameters/ParameterType'}
       - {$ref: '#/components/parameters/ValueSort'}
       - {$ref: '#/components/parameters/ValueDirection'}
       responses:
@@ -2409,11 +2410,37 @@ components:
       name: scope
       in: query
       required: false
-      description: Filter the parameters section to one object type. Omit to include all types, including unknown codes.
-        A continuation must keep the same scope. Any scope on the overrides section returns 400.
+      description: Filter the parameters section to the listed object types, comma-separated, without duplicates, spaces or
+        empty elements, in any order. Omit to include all types, including unknown codes, which no selection names.
+        A continuation must keep the same set. Any scope on the overrides section returns 400.
       schema:
-        type: string
-        enum: [project, package, system]
+        type: array
+        items:
+          type: string
+          enum: [project, package, system]
+        minItems: 1
+        maxItems: 3
+        uniqueItems: true
+      style: form
+      explode: false
+    ParameterType:
+      name: sql_type
+      in: query
+      required: false
+      description: Filter the parameters section to the listed SSIS data types (the rows' sql_type, matched exactly, case
+        and trailing spaces included), comma-separated, without duplicates, spaces or empty elements, in any order. Omit
+        to include every type, including ones outside this list. A continuation must keep the same set. Any sql_type on
+        the overrides section returns 400.
+      schema:
+        type: array
+        items:
+          type: string
+          enum: [Boolean, Byte, DateTime, Decimal, Double, Int16, Int32, Int64, SByte, Single, String, UInt32, UInt64]
+        minItems: 1
+        maxItems: 13
+        uniqueItems: true
+      style: form
+      explode: false
     ExecutionId:
       name: id
       in: path

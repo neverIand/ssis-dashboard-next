@@ -15,6 +15,7 @@ import pyodbc
 
 from dashboard import create_app
 from dashboard.db import load_query
+from dashboard.values import PARAMETER_TYPES
 
 
 CONFIG = os.environ.get('SSIS_DASHBOARD_NATIVE_TEST_CONFIG')
@@ -39,7 +40,7 @@ class ValueSQLTests(unittest.TestCase):
         names = [column[0] for column in self.cursor.description]
         return [dict(zip(names, row)) for row in self.cursor.fetchall()]
 
-    def insert_parameter(self, execution_id, scope, name=None):
+    def insert_parameter(self, execution_id, scope, name=None, data_type='String'):
         self.sequence += 1
         # Let IDENTITY allocate increasing IDs while scopes alternate. Values are
         # synthetic nonsensitive strings; never clone existing parameter values.
@@ -48,9 +49,9 @@ SET NOCOUNT ON;
 INSERT internal.execution_parameter_values
     (execution_id, object_type, parameter_data_type, parameter_name, parameter_value,
      sensitive, [required], value_set, runtime_override)
-VALUES (?, ?, N'String', ?, CONVERT(sql_variant, N'batch D fixture'), 0, 0, 1, 0);
+VALUES (?, ?, ?, ?, CONVERT(sql_variant, N'batch D fixture'), 0, 0, 1, 0);
 SELECT CONVERT(bigint, SCOPE_IDENTITY()) AS execution_parameter_id;
-""", (execution_id, scope, name if name is not None else f'{self.prefix}_{self.sequence}'))
+""", (execution_id, scope, data_type, name if name is not None else f'{self.prefix}_{self.sequence}'))
         return result[0]['execution_parameter_id']
 
     def keys(self, execution_id, upper):
@@ -60,12 +61,22 @@ WHERE execution_id = ? AND execution_parameter_id <= ?
 ORDER BY object_type, execution_parameter_id;
 """, (execution_id, upper))]
 
-    def page(self, execution_id, limit, upper, last=None, *, object_type=None, by_name=False, descending=False):
+    SCOPE_BITS = {20: 1, 30: 2, 50: 4}
+
+    def page(self, execution_id, limit, upper, last=None, *, object_type=None, by_name=False, descending=False,
+             scopes=None, types=None):
+        # object_type selects one known scope, scopes several (codes); types are SSIS type names (PARAMETER_TYPES).
         last_key, last_id = last if last is not None else (None, None)
         last_type, last_name = (None, last_key) if by_name else (last_key, None)
-        rows = self.rows(load_query('api-values-parameters-page.sql'),
-                         (execution_id, limit + 1, upper, last_type, last_name, last_id, object_type,
-                          int(by_name), int(descending)))
+        if object_type is not None:
+            scopes = {object_type}
+        # A type selection runs its own file with the type mask as one more parameter, as the API does.
+        rows = self.rows(load_query('api-values-parameters-page.sql' if types is None
+                                    else 'api-values-parameters-typed-page.sql'),
+                         (execution_id, limit + 1, upper, last_type, last_name, last_id,
+                          None if scopes is None else sum(self.SCOPE_BITS[code] for code in scopes),
+                          int(by_name), int(descending),
+                          *(() if types is None else (sum(1 << PARAMETER_TYPES.index(name) for name in types),))))
         self.assertLessEqual(len(rows), limit + 1)
         self.assertEqual({row['execution_id'] for row in rows}, {execution_id})
         if rows[0]['page_empty']:
@@ -74,8 +85,10 @@ ORDER BY object_type, execution_parameter_id;
             return []
         self.assertTrue(all(not row['page_empty'] for row in rows))
         self.assertTrue(all(row['value'] is None for row in rows if row['sensitive']))
-        if object_type is not None:
-            self.assertEqual({row['object_type'] for row in rows}, {object_type})
+        if scopes is not None:
+            self.assertLessEqual({row['object_type'] for row in rows}, set(scopes))
+        if types is not None:
+            self.assertLessEqual({row['sql_type'] for row in rows}, set(types))
         return rows
 
     def assert_walk(self, execution_id, limit, fence, rows, expected, later, *, object_type):
@@ -144,22 +157,24 @@ WHERE status IN (3, 4, 6, 7, 9) ORDER BY execution_id DESC;
             fence = self.rows(load_query('api-values-parameters-fence.sql'), (execution_id,))[0]['upper_id']
             later = [self.insert_parameter(execution_id, 30, stem + '_0')]
             # The smallint extremes have no scope after them in one direction (the statement's last-scope branch).
-            for by_name, descending, scope in itertools.product((True, False), (False, True), (None, 30, 20, 32767, -32768)):
+            # The unknown codes stay in the unfiltered walks; a selection names known scopes only.
+            for by_name, descending, scope in itertools.product((True, False), (False, True),
+                                                                (None, (30,), (20,), (20, 50), (50,))):
                 column = 'parameter_name' if by_name else 'object_type'
                 order = 'DESC' if descending else 'ASC'
                 expected = [(row['k'], row['execution_parameter_id']) for row in self.rows(f"""
-SELECT {column} AS k, execution_parameter_id FROM catalog.execution_parameter_values
-WHERE execution_id = ? AND execution_parameter_id <= ? AND (? IS NULL OR object_type = ?)
+SELECT {column} AS k, object_type AS t, execution_parameter_id FROM catalog.execution_parameter_values
+WHERE execution_id = ? AND execution_parameter_id <= ?
 ORDER BY {column} {order}, execution_parameter_id {order};
-""", (execution_id, fence, scope, scope))]
+""", (execution_id, fence)) if scope is None or row['t'] in scope]
                 if scope is not None:
-                    self.assertGreaterEqual(len(expected), 2 if abs(scope) > 32000 else 3)
+                    self.assertGreaterEqual(len(expected), 3)
                 for limit in (1, 2, 3):
                     with self.subTest(by_name=by_name, descending=descending, scope=scope, limit=limit):
                         actual, last = [], None
                         for _ in range(len(expected) + 2):
                             rows = self.page(execution_id, limit, fence, last, by_name=by_name,
-                                             descending=descending, object_type=scope)
+                                             descending=descending, scopes=scope)
                             actual += [(r['name'] if by_name else r['object_type'], r['execution_parameter_id'])
                                        for r in rows[:limit]]
                             if len(rows) <= limit:
@@ -171,6 +186,92 @@ ORDER BY {column} {order}, execution_parameter_id {order};
                         self.assertTrue({key[1] for key in actual}.isdisjoint(later))
         finally:
             self.cursor.execute('ROLLBACK TRANSACTION parameter_names;')
+        self.assertEqual(self.keys(execution_id, 2**63 - 1), baseline)
+
+    def test_parameter_scope_and_type_selections_walk_every_order(self):
+        executions = self.rows("""
+SELECT TOP (1) execution_id FROM catalog.executions
+WHERE status IN (3, 4, 6, 7, 9) ORDER BY execution_id DESC;
+""")
+        self.assertTrue(executions, 'The local SSISDB needs a completed visible execution for this test.')
+        execution_id = executions[0]['execution_id']
+        baseline = self.keys(execution_id, 2**63 - 1)
+        self.cursor.execute('SAVE TRANSACTION parameter_filters;')
+        try:
+            # Every known type in each known scope (but UInt64 in package, for an empty selection), interleaved by ID,
+            # plus spellings no selection matches: another case (equal under the catalog's CI collation, not under the
+            # filter's binary one), a trailing space and an unknown type; and unknown scopes at both smallint ends.
+            spellings = (*PARAMETER_TYPES, 'string', 'String ', 'Object')
+            fixture = []
+            for index, data_type in enumerate(spellings):
+                for scope in (20, 30, 50) if index % 2 else (50, 20, 30):
+                    if (scope, data_type) != (30, 'UInt64'):
+                        fixture.append(self.insert_parameter(execution_id, scope,
+                                                             f'{self.prefix}_{len(spellings) - index:02}', data_type))
+            fixture.append(self.insert_parameter(execution_id, 32767, self.prefix + '_u', 'String'))
+            fixture.append(self.insert_parameter(execution_id, -32768, self.prefix + '_v', 'Int32'))
+            fence = self.rows(load_query('api-values-parameters-fence.sql'), (execution_id,))[0]['upper_id']
+            later = [self.insert_parameter(execution_id, 20, self.prefix + '_0', 'String')]
+            catalog = self.rows("""
+SELECT object_type, parameter_data_type, parameter_name, execution_parameter_id FROM catalog.execution_parameter_values
+WHERE execution_id = ? AND execution_parameter_id <= ?;
+""", (execution_id, fence))
+            names = {row['execution_parameter_id']: row['parameter_name'] for row in catalog}
+            orders = {False: self.rows("""
+SELECT execution_parameter_id FROM catalog.execution_parameter_values WHERE execution_id = ? AND execution_parameter_id <= ?
+ORDER BY object_type, execution_parameter_id;
+""", (execution_id, fence)), True: self.rows("""
+SELECT execution_parameter_id FROM catalog.execution_parameter_values WHERE execution_id = ? AND execution_parameter_id <= ?
+ORDER BY parameter_name, execution_parameter_id;
+""", (execution_id, fence))}
+            kinds = {row['execution_parameter_id']: (row['object_type'], row['parameter_data_type']) for row in catalog}
+            # Each type bit alone (so two swapped bits fail), every non-empty scope mask with and without types, all
+            # types (the unknown ones stay out), and an empty selection; each with its walk's limits.
+            masks = [scopes for size in (1, 2, 3) for scopes in itertools.combinations((20, 30, 50), size)]
+            selections = ([((None, (name,)), (1, 4)) for name in PARAMETER_TYPES]
+                          + [((scopes, None), (4,)) for scopes in masks]
+                          + [((scopes, ('Int32', 'String')), (1,)) for scopes in masks]
+                          + [(((20, 30, 50), PARAMETER_TYPES), (4,)), (((20, 50), ('Byte', 'SByte', 'String')), (1, 4)),
+                             (((30,), ('UInt64',)), (1,)), ((None, None), (4,))])
+            for ((scopes, types), limits), by_name, descending in itertools.product(selections, (False, True), (False, True)):
+                ascending = [row['execution_parameter_id'] for row in orders[by_name]
+                             if (scopes is None or kinds[row['execution_parameter_id']][0] in scopes)
+                             and (types is None or kinds[row['execution_parameter_id']][1] in types)]
+                expected = ascending[::-1] if descending else ascending
+                # Package UInt64 has no fixture row: empty unless the catalog's own execution has one.
+                if (scopes, types) == ((30,), ('UInt64',)):
+                    self.assertTrue(set(expected).isdisjoint(fixture))
+                else:
+                    self.assertTrue(expected)
+                if types == ('Int32',) and scopes is None:
+                    self.assertIn(-32768, {kinds[key][0] for key in expected})
+                for limit in limits:
+                    with self.subTest(scopes=scopes, types=types, by_name=by_name, descending=descending, limit=limit):
+                        actual, last = [], None
+                        for _ in range(len(expected) + 2):
+                            rows = self.page(execution_id, limit, fence, last, by_name=by_name, descending=descending,
+                                             scopes=scopes, types=types)
+                            # Each page, look-ahead row included, is the next slice of the expected order.
+                            self.assertEqual([row['execution_parameter_id'] for row in rows],
+                                             expected[len(actual):len(actual) + limit + 1])
+                            actual += [row['execution_parameter_id'] for row in rows[:limit]]
+                            if len(rows) <= limit:
+                                break
+                            last = ((names[actual[-1]] if by_name else kinds[actual[-1]][0]), actual[-1])
+                        else:
+                            self.fail('Unbounded or non-progressing parameter cursor chain.')
+                        self.assertEqual(actual, expected)
+                        self.assertTrue(set(actual).isdisjoint(later))
+                        if actual:
+                            # A continuation from the last row finds nothing more.
+                            final = ((names[actual[-1]] if by_name else kinds[actual[-1]][0]), actual[-1])
+                            self.assertEqual(self.page(execution_id, limit, fence, final, by_name=by_name,
+                                                       descending=descending, scopes=scopes, types=types), [])
+                # A fence below every row gives each file's empty page whatever the catalog holds.
+                self.assertEqual(self.page(execution_id, 4, 0, by_name=by_name, descending=descending,
+                                           scopes=scopes, types=types), [])
+        finally:
+            self.cursor.execute('ROLLBACK TRANSACTION parameter_filters;')
         self.assertEqual(self.keys(execution_id, 2**63 - 1), baseline)
 
     SYNTHETIC = object()
