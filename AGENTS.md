@@ -18,6 +18,8 @@ For a full-project review by a newly released model, follow `docs/PROJECT_REVIEW
 
 For a stylesheet tidy with no visible change, `/css-tidy` (`.claude/skills/css-tidy/`) runs the survey, parsed-rule tests, browser computed-style comparison and review. Run it only when the user asks.
 
+To tidy and organise the tests without losing coverage, `/test-tidy` (`.claude/skills/test-tidy/`) surveys them, compares test inventories before and after, checks the changes with source mutations, and has the result reviewed. Run it only when the user asks.
+
 To clean up the ignored `.local` folder, `/local-tidy` (`.claude/skills/local-tidy/`) inventories it, keeps still-referenced evidence, archives finished tmp runs with a verified manifest and deletes them through `organize-local.py`. Run it only when the user asks.
 
 To release a new version, `/version-bump` (`.claude/skills/version-bump/`) sets it in every place the code, contract and README state it, retakes the README Overview screenshots from a synthetic preview, records it in PROGRESS and the roadmap, commits and tags the commit (annotated, `X.Y.Z`, message `X.Y.Z (stage)`). On the user's word it pushes the branch and tag to `origin` and creates the GitHub release with `gh`, marked as a pre-release while the stage is alpha or beta. Run it only when the user asks.

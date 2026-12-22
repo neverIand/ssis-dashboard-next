@@ -106,6 +106,7 @@ Since 4 November:
 | History name suggestions and `GET /api/v1/packages` | `802b500` |
 | Authored size reported only; packaged budget enforced (D6/Q3) | `ac854f0` |
 | `/css-tidy` and `/local-tidy` skills | `5a96abf`, `14e6764` |
+| `/test-tidy` skill: test survey, before/after inventory comparison and its self-test; no test changed yet. Codex gpt-6.2-sol: five rounds, the last accepting with two changes to one self-test; applied and committed without a sixth round on the user's word (`.local/reports/reviews/20261221-test-tidy-skill-sol/`), 22 December | — |
 | Test review before alpha: a similarity scan of all 1,355 test bodies found no duplicated case; the 12 tests the children, events and executables routes repeated now share one base, and test names lost their review IDs (R-20, begun in `244861a`). Python 628 and Node 845 unchanged; five source mutations caught; Codex gpt-6.2-sol accepted with changes, applied (`.local/reports/reviews/20261211-test-tidy-sol/`), 11 December | — |
 | Documentation compaction before alpha: closed acceptance records reduced to one line each (full text at `6197a34`), status paragraphs shortened | — |
 | Upstream hosting and IDE files removed (the user's choice, 11 December): the Ubuntu 16.04/Python 3.6 container files and their compose test, the IIS `web.config`, `.codeclimate.yml` and the Visual Studio project; hosting will add its own. Unused legacy assets stay | — |
@@ -120,7 +121,7 @@ Since 4 November:
 | Parameters filter by scope and type with a Custom popover ([results](ACCEPTANCE.md#earlier-results)); Done applies during a read, History's Apply waits (the user, 21 December) | `d2c1d43` |
 | Parameters pages convert only their own rows: one seek per page row instead of a scan with a permission check per parameter ([results](ACCEPTANCE.md#earlier-results)) | `13797be` |
 | Full review batches D and E and decision D1: failed runs in the synthetic preview keep a duration that fits their times, three copies of the cursor-key check are one helper, and the contract states the accepted paging gap when retention removes a chosen row. Codex gpt-6.2-sol accepted in round 2 (`.local/reports/reviews/20261221-review-d-e-sol/`), 22 December | `617e8ea` |
-| Dependency updates (full review, D2): click 8.5.1, PyYAML 6.0.5 (test tools; fixes CVE-2026-142207), Vite 8.4.5 with Rolldown 1.5.1, pip 26.3.1. The stylesheet is byte-identical and the scripts slightly smaller. Codex gpt-6.2-sol accepted with documentation changes, applied (`.local/reports/reviews/20261221-dependencies-sol/`), 22 December | — |
+| Dependency updates (full review, D2): click 8.5.1, PyYAML 6.0.5 (test tools; fixes CVE-2026-142207), Vite 8.4.5 with Rolldown 1.5.1, pip 26.3.1. The stylesheet is byte-identical and the scripts slightly smaller. Codex gpt-6.2-sol accepted with documentation changes, applied (`.local/reports/reviews/20261221-dependencies-sol/`), 22 December | `5d0bbed` |
 | Work before Phase 5: R-08 and Q7 (`c6cc559`), Q2 (`f2b4380`), code splitting (`42ace55`), load baseline, second documentation compaction | `539421d` through `d3b3d31` |
 
 Styling, layout and office-feedback rounds are not indexed; they are in Git and in `718fb00:docs/PROGRESS.md`.
