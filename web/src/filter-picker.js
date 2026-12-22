@@ -1,9 +1,16 @@
 import { positionPopover } from './ui.js';
 
+// The Reset beside a Custom… button, on view only while a custom filter is applied. Its focus goes back to Custom.
+export function showReset(reset, custom, shown) {
+  if (!shown && reset.ownerDocument.activeElement === reset) custom.focus({ preventScroll: true });
+  reset.hidden = !shown;
+}
+
 // A Custom… popover of choices beside a section table's filter presets (the Parameters tab). Its inputs hold a draft
 // of the applied filter: Done, a click outside or focus moving away sends it, during a read too (the new filter
 // replaces the read, as a preset's does); Escape, a preset or a hidden panel drops it and the inputs show the applied
-// filter again.
+// filter again. Its own tabindex="-1" keeps a press on its text or background inside it: the focus would otherwise go to
+// the page around it and close it.
 // A primary press on a sort header that closes the popover holds the draft for that header's order, so both go out
 // as one request; the draft lives until that press ends and never outlasts a change of query; Escape drops a held
 // draft too. History's status popover follows the same rules in its own code, except that History waits for a
@@ -53,9 +60,11 @@ export function mountFilterPicker(view, { popover, trigger, form, presets, sortH
   });
   listen(popover, 'toggle', position);
   listen(document, 'pointerdown', event => {
-    // A draft is held for one press: one left from a press that ended without a click goes out alone first.
-    commitPending();
-    presetPointer = open() && presets.some(button => button.contains(event.target));
+    // A draft is held for one press: one left from a press that ended without a click goes out alone first, unless this
+    // press is on a preset or Reset, whose click drops it.
+    const preset = presets.some(button => button.contains(event.target));
+    if (!preset) commitPending();
+    presetPointer = open() && preset;
     headerPointer = (event.button ?? 0) === 0 && open() && sortHeader(event.target);
   });
   // The press ends here: the header's own click handler ran first and took the draft; any other click (a press
@@ -98,8 +107,11 @@ export function mountFilterPicker(view, { popover, trigger, form, presets, sortH
       }
       shownQuery = state.query;
     },
-    // A preset closes the popover without sending its draft.
-    dismiss: () => close({ commit: false }),
+    // A preset closes the popover without sending its draft, or drops the one held for a header press.
+    dismiss() {
+      if (pending !== null) { pending = null; restore(); }
+      close({ commit: false });
+    },
     close,
     position,
     dispose() { pending = null; close({ commit: false }); },

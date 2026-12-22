@@ -626,6 +626,59 @@ test('Custom sends the chosen scopes and types; presets keep the types and Escap
   assert.equal(scopeButton(dom, 'all').getAttribute('aria-pressed'), 'true');
 });
 
+test('Reset shows while a custom filter is applied, and clears its scopes and types at once', async t => {
+  const dom = screen(t, async (resource, options) => filteredPage(resource, options));
+  await flush(); click(dom.get('parameters-toggle')); await flush();
+  const reset = dom.get('parameters-reset'), custom = dom.get('parameters-custom'), popover = dom.get('parameters-filter-options');
+  const submit = async () => { dom.get('parameters-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush(); };
+  assert.equal(reset.hidden, true);
+  click(scopeButton(dom, 'project')); await flush(); assert.equal(reset.hidden, true, 'a preset is not a custom filter');
+  for (const chosen of [{ types: ['String'] }, { scopes: ['package', 'system'] }]) {
+    click(custom); choose(dom, chosen); await submit();
+    assert.equal(reset.hidden, false);
+    // Pressed over an open draft, as a preset: the draft is not sent.
+    click(custom); choose(dom, { types: ['Int32'] });
+    const count = dom.calls.length;
+    pointer(dom, reset); popover.hidePopover(); click(reset); pointer(dom, reset, 'click'); await flush();
+    assert.equal(dom.calls.length, count + 1);
+    assert.deepEqual(dom.calls.at(-1).params, query);
+    assert.deepEqual([reset.hidden, dom.document.activeElement === custom, scopeButton(dom, 'all').getAttribute('aria-pressed')], [true, true, 'true']);
+    assert.ok([...dom.get('parameters-type-choices').children].every(label => label.firstChild.checked));
+  }
+});
+
+test('a press on the text or background of the filter leaves it open', async t => {
+  const dom = screen(t, async (resource, options) => filteredPage(resource, options));
+  await flush(); click(dom.get('parameters-toggle')); await flush();
+  const popover = dom.get('parameters-filter-options'), count = dom.calls.length;
+  click(dom.get('parameters-custom')); choose(dom, { types: ['String'] }); popover.focus(); pointer(dom, popover, 'focusin');
+  assert.deepEqual([popover.matches(':popover-open'), dom.calls.length], [true, count]);
+  pointer(dom, dom.get('parameters-limit'), 'focusin'); await flush();
+  assert.deepEqual([popover.matches(':popover-open'), dom.calls.length], [false, count + 1]);
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, sql_type: 'String' });
+});
+
+test('a preset or Reset pressed after a header press that never clicked drops the held draft', async t => {
+  const dom = screen(t, async (resource, options) => filteredPage(resource, options));
+  await flush(); click(dom.get('parameters-toggle')); await flush();
+  const custom = dom.get('parameters-custom'), popover = dom.get('parameters-filter-options'), header = dom.get('parameters-header-name');
+  const hold = chosen => { click(custom); choose(dom, chosen); pointer(dom, header); popover.hidePopover(); };
+  click(custom); choose(dom, { types: ['String'] }); popover.hidePopover(); await flush();
+  let count = dom.calls.length;
+  // The held draft is a preset of its own: sent first, it would have hidden Reset before the click.
+  hold({ scopes: ['project'] }); const reset = dom.get('parameters-reset');
+  pointer(dom, reset); await flush(); assert.deepEqual([dom.calls.length, reset.hidden], [count, false]);
+  click(reset); pointer(dom, reset, 'click'); await flush();
+  assert.deepEqual([dom.calls.length, dom.calls.at(-1).params], [count + 1, query]);
+  count = dom.calls.length; hold({ types: ['Int32'] });
+  const all = scopeButton(dom, 'all'); pointer(dom, all); click(all); pointer(dom, all, 'click'); await flush();
+  assert.equal(dom.calls.length, count, 'the preset already applies');
+  assert.ok([...dom.get('parameters-type-choices').children].every(label => label.firstChild.checked), 'and the boxes show it');
+  // A press on Reset or a preset that ends elsewhere sends the draft alone.
+  hold({ types: ['Int32'] }); pointer(dom, all); pointer(dom, dom.get('parameters-limit'), 'click'); await flush();
+  assert.deepEqual(dom.calls.at(-1).params, { ...query, sql_type: 'Int32' });
+});
+
 test('Custom refuses an empty choice, names a filter with no matches, and a preset pressed while open drops the draft', async t => {
   const dom = screen(t, async (resource, options) => filteredPage(resource, options));
   await flush(); click(dom.get('parameters-toggle')); await flush();

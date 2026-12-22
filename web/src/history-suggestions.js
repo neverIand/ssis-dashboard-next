@@ -108,6 +108,8 @@ export function mountSuggestions({ api, metadata, key, controls, panel, changed,
       } else if (key === 'Escape') dismiss(event);
     }],
     [panel, 'keydown', event => event.key === 'Escape' && escape(event)],
+    // So does a press on the list's text or background, which would otherwise move the focus and close the list.
+    [panel, 'pointerdown', prevent],
     ...(clear ? [[clear, 'focusout', leave], [clear, 'keydown', event => event.key === 'Escape' && dismiss(event)]] : []),
     // A pointer press opens the list (Tab does not); pressing the button keeps focus in the field, as macOS Safari needs.
     [input, 'pointerup', () => { if (!open) show(); }], [more, 'pointerdown', prevent],

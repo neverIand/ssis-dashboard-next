@@ -526,25 +526,19 @@ test('the chart choice is remembered, and Enter or double click opens the execut
   assert.match(href, /\/executions\/5\?history=/);
 });
 
-test('while idle, header sort, an open Custom popover and an invalid URL cannot start the broad read', async t => {
+test('while idle, header sort, Custom and an invalid URL cannot start the broad read', async t => {
   const dom = rowsScreen(t, '');
   await settleOnce();
   // Nothing is loaded, so nothing is sorted and the order controls are off.
   const header = dom.get('history-header-execution_id');
-  // Closing Custom without a scope applies nothing and leaves no unapplied boxes checked.
-  const boxes = () => dom.get('history-choices').children.map(label => label.firstChild);
-  const shown = boxes().map(input => input.checked);
-  dom.get('history-custom').dispatchEvent(new Event('click'));
-  for (const input of boxes()) input.checked = input.value === '4';
-  dom.get('history-status-options').hidePopover(); await settleOnce();
-  assert.deepEqual(boxes().map(input => input.checked), shown);
-  assert.equal(dom.history().length, 0);
+  // Custom is hidden with the filters; a click that still reaches it opens nothing.
+  dom.get('history-custom').dispatchEvent(new Event('click')); await settleOnce();
+  assert.equal(dom.get('history-status-options').matches(':popover-open'), false);
   assert.equal(header.disabled, true);
   assert.equal(header.parentElement.getAttribute('aria-sort'), null);
   assert.equal(dom.get('history-limit').disabled, true);
   dom.get('history-header-execution_id').dispatchEvent(new Event('click'));
   await settleOnce();
-  dom.get('history-custom').dispatchEvent(new Event('click'));
   for (const input of dom.get('history-choices').children.map(label => label.firstChild)) input.checked = input.value === '4';
   dom.get('history-filters').dispatchEvent(new Event('submit', { cancelable: true }));
   await settleOnce();
@@ -555,6 +549,37 @@ test('while idle, header sort, an open Custom popover and an invalid URL cannot 
   await settleOnce();
   assert.equal(invalid.history().length, 0);
   assert.match(invalid.get('history-scope-notice').textContent, /^Invalid history link/);
+});
+
+test('custom statuses can be reset only while a scope is loaded', async t => {
+  const dom = rowsScreen(t, `${scoped}&status=4,7`); await settleOnce();
+  const reset = dom.get('history-reset');
+  assert.equal(reset.hidden, false);
+  Object.assign(dom.window.location, { search: '' });
+  dom.get('history-custom').dispatchEvent(new Event('click'));
+  dom.window.dispatchEvent(new Event('popstate')); await settleOnce();
+  assert.deepEqual([reset.hidden, dom.get('history-status-options').matches(':popover-open')], [true, false]);
+  // A press that reaches the buttons too late changes nothing, so Forward finds the boxes as they were applied.
+  const checked = () => dom.get('history-choices').children.filter(label => label.firstChild.checked).map(label => label.firstChild.value);
+  reset.dispatchEvent(new Event('click')); assert.deepEqual(checked(), ['4', '7']);
+  dom.get('history-custom').dispatchEvent(new Event('click'));
+  assert.equal(dom.get('history-status-options').matches(':popover-open'), false);
+});
+
+test('Back to the idle page drops a draft held for a header press', async t => {
+  const dom = rowsScreen(t, `${scoped}&status=4,7`); await settleOnce();
+  const custom = dom.get('history-custom'), popover = dom.get('history-status-options');
+  const send = (type, target, values = {}) => dom.document.dispatchEvent(
+    Object.defineProperty(Object.assign(new Event(type, { cancelable: true }), values), 'target', { value: target }));
+  custom.dispatchEvent(new Event('click'));
+  dom.get('history-choices').children.find(label => label.firstChild.value === '7').firstChild.checked = false;
+  send('pointerdown', dom.get('history-header-status')); popover.hidePopover();
+  Object.assign(dom.window.location, { search: '' });
+  dom.window.dispatchEvent(new Event('popstate')); await settleOnce();
+  let focused = 0; custom.focus = () => { focused += 1; };
+  const count = dom.history().length;
+  send('keydown', dom.document.body, { key: 'Escape' }); await settleOnce();
+  assert.deepEqual([focused, dom.history().length], [0, count]);
 });
 
 test('Back to the idle page restores Custom boxes to the applied statuses, so Forward shows them', async t => {

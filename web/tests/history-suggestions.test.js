@@ -327,6 +327,8 @@ test('pressing Load more keeps focus in the field; choosing a name returns focus
   const press = new Event('pointerdown', { cancelable: true });
   view.more.dispatchEvent(press);
   assert.equal(press.defaultPrevented, true);
+  const background = new Event('pointerdown', { cancelable: true }); view.panel.dispatchEvent(background);
+  assert.equal(background.defaultPrevented, true, 'text and background of the list as well');
   view.more.focus();
   view.more.dispatchEvent(new Event('click')); await settle();
   view.list.children[7].dispatchEvent(new Event('click'));

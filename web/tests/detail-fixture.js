@@ -39,7 +39,7 @@ export function detailDOM() {
   for (const key of ['app-status', 'retry', 'request-id', 'display-timezone', 'server-name', 'execution-detail',
     'active-elapsed', 'active-estimate', 'detail-id', 'tab-notes', 'legacy-errors', 'first-error', 'first-error-link', 'first-error-message',
     'detail-refresh', 'detail-poll-toggle', 'detail-poll-status', 'overview-link', 'legacy-detail-link',
-    'overview-return-notice', 'ended-unexpectedly', 'history-return', 'parameters-unavailable', 'overrides-unavailable', 'overrides-policy', ...['toggle','panel','plot','selected','scale','empty','x-axis','y-axis','count','mixed'].map(key=>`history-chart-${key}`), ...['filters','choices','apply','custom','presets','status-options'].map(key => `history-${key}`), ...['custom','apply','filter-options','filters','scope-choices','type-choices','types-all','types-none'].map(key => `parameters-${key}`), ...['unavailable','filters','apply','reset','kind','q','copy-status'].map(key => `events-${key}`), ...['toggle','panel','status','notice','retry','failed','partial','scroll','diagram','current'].map(key => `tree-${key}`), ...['toggle', 'panel', 'status', 'notice', 'retry',
+    'overview-return-notice', 'ended-unexpectedly', 'history-return', 'parameters-unavailable', 'overrides-unavailable', 'overrides-policy', ...['toggle','panel','plot','selected','scale','empty','x-axis','y-axis','count','mixed'].map(key=>`history-chart-${key}`), ...['filters','choices','apply','custom','reset','presets','status-options'].map(key => `history-${key}`), ...['custom','apply','reset','filter-options','filters','scope-choices','type-choices','types-all','types-none'].map(key => `parameters-${key}`), ...['unavailable','filters','apply','reset','kind','q','copy-status'].map(key => `events-${key}`), ...['toggle','panel','status','notice','retry','failed','partial','scroll','diagram','current'].map(key => `tree-${key}`), ...['toggle', 'panel', 'status', 'notice', 'retry',
       'limit', 'previous', 'next', 'latest', 'scroll', 'table', 'order-label'].flatMap(name => ['executables', 'children', 'events', 'parameters', 'overrides', 'history'].map(section => `${section}-${name}`))]) {
     const node = new Node(document, /-(limit|direction|kind)$/.test(key) ? 'select' : key === 'events-q' ? 'input'
       : key.includes('retry') || /toggle|previous|next|latest|refresh$/.test(key) ? 'button' : 'div');
@@ -107,13 +107,13 @@ export function detailDOM() {
     nodes.set(`[data-parameters-scope-${scope}]`, button);
     get('parameters-toolbar').append(button);
   }
-  get('parameters-toolbar').append(get('parameters-custom'));
+  get('parameters-toolbar').append(get('parameters-custom'), get('parameters-reset'));
   get('parameters-panel').append(get('parameters-filter-options'));
   get('parameters-filter-options').append(get('parameters-filters'));
   get('parameters-filters').append(get('parameters-scope-choices'), get('parameters-type-choices'), get('parameters-types-all'),
     get('parameters-types-none'), get('parameters-apply'));
   installPopover(get('parameters-filter-options'), get('parameters-custom'), () => get('parameters-scope-choices').firstChild?.firstChild);
-  get('history-panel').append(get('history-presets'),get('history-custom'),get('history-status-options'));
+  get('history-panel').append(get('history-presets'),get('history-custom'),get('history-reset'),get('history-status-options'));
   get('history-status-options').append(get('history-filters'));
   installPopover(get('history-status-options'), get('history-custom'), () => get('history-choices').firstChild?.firstChild);
   get('history-filters').append(get('history-choices'),get('history-apply'));

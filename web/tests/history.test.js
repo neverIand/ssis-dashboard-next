@@ -445,6 +445,59 @@ test('Custom status popover applies exactly once on close; Escape cancels and re
   assert.deepEqual(dom.get('history-choices').children.filter(label => label.firstChild.checked).map(label => label.firstChild.value), ['4', '7']);
 });
 
+test('Reset shows while other statuses than a preset\'s are applied, and brings all of them back', async t => {
+  const dom = historyTabScreen(t); await flush();
+  const reset = dom.get('history-reset'), custom = dom.get('history-custom'), popover = dom.get('history-status-options');
+  const all = dom.calls.at(-1).params.status, checked = () => dom.get('history-choices').children.filter(label => label.firstChild.checked).length;
+  assert.equal(reset.hidden, true);
+  clickNode(dom.get('history-presets').children[1]); await flush(); assert.equal(reset.hidden, true, 'a preset is not a custom filter');
+  clickNode(custom); chooseStatuses(dom, ['4', '7']); popover.hidePopover(); await flush();
+  assert.equal(reset.hidden, false);
+  // Pressed over an open draft, as a preset: the draft is not sent.
+  clickNode(custom); chooseStatuses(dom, ['2']); const count = dom.calls.length;
+  dispatch(dom.document, 'pointerdown', reset); popover.hidePopover(); clickNode(reset); dispatch(dom.document, 'click', reset); await flush();
+  assert.equal(dom.calls.length, count + 1); assert.equal(dom.calls.at(-1).params.status, all); loaded(dom);
+  assert.deepEqual([reset.hidden, dom.document.activeElement === custom, checked()], [true, true, dom.get('history-choices').children.length]);
+  assert.deepEqual([custom, dom.get('history-presets').children[0]].map(button => button.getAttribute('aria-pressed')), ['false', 'true']);
+});
+
+test('Reset pressed after a header press that never clicked drops the held draft', async t => {
+  const dom = historyTabScreen(t); await flush();
+  const reset = dom.get('history-reset'), popover = dom.get('history-status-options'), all = dom.calls.at(-1).params.status;
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['4', '7']); popover.hidePopover(); await flush();
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['2']);
+  dispatch(dom.document, 'pointerdown', dom.get('history-header-status')); popover.hidePopover(); await flush();
+  const count = dom.calls.length;
+  dispatch(dom.document, 'pointerdown', reset); await flush(); assert.deepEqual([dom.calls.length, reset.hidden], [count, false]);
+  clickNode(reset); dispatch(dom.document, 'click', reset); await flush();
+  assert.deepEqual([dom.calls.length, dom.calls.at(-1).params.status], [count + 1, all]);
+  // The same for a preset that already applies: nothing is sent, and the boxes show it.
+  const [preset] = dom.get('history-presets').children, boxes = dom.get('history-choices').children;
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['2']);
+  dispatch(dom.document, 'pointerdown', dom.get('history-header-status')); popover.hidePopover();
+  dispatch(dom.document, 'pointerdown', preset); clickNode(preset); dispatch(dom.document, 'click', preset); await flush();
+  assert.deepEqual([dom.calls.length, boxes.filter(label => label.firstChild.checked).length], [count + 1, boxes.length]);
+});
+
+test('Reset waits for a read to end, as the presets do', async t => {
+  let hold = null;
+  const dom = historyTabScreen(t, { read: (resource, options) => hold ? hold.promise : requestedPage(resource, options) }); await flush();
+  const reset = dom.get('history-reset');
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['4', '7']); dom.get('history-status-options').hidePopover(); await flush();
+  hold = deferred(); clickNode(dom.get('detail-refresh')); await flush();
+  const count = dom.calls.length; clickNode(reset); await flush();
+  assert.deepEqual([dom.calls.length, reset.hidden, reset.getAttribute('aria-disabled')], [count, false, 'true']);
+  // Pressed over an open draft, it opens the draft again, as a popover of Custom.
+  hold.resolve(requestedPage('history', { params: dom.calls.at(-1).params })); hold = null; await flush();
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['2']);
+  hold = deferred(); clickNode(dom.get('detail-refresh')); await flush();
+  const popover = dom.get('history-status-options'), show = popover.showPopover, options = [];
+  popover.showPopover = value => { options.push(value); show(value); };
+  dispatch(dom.document, 'pointerdown', reset); popover.hidePopover(); clickNode(reset);
+  assert.deepEqual([popover.matches(':popover-open'), options.length, options[0]?.source === dom.get('history-custom')], [true, 1, true]);
+  assert.deepEqual(dom.get('history-choices').children.filter(label => label.firstChild.checked).map(label => label.firstChild.value), ['2']);
+});
+
 test('Custom commits on focus leaving, ignores unchanged closes, and rejects an empty selection locally', async t => {
   const dom = historyTabScreen(t); await flush(); let count = dom.calls.length;
   clickNode(dom.get('history-custom'));

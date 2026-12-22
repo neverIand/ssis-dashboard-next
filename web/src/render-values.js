@@ -2,7 +2,7 @@ import { formatBoolean, formatCode, formatId } from './display.js';
 import { clippedText } from './observation-page.js';
 import { mountSectionTable } from './section-table.js';
 import { requireNodes } from './mount-parts.js';
-import { mountFilterPicker } from './filter-picker.js';
+import { mountFilterPicker, showReset } from './filter-picker.js';
 import { parameterScopes, parameterTypeNames, valueSorts } from './values.js';
 
 const typeFamilies = {
@@ -28,24 +28,26 @@ function mountValueTable(root, { metadata, actions }, resource) {
     identity,
     enabled,
     capability: true,
-    controlNames: ['toggle', 'retry', 'previous', 'next', 'latest', 'limit', 'scroll', ...(parameter ? ['custom', 'apply'] : [])],
+    controlNames: ['toggle', 'retry', 'previous', 'next', 'latest', 'limit', 'scroll', ...(parameter ? ['custom', 'apply', 'reset'] : [])],
     sorts: valueSorts[resource]
   }, view => {
     const { get, rows, element, text, display, controls } = view;
     if (!parameter) requireNodes('override policy', get('policy'));
+    const onPress = (button, changes) => view.listen(button, 'click', () => {
+      if (view.panel.hidden || !view.state?.open) return;
+      picker.dismiss();
+      // The press may not have focused the button (Safari), and a refused Custom choice no longer applies.
+      button.focus({ preventScroll: true });
+      view.notice.textContent = '';
+      if (Object.keys(changes).some(key => changes[key] !== view.state.query[key])) actions.filter(changes);
+    });
     const presets = parameter ? [undefined, ...parameterScopes].map(scope => {
       const key = `scope-${scope ?? 'all'}`, button = get(key);
       controls[key] = button;
-      view.listen(button, 'click', () => {
-        if (view.panel.hidden || !view.state?.open) return;
-        picker.dismiss();
-        // The press may not have focused the button (Safari), and a refused Custom choice no longer applies.
-        button.focus({ preventScroll: true });
-        view.notice.textContent = '';
-        if (scope !== view.state.query.scope) actions.filter({ scope });
-      });
+      onPress(button, { scope });
       return { scope, button };
     }) : [];
+    if (parameter) onPress(controls.reset, { scope: undefined, sql_type: undefined });
     // Scope and type checkboxes, and All / None for the types.
     const choices = { scope: new Map(), sql_type: new Map() };
     const refusal = 'Choose at least one scope and one type.';
@@ -77,7 +79,8 @@ function mountValueTable(root, { metadata, actions }, resource) {
         }
       };
       picker = view.own(mountFilterPicker(view, {
-        popover, trigger: controls.custom, form, presets: presets.map(item => item.button), filterKeys: Object.keys(filterParts),
+        popover, trigger: controls.custom, form, presets: [...presets.map(item => item.button), controls.reset],
+        filterKeys: Object.keys(filterParts),
         sortHeader: target => valueSorts.parameters.some(item => get(`header-${item.key}`)?.contains(target)),
         draft() {
           const changes = {};
@@ -200,7 +203,7 @@ function mountValueTable(root, { metadata, actions }, resource) {
       loading: `Loading ${resource}…`,
       notLoaded: `No ${resource} loaded.`,
       previousPage: `Previous ${parameter ? 'parameter' : 'override'} page shown.`,
-      disabled: [...presets.map(({ button }) => button), ...(parameter ? [controls.custom, controls.apply,
+      disabled: [...presets.map(({ button }) => button), ...(parameter ? [controls.custom, controls.apply, controls.reset,
         ...choices.scope.values(), ...choices.sql_type.values(), get('types-all'), get('types-none')] : [])],
       filters(state) {
         for (const { scope, button } of presets) button.setAttribute('aria-pressed', String(scope === state.query.scope));
@@ -211,8 +214,9 @@ function mountValueTable(root, { metadata, actions }, resource) {
         const filter = JSON.stringify([scope, types]);
         if (filter !== shownFilter || !get('filter-options').matches(':popover-open')) restore();
         shownFilter = filter;
-        const custom = scope?.includes(',') || types !== undefined;
+        const custom = Boolean(scope?.includes(',')) || types !== undefined;
         controls.custom.setAttribute('aria-pressed', String(custom));
+        showReset(controls.reset, controls.custom, custom);
         controls.custom.title = custom ? [scope && `Scope: ${scope.split(',').map(titleCase).join(', ')}`,
           types && `Type: ${types.split(',').join(', ')}`].filter(Boolean).join(' · ') : '';
       },

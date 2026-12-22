@@ -1,12 +1,11 @@
                 <div id="package-history" data-history-panel hidden>
                     <div class="table-toolbar">
-                        <div class="toolbar-filters filter-presets" role="group" aria-label="History status presets"><span>Status</span><span data-history-presets></span><button type="button" data-history-custom aria-haspopup="dialog" popovertarget="history-status-picker">Custom…</button>{{ tip('history-scope-tip', 'About package history', 'All creation dates for the selected package scope. The status presets filter the executions shown.') }}</div>
+                        <div class="toolbar-filters filter-presets" role="group" aria-label="History status presets"><span>Status</span><span data-history-presets></span><button type="button" data-history-custom aria-haspopup="dialog" popovertarget="history-status-picker">Custom…</button>{{ tip('history-scope-tip', 'About package history', 'All creation dates for the selected package scope. The status presets filter the executions shown.') }}<button type="button" class="button-quiet" data-history-reset title="Show all statuses" hidden>Reset</button></div>
                         <div class="toolbar-meta"><span class="inline-notice" data-history-notice role="status"></span><p class="inline-status" data-history-status role="status"></p><button type="button" class="button-quiet" data-history-retry hidden>Retry</button></div>
                         <button type="button" data-history-chart-toggle disabled aria-expanded="false" aria-controls="history-duration-chart">Chart</button>
                         {{ pager('history', 'History') }}
                     </div>
-                    <div id="history-status-picker" class="filter-popover history-status-popover" data-history-status-options role="dialog" aria-labelledby="history-status-heading" popover="auto">
-                        <div class="popover-heading"><h2 id="history-status-heading">History statuses</h2></div>
+                    <div id="history-status-picker" class="filter-popover history-status-popover" data-history-status-options role="dialog" aria-label="History statuses" popover="auto" tabindex="-1">
                         <form data-history-filters><fieldset class="status-options"><legend class="visually-hidden">History statuses</legend><div class="history-choices" data-history-choices></div></fieldset><button type="submit" data-history-apply>Done</button></form>
                     </div>
                     <section class="history-duration-chart" id="history-duration-chart" data-history-chart-panel aria-label="Duration comparison" hidden>

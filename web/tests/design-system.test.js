@@ -203,19 +203,31 @@ test('the selection rule applies to buttons and leaves text inputs, links, cells
     .map(rule => rule.selector))], ['button']);
 });
 
-test('auto popovers have headings without close buttons and keep their named actions', () => {
+const popovers = { 'execution.html': ['parameters-filter-picker'], 'history-panel.html': ['history-status-picker'],
+  'index.html': ['{{ kind }}-picker', 'package-picker', 'status-picker', 'created-picker'] };
+test('auto popovers are named, keep a press inside them, have no close buttons and keep their named actions', () => {
   for (const file of readdirSync(templates).filter(name => name.endsWith('.html'))) {
     const html = readTemplate(file);
-    const autoPopovers = html.match(/\bpopover="auto"/g) ?? [];
-    const headings = [...html.matchAll(/popover="auto"[^>]*>\s*<div class="popover-heading">([^]*?)<\/div>/g)];
-    assert.equal(headings.length, autoPopovers.length, file);
-    for (const [, heading] of headings) assert.match(heading, /^<h2\b[^>]*>[^<]+<\/h2>$/);
+    // Without its own tabindex, a press on a popover's text moves the focus to the page around it, which closes it.
+    const dialogs = [...html.matchAll(/<div id="([^"]+)"[^>]*\brole="dialog"[^>]*>/g)];
+    assert.deepEqual(dialogs.map(([, id]) => id), popovers[file] ?? [], file);
+    for (const [tag] of dialogs) {
+      const [, label, heading] = /role="dialog" (?:aria-label="([^"]+)"|aria-labelledby="([^"]+)") popover="auto" tabindex="-1"/.exec(tag) ?? [];
+      assert.ok(label || html.includes(`<h2 id="${heading}">`), tag);
+    }
+    for (const [, heading] of html.matchAll(/<div class="popover-heading">([^]*?)<\/div>/g)) assert.match(heading, /^<h2\b[^>]*>[^<]+<\/h2>$/);
     assert.doesNotMatch(html, /data-(?:close-filter|history-close)|aria-label="Close [^"]*picker"/);
   }
   assert.match(overview, /data-status-done popovertarget="status-picker" popovertargetaction="hide">Done<\/button>/);
   assert.match(overview, /data-cancel-range popovertarget="created-picker" popovertargetaction="hide">Cancel<\/button>/);
   assert.match(overview, /data-use-range>Use range<\/button>/);
   assert.match(historyPanel, /<button type="submit" data-history-apply>Done<\/button>/);
+  assert.doesNotMatch(historyPanel + readTemplate('execution.html'), /popover-heading/);
+  for (const [html, name, picker] of [[historyPanel, 'history', 'history-status-picker'],
+    [readTemplate('execution.html'), 'parameters', 'parameters-filter-picker']]) {
+    assert.match(html, new RegExp(`data-${name}-custom[^>]* popovertarget="${picker}">Custom…</button>`));
+    assert.match(html, new RegExp(`class="button-quiet" data-${name}-reset [^>]*hidden>Reset</button>`));
+  }
 });
 
 test('CSS keeps detail times intact, gates sticky headers by fit, and shares the Reset row with the tip', async () => {
@@ -465,5 +477,9 @@ test('summary counts sit flush in their cards and the filter checkbox label keep
     }
     await expectStyle(assert, sheet, ['.check-label', 'label'], 'margin-top', '0.8rem', { width });
     await expectStyle(assert, sheet, ['.check-label', 'label'], 'display', 'flex', { width });
+    for (const choices of ['.history-choices', '.parameter-choices']) {
+      const inside = [`${choices} .check-label`, `:is(.history-choices, .parameter-choices) .check-label`, '.check-label', 'label'];
+      await expectStyle(assert, sheet, inside, 'margin-top', '0', { width });
+    }
   }
 });

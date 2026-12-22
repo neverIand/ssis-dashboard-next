@@ -51,7 +51,7 @@
                    probable fix (CL 8888731) first ships in Chrome 161. Their triggers stay in the fieldset, so disabling it
                    still keeps them closed. Move them back once fixed versions are the floor (docs/PROGRESS.md). #}
                 {% for kind in ['folder', 'project'] %}
-                <div id="{{ kind }}-picker" class="filter-popover" data-filter-panel="{{ kind }}" role="dialog" aria-labelledby="{{ kind }}-heading" popover="auto">
+                <div id="{{ kind }}-picker" class="filter-popover" data-filter-panel="{{ kind }}" role="dialog" aria-labelledby="{{ kind }}-heading" popover="auto" tabindex="-1">
                     <div class="popover-heading"><h2 id="{{ kind }}-heading">{{ kind|capitalize }}</h2></div>
                     <label for="{{ kind }}-search" class="visually-hidden">Search {{ kind }}s</label>
                     <div class="picker-field">
@@ -68,7 +68,7 @@
                     </div>
                 </div>
                 {% endfor %}
-                <div id="package-picker" class="filter-popover" data-filter-panel="package" role="dialog" aria-labelledby="package-heading" popover="auto">
+                <div id="package-picker" class="filter-popover" data-filter-panel="package" role="dialog" aria-labelledby="package-heading" popover="auto" tabindex="-1">
                     <div class="popover-heading"><h2 id="package-heading">Package</h2></div>
                     <label for="package-name" class="visually-hidden">Exact package name</label>
                     <div class="picker-field">
@@ -78,14 +78,14 @@
                     <p id="package-status" class="resource-status" data-package-status role="status"></p>
                     <div class="popover-actions"><button type="button" data-apply-package>Apply</button></div>
                 </div>
-                <div id="status-picker" class="filter-popover status-popover" data-filter-panel="status" role="dialog" aria-labelledby="status-heading" popover="auto">
+                <div id="status-picker" class="filter-popover status-popover" data-filter-panel="status" role="dialog" aria-labelledby="status-heading" popover="auto" tabindex="-1">
                     <div class="popover-heading"><h2 id="status-heading">Status</h2></div>
                     <fieldset id="status" class="status-options"><legend class="visually-hidden">Execution statuses</legend>
                         <div data-status-choices><label><input type="checkbox" name="status" value="" checked autofocus>All statuses</label></div>
                     </fieldset>
                     <div class="popover-actions"><button type="button" data-status-done popovertarget="status-picker" popovertargetaction="hide">Done</button></div>
                 </div>
-                <div id="created-picker" class="filter-popover created-popover" data-filter-panel="created" role="dialog" aria-labelledby="created-heading" popover="auto">
+                <div id="created-picker" class="filter-popover created-popover" data-filter-panel="created" role="dialog" aria-labelledby="created-heading" popover="auto" tabindex="-1">
                     <div class="popover-heading"><h2 id="created-heading">Created</h2></div>
                     <div class="creation-presets" role="group" aria-label="Creation window">
                         {% for value, label in [('today', 'Today'), ('24h', 'Last 24 hours'), ('7d', 'Last 7 days'), ('30d', 'Last 30 days'), ('180d', 'Last 180 days'), ('custom', 'Custom range')] %}

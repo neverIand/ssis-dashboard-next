@@ -6,6 +6,7 @@ import { historyExecutionHref } from './history-navigation.js';
 import { mountSectionTable } from './section-table.js';
 import { requireNodes } from './mount-parts.js';
 import { positionPopover } from './ui.js';
+import { showReset } from './filter-picker.js';
 
 // The History tab's view is the execution and the package scope its read uses, not values a refresh changes.
 export const historyWidthView = execution => execution
@@ -38,12 +39,13 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       'limit',
       'apply',
       'custom',
+      'reset',
       'scroll'
     ],
     sorts: historySorts
   }, view => {
     const { document, get, controls, rows, panel, notice, display, element, text, listen } = view;
-    const { apply, custom } = controls;
+    const { apply, custom, reset } = controls;
     const form = get('filters'), presets = new Map(), choices = new Map(), statusOptions = get('status-options');
     requireNodes('History filter', form, statusOptions, get('choices'), get('presets'));
     const openExecution = id => {
@@ -87,6 +89,8 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       presets.set(key, { button, status });
       controls[`preset-${key}`] = button;
     }
+    // Reset is one more preset, for all statuses.
+    const presetButtons = [...presets.values(), { button: reset, status: allHistoryStatuses(metadata) }];
     for (const item of metadata.execution_statuses) {
       const label = element('label', undefined, 'check-label'), input = element('input');
       input.type = 'checkbox';
@@ -187,7 +191,7 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
     const refusal = 'Choose at least one history status.';
     listen(statusOptions, 'beforetoggle', event => {
       if (event.newState === 'open') {
-        if ((view.busy && !reopening) || panel.hidden) { event.preventDefault(); return; }
+        if ((view.busy && !reopening) || panel.hidden || unscoped) { event.preventDefault(); return; }
         presetPointer = false;
         return;
       }
@@ -212,11 +216,12 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
     });
     listen(statusOptions, 'toggle', positionStatuses);
     listen(document, 'pointerdown', (event) => {
-      // A draft is held for one press: one left from a press that ended without a click goes out alone first.
-      commitPending();
+      // A draft is held for one press: one left from a press that ended without a click goes out alone first, unless this
+      // press is on a preset or Reset, whose click drops it.
+      const preset = presetButtons.find(({ button }) => button.contains(event.target));
+      if (!preset) commitPending();
       dropPresetPress();
-      const preset = statusesOpen() ? [...presets.values()].find(({ button }) => button.contains(event.target)) : undefined;
-      presetPress = preset ? { button: preset.button, kept: false } : null;
+      presetPress = preset && statusesOpen() ? { button: preset.button, kept: false } : null;
       presetPointer = presetPress !== null;
       headerPointer = (event.button ?? 0) === 0 && statusesOpen() && sortHeader(event.target);
     });
@@ -248,16 +253,17 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
     });
     listen(document.defaultView, 'resize', positionStatuses);
     listen(document, 'scroll', positionStatuses);
-    for (const { button, status } of presets.values()) listen(button, 'click', () => {
+    for (const { button, status } of presetButtons) listen(button, 'click', () => {
       const press = presetPress?.button === button ? presetPress : null;
       if (press) presetPress = null;
-      if (view.busy || panel.hidden) {
+      if (view.busy || panel.hidden || unscoped) {
         if (press?.kept && !panel.hidden && !unscoped) {
           reopening = true;
-          try { statusOptions.showPopover(); } finally { reopening = false; }
+          try { statusOptions.showPopover({ source: custom }); } finally { reopening = false; }
         } else if (press?.kept) restoreChoices();
         return;
       }
+      pendingStatus = null;
       closeStatuses({ commit: false });
       button.focus({ preventScroll: true });
       for (const [code, input] of choices) input.checked = status.split(',').includes(code);
@@ -280,23 +286,25 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
         apply,
         custom,
         ...choices.values(),
-        ...[...presets.values()].map((item) => item.button)
+        ...presetButtons.map((item) => item.button)
       ],
       busyControls: [
         apply,
         custom,
-        ...[...presets.values()].map((item) => item.button)
+        ...presetButtons.map((item) => item.button)
       ],
       emptyMessage: (page, number) => number > 1 ? 'No executions remain on this page. Use Previous or First page.'
         : 'No executions match this package and status scope.',
       hide: () => closeStatuses({ commit: false }),
       filters(state, scope) {
         // A header press under way, or the draft it holds, belongs to the query and package scope on view when it began:
-        // another one, or a hidden panel, ends it and drops the draft.
+        // another one, none, or a hidden panel ends it and drops the draft.
         if ((pendingStatus !== null || headerPointer || presetPress !== null)
-            && (panel.hidden || state.query !== shownQuery || scope !== shownScope)) {
+            && (panel.hidden || state.unscoped || state.query !== shownQuery || scope !== shownScope)) {
           pendingStatus = null; headerPointer = false; presetPress = null; presetPointer = false; restoreChoices();
-        } else if (state.unscoped) restoreChoices();   // without a scope no draft can apply: the boxes show the applied statuses
+        }
+        // Without a scope no draft can apply: the boxes show the applied statuses.
+        if (state.unscoped) { closeStatuses({ commit: false }); restoreChoices(); }
         shownQuery = state.query; shownScope = scope; unscoped = state.unscoped === true;
         if (appliedStatus !== state.query.status) {
           const chosen = state.query.status.split(',');
@@ -304,7 +312,9 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
           appliedStatus = state.query.status;
         }
         for (const { button, status } of presets.values()) button.setAttribute('aria-pressed', String(status === state.query.status));
-        custom.setAttribute('aria-pressed', String(![...presets.values()].some((item) => item.status === state.query.status)));
+        const other = !presetButtons.some((item) => item.status === state.query.status);
+        custom.setAttribute('aria-pressed', String(other));
+        showReset(reset, custom, other && !unscoped);
         custom.title = state.query.status.split(',').map(code => formatCode(
           metadata.execution_statuses.find(item => String(item.code) === code) ?? { code: Number(code), name: 'unknown' }
         )).join(', ');
