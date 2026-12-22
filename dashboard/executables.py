@@ -1,12 +1,10 @@
 """Page one visible execution's observations before retrieving paths/names."""
 
-import re
-
 from dashboard import api_validation as inputs, cursors, paging, serialization as wire
 from dashboard.db import catalog_query
 from dashboard.inspection import visible_execution
 from dashboard.observability import observed_duration
-from dashboard.timestamps import as_timestamp, sql_timestamp, utc_now
+from dashboard.timestamps import utc_now
 from dashboard.validation import InvalidInput
 
 
@@ -14,44 +12,20 @@ QUERY_PARAMETERS = ('limit', 'cursor', 'sort', 'direction')
 # The page SQL's @order for each wire sort. Names reach 4,000 characters, so a name cursor keeps only the last ID
 # (the SQL reads that row's name); the other orders carry their key.
 ORDERS = {'statistics_id': 0, 'started_at': 1, 'ended_at': 2, 'duration_seconds': 3, 'result': 4, 'name': 5}
-_NUMBER_RANGES = {'duration_seconds': (0, 2**63 - 1), 'result': (-32768, 32767)}
-
-
-def _number(value, sort):
-    low, high = _NUMBER_RANGES[sort]
-    if not isinstance(value, str) or re.fullmatch(r'0|-?[1-9][0-9]{0,18}', value) is None or not low <= int(value) <= high:
-        raise cursors.InvalidCursor()
-    return int(value)
+_IDENTITIES = ('statistics_id', 'name')
+_NUMBERS = {'duration_seconds': paging.TICKS, 'result': (-32768, 32767)}
 
 
 def _seek(state, sort):
-    """Authenticated cursor state as (time, number, NULL key) binds."""
-    if state is None:
-        return None, None, None
-    key, nulls = state['sort_key'], state['sort_nulls']
-    if (type(key) is not list or len(key) != 1 or type(nulls) is not list or len(nulls) != 1
-            or type(nulls[0]) is not bool or nulls[0] != (key[0] is None)):
-        raise cursors.InvalidCursor()
-    if sort in ('statistics_id', 'name'):
-        if nulls[0] or inputs.identifier(key[0]) != inputs.identifier(state['last_id']):
-            raise cursors.InvalidCursor()
-        return None, None, 0
-    if key[0] is None:
-        return None, None, 1
-    if sort in _NUMBER_RANGES:
-        return None, _number(key[0], sort), 0
-    return sql_timestamp(inputs.timestamp(key[0])), None, 0
+    return paging.seek_key(state, sort, identities=_IDENTITIES, numbers=_NUMBERS)
 
 
 def _key(row, item, sort):
-    """The last row's exact database key: duration in 100-ns ticks, not JSON's rounded seconds."""
-    if sort in ('statistics_id', 'name'):
+    """The last row's exact database key."""
+    if sort in _IDENTITIES:
         return item['statistics_id']
     if sort == 'duration_seconds':
-        if row['started_at'] is None or row['ended_at'] is None:
-            return None
-        ticks = as_timestamp(row['ended_at']).utc_ticks - as_timestamp(row['started_at']).utc_ticks
-        return None if ticks < 0 else str(ticks)
+        return paging.duration_key(row)
     if sort == 'result':
         return None if row['execution_result'] is None else str(row['execution_result'])
     return item[sort]

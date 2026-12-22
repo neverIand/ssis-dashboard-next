@@ -119,6 +119,7 @@ Since 4 November:
 | Running steps read Running. The user's decisions (20 December): the four estimate SQL shapes stay, kept in agreement by the native oracles, unless the estimate rule changes (R-15/D2); a detail tab's order stays out of the URL; reviews read no `full-review-…` memory note before synthesis | `4a84dbf` |
 | Parameters filter by scope and type with a Custom popover ([results](ACCEPTANCE.md#earlier-results)); Done applies during a read, History's Apply waits (the user, 21 December) | `d2c1d43` |
 | Parameters pages convert only their own rows: one seek per page row instead of a scan with a permission check per parameter ([results](ACCEPTANCE.md#earlier-results)) | `13797be` |
+| Full review batches D and E and decision D1: failed runs in the synthetic preview keep a duration that fits their times, three copies of the cursor-key check are one helper, and the contract states the accepted paging gap when retention removes a chosen row. Codex gpt-6.2-sol accepted in round 2 (`.local/reports/reviews/20261221-review-d-e-sol/`), 22 December | — |
 | Work before Phase 5: R-08 and Q7 (`c6cc559`), Q2 (`f2b4380`), code splitting (`42ace55`), load baseline, second documentation compaction | `539421d` through `d3b3d31` |
 
 Styling, layout and office-feedback rounds are not indexed; they are in Git and in `718fb00:docs/PROGRESS.md`.

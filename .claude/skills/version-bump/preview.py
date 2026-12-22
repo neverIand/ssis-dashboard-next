@@ -60,7 +60,7 @@ def make_execution(eid, created, folder, project, package, status):
     elif started is not None:
         duration = round(typical * rng.uniform(0.6, 1.6) + rng.random(), 3)
         if status == 4:
-            duration *= rng.uniform(0.05, 0.5)
+            duration = round(duration * rng.uniform(0.05, 0.5), 3)
         ended = started + timedelta(seconds=duration)
     warn = rng.choice([0, 0, 0, 1, 3, 12]) if status != 1 else 0
     err = (rng.randint(1, 6) if status == 4 else 0)

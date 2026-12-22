@@ -6,7 +6,7 @@ from unittest.mock import patch
 from werkzeug.exceptions import NotFound
 
 from dashboard import cursors, paging
-from dashboard.timestamps import parse_timestamp
+from dashboard.timestamps import Timestamp, parse_timestamp
 from dashboard.validation import InvalidInput
 
 
@@ -96,6 +96,54 @@ class CursorTests(unittest.TestCase):
         with self.assertRaises(ValueError) as raised, paging.cursor_inputs({'cursor': 'c'}):
             raise ValueError('not input')
         self.assertIs(type(raised.exception), ValueError)
+
+
+class SeekKeyTests(unittest.TestCase):
+    ORDERS = {'identities': ('id', 'name'), 'required': ('created', 'state'), 'numbers': {'code': (-2, 12), 'ticks': paging.TICKS},
+              'words': {'state': ('complete', 'incomplete')}}
+
+    def seek(self, sort, key, nulls=(False,), last='7'):
+        return paging.seek_key({'sort_key': key, 'sort_nulls': list(nulls), 'last_id': last}, sort, **self.ORDERS)
+
+    def test_each_kind_of_key_binds_one_value(self):
+        self.assertEqual(paging.seek_key(None, 'id', **self.ORDERS), (None, None, None))
+        time = '2026-12-21T10:00:00.1234567Z'
+        for sort, key, binds in (('id', '7', (None, None, 0)), ('name', '7', (None, None, 0)), ('code', '-2', (None, -2, 0)),
+                                 ('code', '0', (None, 0, 0)), ('code', '12', (None, 12, 0)),
+                                 ('ticks', str(2**63 - 1), (None, 2**63 - 1, 0)), ('state', 'incomplete', (None, 1, 0))):
+            with self.subTest(sort=sort, key=key):
+                self.assertEqual(self.seek(sort, [key]), binds)
+        for sort in ('created', 'ended'):
+            stamp, number, null = self.seek(sort, [time])
+            self.assertEqual((parse_timestamp(stamp).utc_ticks, number, null), (parse_timestamp(time).utc_ticks, None, 0))
+        for sort in ('code', 'ticks', 'ended'):
+            self.assertEqual(self.seek(sort, [None], [True]), (None, None, 1))
+
+    def test_malformed_keys_are_refused(self):
+        cases = {'id': ['8', '07', 7, True], 'name': ['8', 'x'], 'code': ['-3', '13', '01', '-0', '+1', '1.0', '1\n', '\u0661', 1, ''],
+                 'ticks': ['-1', str(2**63)], 'state': ['Complete', '0', 0, []], 'created': ['2026-02-30T00:00:00Z', 5], 'ended': ['x', '']}
+        for sort, keys in cases.items():
+            for key in keys:
+                with self.subTest(sort=sort, key=key), self.assertRaises(InvalidInput):
+                    self.seek(sort, [key])
+
+    def test_the_null_flag_must_match_and_required_orders_have_no_null(self):
+        for sort, key, nulls in (('ended', [None], [False]), ('ended', ['2026-12-21T10:00:00Z'], [True]), ('code', ['1'], [0]),
+                                 ('code', [], []), ('code', ['1', '1'], [False]), ('code', ['1'], [False, False]), ('code', '1', [False]),
+                                 ('id', [None], [True]), ('name', [None], [True]), ('created', [None], [True]), ('state', [None], [True])):
+            with self.subTest(sort=sort, key=key, nulls=nulls), self.assertRaises(cursors.InvalidCursor):
+                self.seek(sort, key, nulls)
+        for flags in (None, False, {'0': False}):   # a signed cursor can hold any JSON value here
+            with self.subTest(flags=flags), self.assertRaises(cursors.InvalidCursor):
+                paging.seek_key({'sort_key': ['1'], 'sort_nulls': flags, 'last_id': '7'}, 'code', **self.ORDERS)
+
+    def test_a_duration_key_is_exact_ticks_or_none(self):
+        start = parse_timestamp('2026-12-21T10:00:00Z')
+        at = lambda ticks: Timestamp(start.utc_ticks + ticks)  # noqa: E731
+        for ended, key in ((at(12345671), '12345671'), (at(0), '0'), (at(-1), None), (None, None)):
+            with self.subTest(key=key, ended=ended):
+                self.assertEqual(paging.duration_key({'started_at': start, 'ended_at': ended}), key)
+        self.assertIsNone(paging.duration_key({'started_at': None, 'ended_at': start}))
 
 
 if __name__ == '__main__':

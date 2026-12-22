@@ -1,11 +1,9 @@
 """Bounded invocation starts and conservative, path-specific observed end times."""
 
-import re
-
 from dashboard import api_validation as inputs, cursors, paging, serialization as wire
 from dashboard.db import catalog_query
 from dashboard.inspection import visible_execution
-from dashboard.timestamps import as_timestamp, sql_timestamp, utc_now
+from dashboard.timestamps import utc_now
 from dashboard.validation import InvalidInput
 
 
@@ -14,44 +12,20 @@ QUERY_PARAMETERS = ('limit', 'cursor', 'sort', 'direction')
 # the other orders carry their key. End, duration and state come from pairing the whole execution's starts.
 ORDERS = {'observation_id': 0, 'started_at': 1, 'package_name': 2, 'ended_at': 3, 'duration_seconds': 4, 'state': 5}
 STATES = ('complete', 'incomplete')
+_IDENTITIES = ('observation_id', 'package_name')
 
 
 def _seek(state, sort):
-    """Authenticated cursor state as (time, number, NULL key) binds."""
-    if state is None:
-        return None, None, None
-    key, nulls = state['sort_key'], state['sort_nulls']
-    if (type(key) is not list or len(key) != 1 or type(nulls) is not list or len(nulls) != 1
-            or type(nulls[0]) is not bool or nulls[0] != (key[0] is None)):
-        raise cursors.InvalidCursor()
-    if sort in ('observation_id', 'package_name'):
-        if nulls[0] or inputs.identifier(key[0]) != inputs.identifier(state['last_id']):
-            raise cursors.InvalidCursor()
-        return None, None, 0
-    if key[0] is None:
-        # Only an end or a duration can be missing.
-        if sort not in ('ended_at', 'duration_seconds'):
-            raise cursors.InvalidCursor()
-        return None, None, 1
-    if sort == 'state':
-        if key[0] not in STATES:
-            raise cursors.InvalidCursor()
-        return None, STATES.index(key[0]), 0
-    if sort == 'duration_seconds':
-        if not isinstance(key[0], str) or re.fullmatch(r'0|[1-9][0-9]{0,18}', key[0]) is None or int(key[0]) >= 2**63:
-            raise cursors.InvalidCursor()
-        return None, int(key[0]), 0
-    return sql_timestamp(inputs.timestamp(key[0])), None, 0
+    # Only an end or a duration can be missing.
+    return paging.seek_key(state, sort, identities=_IDENTITIES, required=('started_at', 'state'),
+                           numbers={'duration_seconds': paging.TICKS}, words={'state': STATES})
 
 
 def _key(row, item, sort):
-    """The last row's exact database key: duration in 100-ns ticks, not JSON's rounded seconds."""
-    if sort in ('observation_id', 'package_name'):
+    """The last row's exact database key."""
+    if sort in _IDENTITIES:
         return item['observation_id']
-    if sort == 'duration_seconds':
-        return None if row['ended_at'] is None else str(as_timestamp(row['ended_at']).utc_ticks
-                                                        - as_timestamp(row['started_at']).utc_ticks)
-    return item[sort]
+    return paging.duration_key(row) if sort == 'duration_seconds' else item[sort]
 
 
 def _serialize(row, identifier, upper):

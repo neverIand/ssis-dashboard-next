@@ -1,18 +1,19 @@
 """Fenced-paging steps shared by the paged API resources.
 
-Each resource keeps its own selection, SQL, seek key and serializer. These helpers hold the steps
+Each resource keeps its own selection, SQL, orders and serializer. These helpers hold the steps
 the resources agree on rule for rule: invalid input that comes with a cursor is an invalid cursor;
 a continuation cursor's upper and last IDs are BIGINTs with last <= upper; the fence row bounds the
-cohort; observation pages carry the execution ID and a page_empty sentinel; IDs are unique; and the
-next cursor and the page metadata have one shape.
+cohort; observation pages carry the execution ID and a page_empty sentinel; IDs are unique; the
+column orders have one kind of seek key; and the next cursor and the page metadata have one shape.
 """
 
 from contextlib import contextmanager
+import re
 
 from werkzeug.exceptions import NotFound
 
 from dashboard import api_validation as inputs, cursors, serialization as wire
-from dashboard.timestamps import parse_timestamp
+from dashboard.timestamps import as_timestamp, parse_timestamp, sql_timestamp
 from dashboard.validation import InvalidInput
 
 
@@ -38,6 +39,49 @@ def continuation(values, *, resource, selection, scope, now):
     if last > upper:
         raise cursors.InvalidCursor()
     return state, upper, last, parse_timestamp(state['as_of'])
+
+
+TICKS = (0, 2**63 - 1)
+
+
+def seek_key(state, sort, *, identities, required=(), numbers=None, words=None):
+    """The one-column key of an authenticated cursor state, as (time, number, NULL key) binds; unused ones are None.
+
+    An order in `identities` carries only the last ID, and one in `required` is never NULL. `numbers` gives an order's
+    inclusive range, its key a decimal string; `words` gives an order's names, bound by position. Other orders carry a
+    timestamp."""
+    if state is None:
+        return None, None, None
+    key, nulls = state['sort_key'], state['sort_nulls']
+    if (type(key) is not list or len(key) != 1 or type(nulls) is not list or len(nulls) != 1
+            or type(nulls[0]) is not bool or nulls[0] != (key[0] is None)
+            or nulls[0] and (sort in identities or sort in required)):
+        raise cursors.InvalidCursor()
+    if sort in identities:
+        if inputs.identifier(key[0]) != inputs.identifier(state['last_id']):
+            raise cursors.InvalidCursor()
+        return None, None, 0
+    if nulls[0]:
+        return None, None, 1
+    if words and sort in words:
+        if key[0] not in words[sort]:
+            raise cursors.InvalidCursor()
+        return None, words[sort].index(key[0]), 0
+    if numbers and sort in numbers:
+        low, high = numbers[sort]
+        if (not isinstance(key[0], str) or re.fullmatch(r'0|-?[1-9][0-9]{0,18}', key[0]) is None
+                or not low <= int(key[0]) <= high):
+            raise cursors.InvalidCursor()
+        return None, int(key[0]), 0
+    return sql_timestamp(inputs.timestamp(key[0])), None, 0
+
+
+def duration_key(row):
+    """A row's exact duration key in 100-ns ticks, not JSON's rounded seconds; None without a valid pair of times."""
+    if row['started_at'] is None or row['ended_at'] is None:
+        return None
+    ticks = as_timestamp(row['ended_at']).utc_ticks - as_timestamp(row['started_at']).utc_ticks
+    return None if ticks < 0 else str(ticks)
 
 
 def fence(query, resource, parameters, *, scoped=False, flag=None):
