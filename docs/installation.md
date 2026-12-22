@@ -6,13 +6,13 @@ This guide sets up `dev-next` from a source checkout: requirements, the Python e
 
 | Component | Required | Recorded environments |
 | --- | --- | --- |
-| Python | Standard CPython 3.14.10 or a later 3.14 maintenance release | Validated locally: CPython 3.14.10 with pip 26.3 on Windows x64 |
+| Python | Standard CPython 3.14.10 or a later 3.14 maintenance release | Validated locally: CPython 3.14.10 with pip 26.3.1 on Windows x64 |
 | ODBC driver | An installed SQL Server ODBC driver of the same architecture as Python | Validated locally: ODBC Driver 17.10.0006 |
 | SQL Server | 2016 or later with the SSIS catalog (SSISDB): the native API SQL uses `DATEDIFF_BIG`, so 2016 is the minimum engine version | Validated locally: SQL Server 2022 16.0.1000.6. Observed in the office (25 November): SQL Server 2022, and SQL Server 2016, which works but whose support is not required |
 | Browser | Baseline 2025: Chrome or Edge 143, Firefox 146, Safari 26.2 or later | Observed in the office (25 November): Chrome 158 and Edge 157 |
-| Node and npm | Only to build the browser assets: Node 22 LTS, at least 22.12.0 and below 23, with npm 10 | Validated locally: Node 22.19.0 / npm 10.9.3 on Windows x64 |
+| Node and npm | Only to build the browser assets: Node 22 LTS, at least 22.12.0 and below 23, with npm 10 | Validated locally: Node 22.23.4 / npm 10.9.9 on Windows x64 |
 
-The current native baseline (20 November 2026) is Windows x64 / CPython 3.14.10 / pip 26.3 / pyodbc 5.5.0 / ODBC Driver 17.10.0006 / SQL Server 2022 16.0.1000.6: the offline wheel install, `pip check`, the full test suite with the native SQL suites and the native API diagnostic passed. CPython 3.14.9 and 3.14.10 are security releases for the eMudhra CA incident; 3.14.10 also distrusts the compromised intermediate keys in `ssl`, which upgrading pip alone does not provide. The October baseline was CPython 3.14.8 with pyodbc 5.3.0, and 5.3.0 is the version the office ran with ODBC Driver 17; pyodbc 5.5.0 is pinned since 18 November 2026. Other SQL/driver/platform combinations require their own validation; the [legacy compatibility list](legacy.md#legacy-platforms) is historical. Production hosting is deferred.
+The current native baseline (21–22 December 2026) is Windows x64 / CPython 3.14.10 / pip 26.3.1 / pyodbc 5.5.0 / ODBC Driver 17.10.0006 / SQL Server 2022 16.0.1000.6: the offline wheel install, `pip check`, the full test suite with the native SQL suites and the native API diagnostic passed. CPython 3.14.9 and 3.14.10 are security releases for the eMudhra CA incident; 3.14.10 also distrusts the compromised intermediate keys in `ssl`, which upgrading pip alone does not provide. The October baseline was CPython 3.14.8 with pyodbc 5.3.0, and 5.3.0 is the version the office ran with ODBC Driver 17; pyodbc 5.5.0 is pinned since 18 November 2026. Other SQL/driver/platform combinations require their own validation; the [legacy compatibility list](legacy.md#legacy-platforms) is historical. Production hosting is deferred.
 
 ## Create an environment
 
@@ -95,7 +95,7 @@ Defaults load first. An explicit `config_path` takes precedence over `DASHBOARD_
 
 ## Build the browser assets
 
-Frontend build tools are for developers only. Use **Node 22 LTS, at least 22.12.0 and below 23, with npm 10**; the local D1a baseline is Node 22.19.0 / npm 10.9.3 on Windows x64. `web/package.json` pins Vite 8.3.8, `web/package-lock.json` locks its dependency graph and integrity hashes, and `web/.npmrc` checks the supported engine range. No frontend framework or runtime package is installed.
+Frontend build tools are for developers only. Use **Node 22 LTS, at least 22.12.0 and below 23, with npm 10**; the last clean install and build used Node 22.23.4 / npm 10.9.9 on Windows x64 (21 December 2026); the D1a baseline was 22.19.0 / 10.9.3. `web/package.json` pins Vite 8.4.5, `web/package-lock.json` locks its dependency graph and integrity hashes, and `web/.npmrc` checks the supported engine range. No frontend framework or runtime package is installed.
 
 From the repository root:
 
