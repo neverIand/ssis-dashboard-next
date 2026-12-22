@@ -39,7 +39,7 @@ export function detailDOM() {
   for (const key of ['app-status', 'retry', 'request-id', 'display-timezone', 'server-name', 'execution-detail',
     'active-elapsed', 'active-estimate', 'detail-id', 'tab-notes', 'legacy-errors', 'first-error', 'first-error-link', 'first-error-message',
     'detail-refresh', 'detail-poll-toggle', 'detail-poll-status', 'overview-link', 'legacy-detail-link',
-    'overview-return-notice', 'ended-unexpectedly', 'history-return', 'parameters-unavailable', 'overrides-unavailable', 'overrides-policy', ...['toggle','panel','plot','selected','scale','empty','x-axis','y-axis','count','mixed'].map(key=>`history-chart-${key}`), ...['filters','choices','apply','custom','reset','presets','status-options'].map(key => `history-${key}`), ...['custom','apply','reset','filter-options','filters','scope-choices','type-choices','types-all','types-none'].map(key => `parameters-${key}`), ...['unavailable','filters','apply','reset','kind','q','copy-status'].map(key => `events-${key}`), ...['toggle','panel','status','notice','retry','failed','partial','scroll','diagram','current'].map(key => `tree-${key}`), ...['toggle', 'panel', 'status', 'notice', 'retry',
+    'overview-return-notice', 'ended-unexpectedly', 'history-return', 'parameters-unavailable', 'overrides-unavailable', 'overrides-policy', ...['toggle','panel','plot','selected','scale','empty','x-axis','y-axis','count','mixed'].map(key=>`history-chart-${key}`), ...['filters','choices','apply','custom','reset','presets','status-options'].map(key => `history-${key}`), ...['custom','apply','reset','filter-options','filters','scope-choices','type-choices','types-all','types-none'].map(key => `parameters-${key}`), ...['unavailable','filters','apply','reset','kind','q','copy-status'].map(key => `events-${key}`), ...['toggle','panel','status','notice','retry','failed','collapse','expand','partial','scroll','diagram','current'].map(key => `tree-${key}`), ...['toggle', 'panel', 'status', 'notice', 'retry',
       'limit', 'previous', 'next', 'latest', 'scroll', 'table', 'order-label'].flatMap(name => ['executables', 'children', 'events', 'parameters', 'overrides', 'history'].map(section => `${section}-${name}`))]) {
     const node = new Node(document, /-(limit|direction|kind)$/.test(key) ? 'select' : key === 'events-q' ? 'input'
       : key.includes('retry') || /toggle|previous|next|latest|refresh$/.test(key) ? 'button' : 'div');
@@ -97,9 +97,9 @@ export function detailDOM() {
   nodes.set('[data-detail-tab-panel="tree"]', treePanel);
   get('execution-detail').append(get('tree-toggle'), treePanel);
   treePanel.append(get('tree-panel'));
-  get('tree-panel').append(...['failed', 'notice', 'status', 'retry', 'partial', 'scroll', 'current'].map(key => get(`tree-${key}`)));
+  get('tree-panel').append(...['failed', 'collapse', 'notice', 'status', 'retry', 'expand', 'partial', 'current', 'scroll'].map(key => get(`tree-${key}`)));
   get('tree-scroll').append(get('tree-diagram'));
-  get('tree-panel').hidden = get('tree-retry').hidden = get('tree-failed').hidden = true;
+  get('tree-panel').hidden = get('tree-retry').hidden = get('tree-failed').hidden = get('tree-collapse').hidden = get('tree-expand').hidden = true;
   get('events-panel').append(get('events-filters'));
   get('events-filters').append(...['kind','q','apply','reset'].map(key => get(`events-${key}`)));
   for (const scope of ['all', 'project', 'package', 'system']) {

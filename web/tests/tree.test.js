@@ -70,7 +70,8 @@ test('loops and iterations start collapsed; the choice of the user wins, by exac
   assert.deepEqual(names(rows, { open: new Map([['\\P\\L', true], ['\\P\\L[2]', true]]) }),
     ['1 P', '2 A', '2 L', '3 [1]', '3 [2]', '4 T']);
   assert.deepEqual(names(rows, { open: new Map([['\\P', false]]) }), ['1 P']);
-  assert.deepEqual(names(rows, { failedOnly: true }), ['1 P', '2 A', '2 L', '3 [2]', '4 T']);
+  assert.deepEqual(names(rows, { failedOnly: true, open: new Map([['\\P\\L', true], ['\\P\\L[2]', true]]) }), ['1 P', '2 A', '2 L', '3 [2]', '4 T']);
+  assert.deepEqual(names(rows, { failedOnly: true }), ['1 P', '2 A', '2 L'], 'it opens nothing by itself');
 });
 
 test('several rows of one path stay separate beneath it; rows without a usable path are listed apart', () => {
@@ -86,7 +87,7 @@ test('an observation recorded at an iteration is a row beneath it, never the ite
   const own = row('\\P\\L[1]', { started_at: time(1), result: failed });
   const [root] = buildTree([own]).root.children;
   assert.deepEqual([root.children[0].iterations, root.children[0].failedIterations], [1, 1]);
-  const rows = visibleRows(buildTree([own]), { failedOnly: true });
+  const rows = visibleRows(buildTree([own]), { failedOnly: true, open: new Map([['\\P\\L', true], ['\\P\\L[1]', true]]) });
   assert.deepEqual(rows.map(item => [item.key, item.observation]),
     [['\\P', null], ['\\P\\L', null], ['\\P\\L[1]', null], [`#${own.statistics_id}`, own]]);
 });
@@ -110,15 +111,23 @@ test('each package is a box joined to the row that calls it, known from its step
   assert.deepEqual([[...child.rows[0].node.packages], child.rows[0].observation, child.rows.map(item => item.level)], [['Child.dtsx'], null, [1, 2]]);
 });
 
-test('a call inside a loop iteration appears with the iteration; a closed row hides the packages it calls', () => {
+test('what a node calls itself, with all that is called from there, does not count as inside it', () => {
+  const nested = [step('\\Main\\Box\\Run\\Child', '\\Package', 'Child'), step('\\Main\\Box\\Run\\Child\\Call\\Grand', '\\Package', 'Grand')];
+  const box = buildTree(nested).root.children[0].children[0], [run] = box.children;
+  assert.deepEqual([box, run].map(({ name, calls, inside }) => [name, calls, inside]), [['Box', 2, 2], ['Run', 2, 0]]);
+});
+
+test('a call inside a loop iteration appears with the iteration; a step on view always shows the package it calls', () => {
   const rows = ['1', '2'].map(n => step(`\\Main\\L[${n}]\\Run\\Child`, '\\Package', 'Child'));
   rows.push(step('\\Main\\L[1]\\Run', '\\Package\\L\\Run', 'Main'));
   const tree = buildTree(rows), loop = tree.root.children[0].children[0];
-  assert.deepEqual([loop.name, loop.calls], ['L', 2]);
+  assert.deepEqual([loop.name, loop.calls, loop.inside], ['L', 2, 2]);
   assert.equal(diagram(tree)[0].boxes.length, 0);
   const open = new Map([['\\Main\\L', true], ['\\Main\\L[2]', true]]);
   assert.deepEqual(diagram(tree, { open })[0].boxes.map(box => box.key), ['\\Main\\L[2]\\Run\\Child']);
   open.set('\\Main\\L[2]\\Run', false);
+  assert.equal(diagram(tree, { open })[0].boxes.length, 1);
+  open.set('\\Main\\L', false);
   assert.equal(diagram(tree, { open })[0].boxes.length, 0);
 });
 

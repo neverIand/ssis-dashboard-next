@@ -5,8 +5,9 @@ import { requireNodes } from './mount-parts.js';
 export function mountTreeTab(root, { metadata, actions, load = () => import('./render-tree.js') }) {
   const get = key => root.querySelector(`[data-tree-${key}]`);
   const toggle = get('toggle'), panel = get('panel'), status = get('status'), retry = get('retry'), canvas = get('diagram');
-  const failedOnly = get('failed'), notice = get('notice'), partial = get('partial'), current = get('current'), scroll = get('scroll');
-  requireNodes('tree', toggle, panel, status, retry, canvas, failedOnly, notice, partial, current, scroll);
+  const notice = get('notice'), partial = get('partial'), current = get('current'), scroll = get('scroll');
+  requireNodes('tree', toggle, panel, status, retry, canvas, notice, partial, current, scroll,
+    ...['failed', 'collapse', 'expand'].map(get));
   let view = null, phase = 'idle', disposed = false, last = null;
   const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };
   function message(value) {
@@ -37,10 +38,8 @@ export function mountTreeTab(root, { metadata, actions, load = () => import('./r
     if (panel.hidden !== hidden) panel.hidden = hidden;
     if (view) view.render(state, busy, execution);
     else renderEmpty(hidden);
-    // Focus in a panel or on a control that is now hidden goes to the tab, as in the other sections.
-    if (inside && execution !== null && (hidden || [retry, failedOnly].includes(focused) && focused.hidden)) {
-      toggle.focus({ preventScroll: true });
-    }
+    // Focus in a panel that is now hidden goes to the tab, as in the other sections.
+    if (inside && execution !== null && hidden) toggle.focus({ preventScroll: true });
   }
   function renderEmpty(hidden) {
     if (hidden) { status.textContent = ''; return; }

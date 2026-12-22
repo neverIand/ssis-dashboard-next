@@ -194,8 +194,8 @@ export function positionPopover(panel, trigger) {
 
 export function mountInfoTips(root) {
   const document = root.ownerDocument, window = document.defaultView, removers = [];
-  const listen = (node, event, action) => {
-    node.addEventListener(event, action); removers.push(() => node.removeEventListener(event, action));
+  const listen = (node, event, action, capture = false) => {
+    node.addEventListener(event, action, { capture }); removers.push(() => node.removeEventListener(event, action, { capture }));
   };
   const pairs = [...root.querySelectorAll('.info-trigger')]
     .map(button => [button, document.getElementById(button.getAttribute('aria-describedby'))]);
@@ -213,10 +213,16 @@ export function mountInfoTips(root) {
     listen(container, 'pointerleave', () => { hovered = false; if (document.activeElement !== button) hide(); });
     listen(button, 'focus', show);
     listen(button, 'blur', () => { if (!hovered) hide(); });
-    return { hide };
+    return { hide, open: () => tip.matches(':popover-open') };
   });
   const hideAll = () => tips.forEach(tip => tip.hide());
-  listen(document, 'keydown', event => { if (event.key === 'Escape') hideAll(); });
+  // Escape closes an open tip and nothing else: caught on its way down, before a popover, a menu or a list can act on it.
+  listen(document, 'keydown', event => {
+    if (event.key !== 'Escape' || !tips.some(tip => tip.open())) return;
+    event.preventDefault();
+    event.stopPropagation();
+    hideAll();
+  }, true);
   listen(window, 'resize', hideAll);
   listen(document, 'scroll', hideAll);
   return () => { hideAll(); removers.forEach(remove => remove()); };

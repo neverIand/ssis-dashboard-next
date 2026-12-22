@@ -25,6 +25,12 @@
   --sd-type-boolean-soft: light-dark(#e9e0ef, #302638);
   --sd-type-datetime: light-dark(#30686b, #82bec3);
   --sd-type-datetime-soft: light-dark(#dce9e9, #1e3033);
+  --sd-tree-canvas: light-dark(#d3dae6, #0d0f13);
+  --sd-tree-dot: light-dark(#b9c3d3, #262b34);
+  --sd-tree-box: light-dark(#fafbfd, #1a1d24);
+  --sd-tree-head: light-dark(#d1dcf5, #27304f);
+  --sd-tree-edge: light-dark(#8a97af, #56617b);
+  --sd-tree-line: light-dark(#5f6d87, #8a96b0);
   --sd-shadow-color: light-dark(rgb(38 43 51 / 14%), rgb(0 0 0 / 45%));
   --sd-status-running: var(--sd-action);
   --sd-status-running-soft: var(--sd-action-soft);
@@ -294,6 +300,8 @@ main {
 .info-tip, .info-label { display: inline-flex; align-items: center; flex: 0 0 auto; }
 .info-tip { vertical-align: middle; }
 .info-label { white-space: pre; }
+.tip-list > span { display: list-item; margin-inline-start: 1.1em; list-style: disc; }
+.tip-list > span + span { margin-top: 0.3rem; }
 .info-trigger { display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; min-height: 1.6rem; padding: 0; border: 0; background: transparent; color: var(--sd-secondary); }
 .info-text { position: fixed; inset: auto; margin: 0; width: min(24rem, calc(100vw - 1.0667rem)); padding: 0.6rem 0.8rem; border: 1px solid var(--sd-control-border); border-radius: var(--sd-radius-small); background: var(--sd-surface); color: var(--sd-text); font-size: var(--sd-font-xs); font-weight: 400; line-height: 1.5; white-space: normal; text-align: left; overflow-wrap: anywhere; box-shadow: var(--sd-shadow-small); }
 
@@ -729,53 +737,88 @@ tbody tr:hover { background: var(--sd-subtle); }
 [data-children-table] { min-width: 56rem; }
 [data-children-table] col:nth-child(5) { width: 10rem; }
 [data-executables-table] .time-cell, [data-children-table] .time-cell { white-space: nowrap; }
-/* The tree: a box for each package, the boxes it calls to its right, and lines measured by render-tree.js between them. */
-.tree-canvas { overflow: auto; max-height: 80vh; background: var(--sd-page); border-radius: 0 0 var(--sd-radius) var(--sd-radius); }
+/* The tree: colours of its own (--sd-tree-…) set the diagram apart from the page. A box for each package, the boxes it calls to its right, and lines measured by render-tree.js between them. */
+/* render-tree.js sets the greatest height of the frame. Its dots scroll with the diagram. */
+.tree-canvas { overflow: auto; background: radial-gradient(var(--sd-tree-dot) 1px, transparent 1.5px) 0 0 / 1.4rem 1.4rem local var(--sd-tree-canvas); border-radius: 0 0 var(--sd-radius) var(--sd-radius); }
+/* The panel fills the window (Expand view). */
+[data-tree-panel][data-expanded] { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--sd-surface); }
+[data-tree-panel][data-expanded] > .tree-canvas { flex: 1; min-height: 0; border-radius: 0; }
+:root:has([data-tree-panel][data-expanded]) { overflow: hidden; scrollbar-gutter: auto; }
+/* The selected step. */
+.tree-details { flex: none; max-height: min(12rem, 40vh); overflow: auto; padding: 0.4rem 0.8rem 0.5rem; border-bottom: 1px solid var(--sd-border); font-size: var(--sd-font-s); }
+.tree-details > dl { display: grid; grid-template-columns: minmax(10rem, 24rem) repeat(5, minmax(6.5rem, max-content)); gap: 0.1rem 1.6rem; }
+.tree-details dt { color: var(--sd-secondary); font-size: var(--sd-font-2xs); }
+.tree-details dd { min-height: 1lh; font-weight: 400; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.tree-details .result-badge { padding-block: 0; }
+.tree-details > dl > .tree-path { grid-column: 1 / -1; }
+.tree-path > dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.tree-path > dd { font-size: var(--sd-font-xs); white-space: pre-wrap; color: var(--sd-secondary); }
+.tree-details[data-selected] > dl > .tree-path > dd { font-family: var(--sd-font-mono); }
 .tree-canvas[data-pannable] { cursor: grab; }
 .tree-canvas[data-dragging] { cursor: grabbing; }
 .tree-diagram { position: relative; width: max-content; min-width: 100%; }
 .tree-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.tree-lines path { stroke: var(--sd-secondary); stroke-width: 1.5; }
+.tree-lines path { stroke: var(--sd-tree-line); stroke-width: 1.5; }
+.tree-lines path[data-result="0"] { stroke: var(--sd-success); }
 .tree-lines path[data-result="1"] { stroke: var(--sd-error); }
 .tree-forest { display: grid; justify-items: start; gap: 1.2rem; padding: 1.2rem; }
 .tree-branch { display: flex; align-items: flex-start; gap: 3.5rem; }
 .tree-calls { display: grid; justify-items: start; gap: 1.2rem; }
-.tree-box { position: relative; flex: none; width: min(26rem, 80vw); border: 1px solid var(--sd-control-border); border-radius: var(--sd-radius); background: var(--sd-surface); box-shadow: var(--sd-shadow-small); }
+.tree-box { position: relative; flex: none; width: min(26rem, 80vw); border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius); background: var(--sd-tree-box); box-shadow: var(--sd-shadow-small); }
 .tree-box[data-result="0"] { border-color: var(--sd-success); }
 .tree-box[data-result="1"] { border-color: var(--sd-error); }
 /* A package start without a confirmed end. */
 .tree-box[data-result="incomplete"] { border-style: dashed; border-color: var(--sd-action); }
-.result-badge[data-result="none"] { background: transparent; color: var(--sd-secondary); }
 /* The first row is the package. Each level indents its name, up to a share of the box; where a name would keep less than
    7rem, the duration and the result go below it. */
-.tree-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; min-height: 1.9rem; padding: 0.15rem 0.6rem 0.15rem 0.2rem; padding-inline-start: calc(0.2rem + min(1rem * (var(--tree-level, 1) - 1), 35%)); font-size: var(--sd-font-s); }
-.tree-row:first-child { padding-block: 0.4rem; border-bottom: 1px solid var(--sd-border); background: var(--sd-subtle); border-radius: var(--sd-radius) var(--sd-radius) 0 0; }
+.tree-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; min-height: 1.9rem; padding: 0.15rem 0.8rem; padding-inline-start: calc(0.8rem + min(1.2rem * (var(--tree-level, 1) - 2), 35%)); font-size: var(--sd-font-s); }
+/* What a row holds and its notes go on a line of their own. */
+.tree-row::before { content: ''; order: 1; flex: 0 0 100%; }
+.tree-row:first-child { padding-block: 0.4rem; border-bottom: 1px solid var(--sd-tree-edge); background: var(--sd-tree-head); border-radius: var(--sd-radius) var(--sd-radius) 0 0; }
 .tree-row:first-child:last-child { border-bottom: 0; border-radius: var(--sd-radius); }
 .tree-row:first-child > .tree-label { font-weight: 600; }
-.tree-row > .cell-detail { flex: 0 0 100%; padding-inline-start: 2rem; margin-top: 0; font-size: var(--sd-font-2xs); overflow-wrap: anywhere; }
+.tree-row > .cell-detail { order: 2; flex: 1 1 8rem; margin-top: 0; font-size: var(--sd-font-2xs); overflow-wrap: anywhere; }
 .tree-label { flex: 1 1 7rem; min-width: 0; overflow-wrap: anywhere; }
-.tree-row > .result-badge { margin-inline-start: auto; }
 .tree-duration { margin-inline-start: auto; color: var(--sd-secondary); font-size: var(--sd-font-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tree-row > .result-badge { padding: 0 0.35rem; font-size: var(--sd-font-2xs); }
-.tree-toggle { flex: 0 0 1.6rem; min-height: 1.6rem; line-height: 1.6rem; text-align: center; color: var(--sd-secondary); }
-[aria-expanded] > .tree-toggle { cursor: pointer; }
-[aria-expanded="false"] > .tree-toggle::before { content: '▸' / ''; }
-[aria-expanded="true"] > .tree-toggle::before { content: '▾' / ''; }
+/* A result by its shape and its colour; the filled one is a failure. */
+.tree-result { display: grid; flex: none; color: var(--sd-secondary); }
+.tree-result > svg { width: 1.1rem; height: 1.1rem; }
+.tree-result[data-result="0"] { color: var(--sd-success); }
+.tree-result[data-result="1"] { color: var(--sd-error); }
+.tree-result[data-result="1"] path:first-child { fill: currentColor; }
+.tree-result[data-result="1"] path + path { stroke: var(--sd-tree-box); stroke-width: 1.8; }
+.tree-result[data-result="3"] { color: var(--sd-warning); }
+.tree-result[data-result="incomplete"] { color: var(--sd-action); }
+.tree-result[data-result="incomplete"] path:first-child { stroke-dasharray: 2.6 2.5; }
+/* The button that opens a container, a loop or an iteration says what it holds. */
+.tree-toggle { order: 2; margin-block: 0.1rem 0.25rem; padding: 0.05rem 0.6rem; border: 1px solid var(--sd-control-border); border-radius: 1rem; background: var(--sd-surface); font-size: var(--sd-font-2xs); cursor: pointer; }
+.tree-toggle:hover { border-color: var(--sd-action); color: var(--sd-action); }
+.tree-toggle::before { content: ''; display: inline-block; width: 0.35rem; height: 0.35rem; margin-inline-end: 0.5rem; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: translateY(-0.15rem) rotate(135deg); }
+[aria-expanded="true"] > .tree-toggle::before { transform: translateY(0.05rem) rotate(-45deg); }
+[aria-expanded="true"] > .tree-toggle { background: var(--sd-action-soft); }
+.tree-failures { color: var(--sd-error); font-weight: 600; }
+/* The line to a called package starts at a dot on the edge of the box, as high as render-tree.js draws it. */
+.tree-row[data-calls]::after { content: ''; position: absolute; top: min(50%, 16px); inset-inline-end: -5px; width: 9px; height: 9px; margin-top: -4.5px; border: 1.5px solid var(--sd-tree-line); border-radius: 50%; background: var(--sd-tree-box); }
+.tree-row[data-calls="0"]::after { border-color: var(--sd-success); }
+.tree-row[data-calls="1"]::after { border-color: var(--sd-error); }
 /* A box opens and closes as a container does in the Visual Studio designer: a round button at the right of its header. */
-.tree-row:first-child { position: relative; padding-inline-start: 0.8rem; }
+.tree-row:first-child { padding-inline-start: 0.8rem; }
 /* The parcel of a package comes last in the row and shows first. */
 .tree-icon { flex: none; order: -1; width: 1.1rem; height: 1.1rem; color: var(--sd-action); }
 .tree-row:first-child[aria-expanded] { padding-inline-end: 2.6rem; }
-.tree-row:first-child > .cell-detail { padding-inline-start: 0; }
-.tree-row:first-child > .tree-toggle { display: none; position: absolute; inset-block: 0; inset-inline-end: 0.6rem; place-items: center; width: 1.6rem; height: 1.6rem; min-height: 0; margin-block: auto; border: 1px solid var(--sd-control-border); border-radius: 50%; background: var(--sd-surface); }
+.tree-row:first-child > .tree-toggle { display: none; position: absolute; inset-block: 0; inset-inline-end: 0.6rem; place-items: center; width: 1.6rem; height: 1.6rem; margin-block: auto; padding: 0; border: 1px solid var(--sd-control-border); border-radius: 50%; background: var(--sd-surface); }
 .tree-row:first-child[aria-expanded] > .tree-toggle { display: grid; }
-.tree-row:first-child > .tree-toggle:hover { border-color: var(--sd-action); color: var(--sd-action); }
-.tree-row:first-child > .tree-toggle::before { content: ''; width: 0.4rem; height: 0.4rem; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: translateY(-0.1rem) rotate(135deg); }
+.tree-row:first-child > .tree-toggle > span { display: none; }
+.tree-row:first-child > .tree-toggle::before { width: 0.4rem; height: 0.4rem; margin: 0; transform: translateY(-0.1rem) rotate(135deg); }
 .tree-row:first-child[aria-expanded="true"] > .tree-toggle::before { transform: translateY(0.1rem) rotate(-45deg); }
-.tree-current { padding: 0.3rem 0.8rem; font-size: var(--sd-font-xs); overflow-wrap: anywhere; }
-.tree-current:empty { display: none; }
 .tree-row { scroll-margin: 1rem; }
+.tree-row[aria-selected="true"] { background: var(--sd-action-soft); box-shadow: inset 3px 0 var(--sd-action); }
 .tree-row:focus-visible { outline: 2px solid var(--sd-action); outline-offset: -2px; }
+/* Without its shadow and colours the selected row has a dotted outline, which takes no room, and the cross of a failure the colour of the page. */
+@media (forced-colors: active) {
+  .tree-row[aria-selected="true"]:not(:focus-visible) { outline: 2px dotted Highlight; outline-offset: -2px; }
+  .tree-result[data-result="1"] path + path { stroke: Canvas; }
+}
 [data-parameters-table] {
   min-width: 42rem;
   & col:nth-child(1) { width: 22%; }
@@ -1002,6 +1045,9 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   .summary-card { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
   .table-toolbar, .toolbar-filters, .filter-bar { flex-wrap: wrap; }
   .toolbar-meta { flex-basis: 12rem; }
+  /* The step on a line of its own above its figures. */
+  .tree-details > dl { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
+  .tree-details > dl > :first-child { grid-column: 1 / -1; }
   /* Beside status or scope presets the page count wraps in its own space instead of being cut short. */
   .filter-presets + .toolbar-meta > .inline-status { white-space: normal; text-wrap: balance; }
   /* The refresh state keeps the title row, at its own width. */

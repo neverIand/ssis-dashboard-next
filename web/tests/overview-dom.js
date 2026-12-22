@@ -62,6 +62,7 @@ export class Node extends EventTarget {
   focus() { if (!this.disabled) this.ownerDocument.activeElement = this; }
   setAttribute(key, value) { this.attributes.set(key, String(value)); }
   getAttribute(key) { return this.attributes.get(key) ?? null; }
+  toggleAttribute(key, on) { if (on) this.setAttribute(key, ''); else this.removeAttribute(key); }
   removeAttribute(key) {
     if (key === 'href' && this.tag === 'a' && this.attributes.has(key) && this.ownerDocument.activeElement === this) {
       this.ownerDocument.activeElement = null;

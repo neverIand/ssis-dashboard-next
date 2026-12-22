@@ -38,7 +38,7 @@ function byIteration(a, b) {
 
 const node = (key, kind, name, top = false) => ({ key, kind, name, top, places: new Map(), children: [], observations: [], starts: [],
   packages: new Set(), heads: new Set(), named: false, within: false, uncertain: false,
-  start: null, failed: false, iterations: 0, failedIterations: 0, calls: 0, unconfirmed: 0 });
+  start: null, failed: false, iterations: 0, failedIterations: 0, calls: 0, inside: 0, unconfirmed: 0 });
 
 // What is recorded at a place: its executables, or the package starts observed there while no executable is recorded.
 export const recorded = ({ observations, starts }) => observations.length ? observations : starts;
@@ -48,7 +48,8 @@ export const recorded = ({ observations, starts }) => observations.length ? obse
 // (`within`), the start is `uncertain` and `packages` is empty; so is a start at a numbered step, as the package would then
 // be one of several at that step. `owners` gives for each row the key of the place where its paths say its package starts.
 // `start`// places a node among its siblings: the earliest start recorded at it or beneath it. `failed` says that a failure is
-// recorded there, `calls` how many packages start beneath it, `unconfirmed` how many recorded package starts, there or
+// recorded there, `calls` how many packages start beneath it, `inside` how many of them are not called by the node itself,
+// and `unconfirmed` how many recorded package starts, there or
 // beneath, have no confirmed end. None of them is shown as the node's own. `starts` are rows of the package calls: they
 // have a recording state and never a result, whatever else they hold, and `isStart` tells them from executables.
 export function buildTree(rows, starts = []) {
@@ -93,7 +94,7 @@ export function buildTree(rows, starts = []) {
     current.starts.sort((a, b) => order(BigInt(a.observation_id), BigInt(b.observation_id)));
     for (const row of recorded(current)) {
       if (row.started_at !== null && (current.start === null || row.started_at < current.start)) current.start = row.started_at;
-      if (!isStart(row) && row.result?.code === 1) current.failed = true;
+      if (!isStart(row) && row.result?.code === 1 && row.result.name !== 'unknown') current.failed = true;
       if (isStart(row) && row.state === 'incomplete') current.unconfirmed += 1;
     }
     const steps = current.children.filter(child => child.kind === 'step').sort(byStart);
@@ -104,10 +105,11 @@ export function buildTree(rows, starts = []) {
       if (child.start !== null && (current.start === null || child.start < current.start)) current.start = child.start;
       current.unconfirmed += child.unconfirmed;
       current.calls += child.calls + Number(child.packages.size > 0);
+      if (!child.packages.size) current.inside += child.calls;
       if (child.failed) { current.failed = true; if (child.kind === 'iteration') current.failedIterations += 1; }
     }
   }
-  return { root, unplaced, owners, isStart, iterations: nodes.some(child => child.kind === 'iteration') };
+  return { root, unplaced, owners, isStart, nodes, failedIterations: nodes.some(child => child.kind === 'iteration' && child.failed) };
 }
 
 // The one observation a node may show as its own, or null. The head of a box shows only a row that its paths prove to be the
@@ -119,15 +121,15 @@ function ownObservation(current) {
   return packages.size === 1 && row.package_name !== null && packages.has(row.package_name) && heads.has(row) ? row : null;
 }
 
-// Loops and their iterations start collapsed; with failed iterations only, the way to each failure is open.
-const startsOpen = (current, failedOnly) => failedOnly ? current.failed || current.iterations === 0 && current.kind === 'step'
-  : current.kind === 'step' && current.iterations === 0;
+// Loops and their iterations start closed, and once all is collapsed so does everything but the packages at the top.
+const startsOpen = (current, collapsed) => current.kind === 'step' && current.iterations === 0 && (current.top || !collapsed);
 
 // The diagram on view: a box for each package (and for the unplaced observations), its rows top to bottom, its first row
-// the package itself. A package called from a row is a box of its own in `boxes`, joined to that row. `open` holds the
-// user's own choices by key and wins over the initial state. Observations that a node cannot show as its own are rows
-// beneath it.
-export function diagram(tree, { open = new Map(), failedOnly = false } = {}) {
+// the package itself. A package called from a row is a box of its own in `boxes`, joined to that row and on view whenever
+// the row is: a row opens and closes only the rows beneath it in its own box, `steps` of them steps. `open` holds the user's
+// own choices by key and wins over the initial state; `failedOnly` leaves out the iterations without a failure. Observations
+// that a node cannot show as its own are rows beneath it.
+export function diagram(tree, { open = new Map(), failedOnly = false, collapsed = false } = {}) {
   const branch = current => ({ key: current.key, node: current, observation: ownObservation(current) });
   const leaf = (current, observation) => ({ key: tree.isStart(observation) ? `!${observation.observation_id}`
     : `#${observation.statistics_id}`, node: current, observation, leaf: true });
@@ -142,15 +144,20 @@ export function diagram(tree, { open = new Map(), failedOnly = false } = {}) {
   for (const current of boxes) {
     while (current.pending.length) {
       const row = current.pending.pop(), children = beneath(row);
-      current.rows.push(row);
-      row.expandable = children.length > 0;
-      row.expanded = row.expandable && (open.get(row.key) ?? (row.node !== null && startsOpen(row.node, failedOnly)));
-      if (!row.expanded) continue;
       const own = children.filter(child => child.leaf || !child.node.packages.size);
-      own.forEach((child, index) => {
-        Object.assign(child, { level: row.level + 1, parent: row.key, position: index + 1, size: own.length });
-      });
-      current.pending.push(...own.reverse());
+      current.rows.push(row);
+      row.steps = own.filter(child => !child.leaf && child.node.kind === 'step').length;
+      row.expandable = own.length > 0;
+      row.expanded = row.expandable && (open.get(row.key) ?? (row.node !== null && startsOpen(row.node, collapsed)));
+      // Closed by the user or by collapsing all, not from the start.
+      row.collapsed = row.expandable && !row.expanded && row.node !== null
+        && (startsOpen(row.node, false) || failedOnly && row.node.failed);
+      if (row.expanded) {
+        own.forEach((child, index) => {
+          Object.assign(child, { level: row.level + 1, parent: row.key, position: index + 1, size: own.length });
+        });
+        current.pending.push(...own.reverse());
+      }
       for (const child of children) if (!child.leaf && child.node.packages.size) {
         const called = box(child, row.key);
         current.boxes.push(called);

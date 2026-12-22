@@ -419,12 +419,12 @@ test('native templates put live feedback in existing toolbars and a single page 
 test('a package opens with a round button at the right of its header, and its chevron turns', async () => {
   const sheet = await loadStylesheet(), toggle = '.tree-row:first-child > .tree-toggle', chevron = `${toggle}::before`;
   for (const [property, value] of [['display', 'none'], ['position', 'absolute'], ['inset-inline-end', '0.6rem'], ['border-radius', '50%'],
-    ['width', '1.6rem'], ['height', '1.6rem']]) await expectStyle(assert, sheet, ['.tree-toggle', toggle], property, value);
+    ['width', '1.6rem'], ['height', '1.6rem'], ['padding-left', '0']]) await expectStyle(assert, sheet, ['.tree-toggle', toggle], property, value);
   await expectStyle(assert, sheet, [toggle, '.tree-row:first-child[aria-expanded] > .tree-toggle'], 'display', 'grid');
-  await expectStyle(assert, sheet, '.tree-row:first-child', 'position', 'relative');
+  await expectStyle(assert, sheet, '.tree-row', 'position', 'relative');
   await expectStyle(assert, sheet, ['.tree-row', '.tree-row:first-child', '.tree-row:first-child[aria-expanded]'], 'padding-inline-end', '2.6rem');
   for (const open of ['true', 'false']) {
-    const all = [chevron, `[aria-expanded="${open}"] > .tree-toggle::before`, `.tree-row:first-child[aria-expanded="${open}"] > .tree-toggle::before`];
+    const all = ['.tree-toggle::before', chevron, `[aria-expanded="${open}"] > .tree-toggle::before`, `.tree-row:first-child[aria-expanded="${open}"] > .tree-toggle::before`];
     await expectStyle(assert, sheet, all, 'content', "''");
     for (const side of ['top', 'right']) {
       await expectStyle(assert, sheet, all, `border-${side}-width`, '1.5px');
@@ -437,11 +437,46 @@ test('a package opens with a round button at the right of its header, and its ch
   }
 });
 
+test('a container opens with a button on a line of its own, and the line to a called package starts at a dot', async () => {
+  const sheet = await loadStylesheet(), button = '.tree-toggle';
+  for (const [selector, property, value] of [['.tree-row::before', 'order', '1'], ['.tree-row::before', 'flex', '0 0 100%'],
+    ['.tree-row:first-child > .tree-toggle > span', 'display', 'none'],
+    [button, 'order', '2'], [button, 'cursor', 'pointer'], ['.tree-row > .cell-detail', 'order', '2'],
+    ['.tree-row[data-calls]::after', 'position', 'absolute'], ['.tree-row[data-calls]::after', 'top', 'min(50%, 16px)'],
+    ['.tree-row[data-calls]::after', 'border-radius', '50%'], ['.tree-failures', 'color', 'var(--sd-error)']]) {
+    await expectStyle(assert, sheet, selector, property, value);
+  }
+  for (const [open, turn] of [['true', '-45deg'], ['false', '135deg']]) {
+    const all = [`${button}::before`, `[aria-expanded="${open}"] > ${button}::before`];
+    assert.match(await sheet.get(all, 'transform'), new RegExp(`rotate\\(${turn}\\)`));
+  }
+});
+
+test('the diagram fills the window in the expanded view, and its results differ in more than colour', async () => {
+  const sheet = await loadStylesheet(), panel = '[data-tree-panel][data-expanded]', failed = '.tree-result[data-result="1"]';
+  for (const [selector, property, value] of [[panel, 'position', 'fixed'], [panel, 'inset', '0'], [panel, 'flex-direction', 'column'],
+    [`${panel} > .tree-canvas`, 'min-height', '0'], [`:root:has(${panel})`, 'overflow', 'hidden'],
+    [`${failed} path:first-child`, 'fill', 'currentColor'], [`${failed} path + path`, 'stroke', 'var(--sd-tree-box)'],
+    ['.tree-details[data-selected] > dl > .tree-path > dd', 'font-family', 'var(--sd-font-mono)'],
+    ['.tree-details', 'max-height', 'min(12rem, 40vh)'], ['.tree-details', 'overflow', 'auto'], ['.tree-details', 'flex', 'none'],
+    ['.tree-details dd', 'min-height', '1lh'], ['.tree-canvas', 'overflow', 'auto'],
+    ['.tree-row[aria-selected="true"]', 'box-shadow', 'inset 3px 0 var(--sd-action)']]) {
+    await expectStyle(assert, sheet, selector, property, value);
+  }
+  const forced = { media: '(forced-colors: active)' };
+  // An outline takes no room: a row that wrapped once selected would move the lines beneath it.
+  await expectStyle(assert, sheet, '.tree-row[aria-selected="true"]:not(:focus-visible)', 'outline', '2px dotted Highlight', forced);
+  await expectStyle(assert, sheet, `${failed} path + path`, 'stroke', 'Canvas', forced);
+  assert.match(readTemplate('execution.html'), /data-tree-scroll[^>]* tabindex="-1"/);
+});
+
 test('a package start without a confirmed end has a dashed border, in no colour of a result', async () => {
   const sheet = await loadStylesheet(), box = ['.tree-box', '.tree-box[data-result="incomplete"]'];
   await expectStyle(assert, sheet, box, 'border-left-style', 'dashed');
   await expectStyle(assert, sheet, box, 'border-color', 'var(--sd-action)');
-  await expectStyle(assert, sheet, ['.result-badge', '.result-badge[data-result="none"]'], 'color', 'var(--sd-secondary)');
+  const mark = ['.tree-result', '.tree-result[data-result="incomplete"]'];
+  await expectStyle(assert, sheet, mark, 'color', 'var(--sd-action)');
+  await expectStyle(assert, sheet, `${mark[1]} path:first-child`, 'stroke-dasharray', '2.6 2.5');
   // A recorded end changes nothing, so no rule names it.
   const named = sheet.rules.flatMap(rule => rule.selectors).filter(({ text }) => /data-result="?complete/.test(text));
   assert.deepEqual(named, []);
@@ -459,7 +494,7 @@ test('a zero-duration History dot keeps the surface fill: the [data-zero] rule f
   // Only these rules set fill; a new or more specific one that could reach the dots must update this list.
   assert.deepEqual([...new Set(sheet.setting('fill').map(rule => `${rule.media} ${rule.selector}`.trim()))].sort(), [
     '.chart-frame [data-chart-hit]', '.chart-frame [data-zero]', '.history-duration-plot [data-series="actual"]',
-    '[data-chart-status]']);
+    '.tree-result[data-result="1"] path:first-child', '[data-chart-status]']);
   // The dot matches both rules: at every width the surface fill wins.
   for (const width of [420, 900, 1400]) {
     await expectStyle(assert, sheet, ['.history-duration-plot [data-series="actual"]', '.chart-frame [data-zero]'], 'fill',

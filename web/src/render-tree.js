@@ -1,6 +1,5 @@
-import { createDisplay, errorLabel } from './display.js';
+import { createDisplay, errorLabel, formatCode } from './display.js';
 import { reserveLoadingSpace } from './loading-space.js';
-import { resultBadge } from './render-observations.js';
 import { mountParts } from './mount-parts.js';
 import { mountPan } from './pan.js';
 import { buildTree, diagram, recorded } from './tree.js';
@@ -9,15 +8,21 @@ const pageRows = 10;
 const laneWidth = 8, lanesWidth = 320;   // px between two lines side by side, while all of them fit in this width
 const uncertain = 'Package start uncertain';
 const colourWidth = 3;   // px between two lines below which one would cover the colour of the other
+const leastHeight = 300, belowFrame = 24;   // px: the frame's least height, and what the page keeps below it
+const ring = 'M8 1.5a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13';
+// Each result has a shape of its own, so that none is told by its colour alone. A missing one is an empty ring.
+const marks = { 0: 'M5 8.3l2.2 2.2 4-4.8', 1: 'M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8', 2: 'M8 8h.01', 3: 'M5.7 10.3l4.6-4.6',
+  unknown: 'M6.3 6.4a1.75 1.75 0 1 1 2.5 1.6c-.6.3-.8.6-.8 1.1M8 11.4h.01', complete: 'M5 8h6' };
 
-// The Tree tab's diagram: a box for each package, joined by a line to the row that calls it. The rows are its only focus
-// stops: Up, Down and the Page keys go through all rows, Right and Left open and close a row or follow a call.
+// The Tree tab's diagram: a box for each package, joined by a line to the row that calls it. One row is its focus stop: Up,
+// Down and the Page keys go through all rows, Right and Left open and close a row or follow a call. A package on view stands
+// beside its caller; it is closed by its own header, never by the step that calls it.
 export function mountTree(root, { metadata, actions }) {
   return mountParts((own, disposeParts) => {
     const document = root.ownerDocument, window = document.defaultView, get = key => root.querySelector(`[data-tree-${key}]`);
     const toggle = get('toggle'), panel = get('panel'), status = get('status'), retry = get('retry'), notice = get('notice');
     const partial = get('partial'), scroll = get('scroll'), canvas = get('diagram'), failedOnly = get('failed');
-    const about = get('current');
+    const details = get('current'), collapse = get('collapse'), expand = get('expand');
     const display = createDisplay({ timeZone: metadata.display_timezone });
     const reserveSpace = reserveLoadingSpace(scroll);
     own(mountPan(scroll));
@@ -30,11 +35,17 @@ export function mountTree(root, { metadata, actions }) {
     lines.setAttribute('class', 'tree-lines');
     lines.setAttribute('aria-hidden', 'true');
     lines.setAttribute('fill', 'none');
-    // The user's own opening and closing, by row key, kept across refreshes; the failed-only view keeps its own.
-    const choices = { all: new Map(), failed: new Map() }, records = new Map(), boxes = new Map();
-    let shown = [], drawn = [], tree = null, page = null, calls = null, execution = null, onlyFailed = false, busy = true;
-    // The row that takes the focus on entry, and its ancestors, nearest first: they stand in for it once it is gone.
-    let current = null, trail = [], ids = 0;
+    // The user's own opening and closing, by row key, kept across refreshes, and whether all was collapsed before it. The
+    // failed-only view starts from them with the ways to the failures open, and gives them back as they were (`before`).
+    let view = { open: new Map(), collapsed: false }, before = null;
+    const ways = new Set();   // the places it has opened once or the user has settled there: it opens them no more
+    const records = new Map(), boxes = new Map(), boxOf = new WeakMap();
+    let shown = [], drawn = [], tree = null, page = null, calls = null, execution = null, busy = true;
+    // The row that takes the focus on entry, and its ancestors, nearest first: they stand in for it once it is gone. The
+    // user has selected it (`selected`) by a press or the keyboard; its details stay above the diagram.
+    let current = null, trail = [], selected = false;
+    // What gives the rest of the page its focus and presses back, while the panel fills the window.
+    let outside = null;
     const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };
     const attribute = (node, name, value) => {
       if (value === null) node.removeAttribute(name);
@@ -48,25 +59,61 @@ export function mountTree(root, { metadata, actions }) {
 
     function setOpen(row, value) {
       if (!row.expandable || row.expanded === value) return;
-      choices[onlyFailed ? 'failed' : 'all'].set(row.key, value);
+      view.open.set(row.key, value);
+      if (before) ways.add(row.key);
       paint();
+    }
+    // The failed-only view opens the way to each failure, on entry and when a refresh brings a new one.
+    function openWays() {
+      for (const { key, failed } of tree.nodes) if (failed && !ways.has(key)) { ways.add(key); view.open.set(key, true); }
     }
     function setCurrent(key) {
       const parents = new Map(shown.map(row => [row.key, row.parent]));
       current = key;
       trail = [];
       for (let parent = parents.get(key); parent != null; parent = parents.get(parent)) trail.push(parent);
-      for (const row of shown) attribute(records.get(row.key).node, 'tabindex', row.key === current ? 0 : -1);
+      for (const row of shown) {
+        attribute(records.get(row.key).node, 'tabindex', row.key === current ? 0 : -1);
+        attribute(records.get(row.key).node, 'aria-selected', selected && row.key === current);
+      }
+      describe(selected ? records.get(current).row : null);
     }
-    // What the pointer reads in a row's tooltip, below the diagram for the row that has the focus.
+    // The selected row in full. The fields keep their places without one, so that a selection does not move the diagram.
+    const fields = Object.fromEntries(['Step', 'Result', 'Started', 'Ended', 'Duration', 'ID', 'Path'].map(label => {
+      const group = element('div'), term = element('dt'), value = element('dd');
+      term.textContent = label;
+      group.append(term, value);
+      return [label, { group, term, value }];
+    }));
+    const badge = element('span', 'result-badge'), list = element('dl');
+    fields.Path.group.className = 'tree-path';
+    list.append(...Object.values(fields).map(field => field.group));
+    details.replaceChildren(list);
+    own(() => details.replaceChildren());
     function describe(row) {
-      text(about, row ? [rowName(row), ...rowTitle(row)].join(' · ') : '');
+      details.toggleAttribute('data-selected', row !== null);
+      const seen = row?.observation ?? null, start = seen !== null && tree.isStart(seen), dash = row ? '—' : '';
+      text(fields.Step.value, row ? row.unplaced || row.leaf ? rowName(row) : fullName(row) : '');
+      if (seen === null) text(fields.Result.value, dash);
+      else {
+        badge.dataset.result = resultKey(seen);
+        text(badge, resultText(seen));
+        fields.Result.value.replaceChildren(badge);
+      }
+      for (const [label, key] of [['Started', 'started_at'], ['Ended', 'ended_at']]) {
+        text(fields[label].value, seen === null ? dash : display.tableTimestamp(seen[key], execution.started_at));
+      }
+      text(fields.Duration.value, seen === null ? dash : display.duration(seen.duration_seconds));
+      text(fields.ID.term, start ? 'Observation ID' : 'Statistics ID');
+      text(fields.ID.value, seen === null ? dash : start ? seen.observation_id : seen.statistics_id);
+      text(fields.Path.value, row ? (seen === null ? row.node?.key : seen.execution_path) ?? '—' : 'Select a step to see its details.');
     }
+    describe(null);
     function forget() {
+      selected = false;
       describe(null);
-      choices.all.clear();
-      choices.failed.clear();
-      onlyFailed = false;
+      view = { open: new Map(), collapsed: false };
+      before = null;
       failedOnly.setAttribute('aria-pressed', 'false');
       current = null;
       trail = [];
@@ -82,10 +129,10 @@ export function mountTree(root, { metadata, actions }) {
       else if (event.key === 'PageDown') target = shown[Math.min(shown.length - 1, index + pageRows)];
       else if (event.key === 'PageUp') target = shown[Math.max(0, index - pageRows)];
       else if (event.key === 'ArrowRight') {
-        // An open row leads to the package it calls, or else to its first step.
-        if (row.expanded) target = shown.find(item => item.parent === row.key && item.box.from === row.key)
+        // An open row, or one with nothing to open, leads to the package it calls, or else to its first step.
+        if (row.expandable && !row.expanded) setOpen(row, true);
+        else target = shown.find(item => item.parent === row.key && item.box.from === row.key)
           ?? shown.find(item => item.parent === row.key);
-        else setOpen(row, true);
       } else if (event.key === 'ArrowLeft') {
         if (row.expanded) setOpen(row, false);
         else target = shown.find(item => item.key === row.parent);
@@ -97,39 +144,61 @@ export function mountTree(root, { metadata, actions }) {
 
     function createRecord(key) {
       const node = element('div', 'tree-row'), record = { node, row: null };
-      record.toggle = element('span', 'tree-toggle');
       record.name = element('span', 'tree-label');
+      record.toggle = element('span', 'tree-toggle');
+      record.holds = element('span');
+      record.failures = element('span', 'tree-failures');
+      record.others = element('span');
+      record.toggle.append(record.holds, record.failures, record.others);
       record.duration = element('span', 'tree-duration');
-      record.badge = element('span', 'result-badge');
+      record.badge = element('span', 'tree-result');
+      record.mark = icon('', ring, '');
+      record.result = element('span', 'visually-hidden');
+      record.badge.append(record.mark, record.result);
       record.detail = element('span', 'cell-detail');
       node.dataset.treeRow = '';
       node.setAttribute('role', 'treeitem');
-      node.append(record.toggle, record.name, record.duration, record.badge, record.detail);
-      // The pointer opens a row by its arrow; assistive technology may click the row itself, a click without a count.
+      node.append(record.name, record.duration, record.badge, record.toggle, record.detail);
+      // The pointer opens a row by its button; assistive technology may click the row itself, a click without a count.
       record.toggle.addEventListener('click', () => { setOpen(record.row, !record.row.expanded); });
       node.addEventListener('click', event => { if (event.target === node && !event.detail) setOpen(record.row, !record.row.expanded); });
       node.addEventListener('keydown', event => keyDown(event, record));
-      node.addEventListener('focus', () => { setCurrent(record.row.key); describe(record.row); });
+      node.addEventListener('focus', () => {
+        selected = true;
+        setCurrent(record.row.key);
+        if (details.getAttribute('tabindex') !== null) details.scrollTop = 0;   // it scrolls
+      });
       records.set(key, record);
       return record;
     }
-    // A parcel, so that a package is not taken for a container.
-    function packageIcon() {
-      const [icon, shape] = ['svg', 'path'].map(tag => document.createElementNS('http://www.w3.org/2000/svg', tag));
-      for (const [name, value] of [['class', 'tree-icon'], ['viewBox', '0 0 16 16'], ['fill', 'none'], ['stroke', 'currentColor'],
-        ['stroke-width', '1.3'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) icon.setAttribute(name, value);
-      shape.setAttribute('d', 'M8 1.5l6 3v7l-6 3-6-3v-7zM2 4.5l6 3 6-3M8 7.5v7M5 3l6 3');
-      icon.append(shape);
-      return icon;
+    function icon(className, ...shapes) {
+      const [node, ...paths] = ['svg', ...shapes].map((_, index) =>
+        document.createElementNS('http://www.w3.org/2000/svg', index ? 'path' : 'svg'));
+      for (const [name, value] of [['class', className], ['viewBox', '0 0 16 16'], ['fill', 'none'], ['stroke', 'currentColor'],
+        ['stroke-width', '1.3'], ['stroke-linejoin', 'round'], ['stroke-linecap', 'round'], ['aria-hidden', 'true']]) {
+        node.setAttribute(name, value);
+      }
+      paths.forEach((path, index) => path.setAttribute('d', shapes[index]));
+      node.append(...paths);
+      return node;
     }
+    // A parcel, so that a package is not taken for a container.
+    const packageIcon = () => icon('tree-icon', 'M8 1.5l6 3v7l-6 3-6-3v-7zM2 4.5l6 3 6-3M8 7.5v7M5 3l6 3');
     function createBox(key) {
       const node = element('div', 'tree-branch'), box = element('div', 'tree-box'), calls = element('div', 'tree-calls');
       box.setAttribute('role', 'tree');
-      box.id = `tree-box-${ids += 1}`;
       node.append(box);
-      const record = { node, box, calls, line: null };
+      const record = { node, box, calls, line: null, size: null };
       boxes.set(key, record);
+      boxOf.set(box, record);
+      observer?.observe(box);
       return record;
+    }
+    function dropBox(key, record) {
+      observer?.unobserve(record.box);
+      record.node.remove();
+      record.line?.remove();
+      boxes.delete(key);
     }
 
     function rowName({ node: place, unplaced, observation, leaf }) {
@@ -144,8 +213,13 @@ export function mountTree(root, { metadata, actions }) {
       const name = rowName(row), own = row.node?.kind === 'step' ? row.node.name : name;
       return name === own || name === `${own}.dtsx` ? name : `${name} (${own})`;
     }
-    // The code of a recorded result; a package start has a recording state instead.
-    const resultOf = ({ observation }) => observation && !tree.isStart(observation) ? observation.result?.code ?? '' : '';
+    // What a recorded row says of its end: a result, or for a package start its recording state. Never that it runs.
+    const resultKey = seen => tree.isStart(seen) ? seen.state : seen.result === null ? ''
+      : seen.result.name === 'unknown' ? 'unknown' : String(seen.result.code);
+    // The same for the colours of a line and its box: a recorded result only.
+    const resultOf = ({ observation }) => observation && !tree.isStart(observation) ? resultKey(observation) : '';
+    const resultText = seen => tree.isStart(seen) ? seen.state === 'complete' ? 'Start/end recorded' : 'End unconfirmed'
+      : seen.result === null ? 'No result recorded' : formatCode(seen.result);
     const time = value => value === null ? 'not recorded' : display.tableTimestamp(value, execution.started_at);
     const rowTitle = ({ node: place, observation }) => observation ? [`Started ${time(observation.started_at)}`,
       `Ended ${time(observation.ended_at)}`, ...(observation.execution_path === null ? [] : [observation.execution_path])]
@@ -158,7 +232,17 @@ export function mountTree(root, { metadata, actions }) {
       if (packages.size !== 1 || !packages.has(name)) return [`recorded in ${name}`];
       return tree.owners.get(observation) === key ? [] : [uncertain];
     }
-    function rowDetail({ node: place, unplaced, observation, leaf, box }) {
+    // What a row holds in its own box, and the packages called from there: the text of the button that opens it. The
+    // failed iterations come right after all iterations, so that they are not taken for failed packages.
+    function holds({ node: place, observation, leaf, steps }, isHead) {
+      if (!place || leaf) return [];
+      const seen = observation ? 0 : recorded(place).length;
+      return [[place.iterations, 'iteration', 'iterations'], [place.failedIterations, 'failed', 'failed'],
+        [seen, 'observation', 'observations'], [isHead ? 0 : steps, 'step', 'steps'], [isHead ? 0 : place.inside, 'package', 'packages']]
+        .filter(([value]) => value).map(([value, one, many]) => count(value, one, many));
+    }
+    function rowDetail(row, held) {
+      const { node: place, unplaced, observation, leaf, box } = row;
       if (unplaced) return `${count(unplaced.length, 'observation', 'observations')} without a usable execution path`;
       if (leaf) {
         const id = tree.isStart(observation) ? `Observation ID ${observation.observation_id}`
@@ -170,17 +254,12 @@ export function mountTree(root, { metadata, actions }) {
       const parts = packages.size > 1 ? [...packages].filter(name => name !== null) : [];
       if (place.uncertain) parts.push(uncertain);
       parts.push(...recordedIn(observation, box).filter(part => !parts.includes(part)));
-      if (place.iterations) {
-        parts.push(count(place.iterations, 'observed iteration', 'observed iterations'),
-          `${display.count(place.failedIterations)} with recorded failures`);
-        if (place.calls) parts.push(count(place.calls, 'package', 'packages'));
-        if (page.meta.has_more) parts.push('partial data');
-      }
+      parts.push(...held);
+      if (place.iterations && page.meta.has_more) parts.push('partial data');
       if (place.kind === 'iteration' && place.failed) parts.push('Failure recorded');
       if (place.unconfirmed && (place.iterations || place.kind === 'iteration')) {
         parts.push(`${count(place.unconfirmed, 'package start', 'package starts')} without a confirmed end`);
       }
-      if (!observation && recorded(place).length) parts.push(count(recorded(place).length, 'observation', 'observations'));
       // An ancestor without a recorded row of its own may well have ended.
       if (place.kind === 'step' && !recorded(place).length) parts.push('No observation loaded');
       return parts.join(' · ');
@@ -194,23 +273,29 @@ export function mountTree(root, { metadata, actions }) {
       attribute(node, 'aria-expanded', row.expandable ? row.expanded : null);
       if (record.level !== row.level) { record.level = row.level; node.style.setProperty?.('--tree-level', row.level); }
       text(record.name, rowName(row));
-      const isPackage = row === row.box.rows[0] && !row.unplaced;
+      const isHead = row === row.box.rows[0], isPackage = isHead && !row.unplaced;
       if (isPackage && !record.icon) node.append(record.icon = packageIcon());
       else if (!isPackage && record.icon) { record.icon.remove(); record.icon = null; }
-      text(record.detail, rowDetail(row));
+      const held = holds(row, isHead), button = row.expandable && !isHead, failures = button && row.node?.failedIterations ? 1 : 0;
+      record.toggle.hidden = !row.expandable;
+      const [first = '', ...others] = button ? held : [];
+      text(record.holds, first);
+      text(record.failures, others.slice(0, failures).map(part => ` · ${part}`).join(''));
+      text(record.others, others.slice(failures).map(part => ` · ${part}`).join(''));
+      text(record.detail, rowDetail(row, button ? [] : held));
       record.detail.hidden = record.detail.textContent === '';
       const title = rowTitle(row).join('\n');
       if (node.title !== title) node.title = title;
       // A row without a result is shown as such: it does not say that the step is still running.
       record.badge.hidden = record.duration.hidden = !observation;
       text(record.duration, observation ? display.duration(observation.duration_seconds) : '');
-      if (!observation) {
-        text(record.badge, '');
-        delete record.badge.dataset.result;
-      } else if (tree.isStart(observation)) {
-        record.badge.dataset.result = 'none';
-        text(record.badge, observation.state === 'complete' ? 'Start/end recorded' : 'End unconfirmed');
-      } else resultBadge(document, record.badge, observation, false);
+      const words = observation ? resultText(observation) : '', key = observation ? resultKey(observation) : '';
+      text(record.result, words);
+      if (record.badge.title !== words) record.badge.title = words;
+      if (record.badge.dataset.result !== key) {
+        record.badge.dataset.result = key;
+        record.mark.children[1].setAttribute('d', marks[key] ?? '');
+      }
       return node;
     }
 
@@ -225,8 +310,8 @@ export function mountTree(root, { metadata, actions }) {
     // The focused row keeps the focus; if it is gone, its nearest ancestor still on view takes it.
     function paint() {
       const active = document.activeElement, focused = canvas.contains(active);
-      const before = focused ? position(active) : null;
-      const roots = diagram(tree, { open: choices[onlyFailed ? 'failed' : 'all'], failedOnly: onlyFailed });
+      const place = focused ? position(active) : null;
+      const roots = diagram(tree, { ...view, failedOnly: before !== null });
       shown = [];
       drawn = [];
       const pending = roots.toReversed();
@@ -240,8 +325,8 @@ export function mountTree(root, { metadata, actions }) {
       const kept = [current, ...trail].find(key => keys.has(key)) ?? shown[0].key;
       if (forest.parentElement !== canvas) canvas.replaceChildren(lines, forest);
       for (const [key, record] of records) if (!keys.has(key)) { record.node.remove(); records.delete(key); }
-      for (const [key, record] of boxes) if (!boxKeys.has(key)) { record.node.remove(); record.line?.remove(); boxes.delete(key); }
-      const rows = new Map(shown.map(row => [row.key, row])), controls = new Map();
+      for (const [key, record] of boxes) if (!boxKeys.has(key)) dropBox(key, record);
+      const rows = new Map(shown.map(row => [row.key, row])), called = new Map();
       // The calling step with all that holds it, so that the iterations of a loop are told apart. A single first package goes unsaid.
       const callerName = key => {
         const names = [fullName(rows.get(key))], said = row => row && (row.parent !== null || tree.root.children.length > 1);
@@ -252,7 +337,7 @@ export function mountTree(root, { metadata, actions }) {
         const record = boxes.get(box.key) ?? createBox(box.key), [head] = box.rows;
         attribute(record.box, 'aria-label', head.unplaced ? 'Unplaced observations'
           : `Package ${fullName(head)}${box.from === null ? '' : `, called by ${callerName(box.from)}`}`);
-        if (box.from !== null) controls.set(box.from, `${controls.has(box.from) ? `${controls.get(box.from)} ` : ''}${record.box.id}`);
+        if (box.from !== null) called.set(box.from, [...called.get(box.from) ?? [], fullName(head)]);
         record.box.dataset.result = tree.isStart(head.observation) ? head.observation.state : resultOf(head);
         arrange(record.box, box.rows.map(paintRow));
       }
@@ -263,16 +348,31 @@ export function mountTree(root, { metadata, actions }) {
         else if (!box.boxes.length) record.calls.remove();
       }
       arrange(forest, roots.map(box => boxes.get(box.key).node));
-      for (const row of shown) attribute(records.get(row.key).node, 'aria-controls', controls.get(row.key) ?? null);
+      for (const { key } of shown) {
+        const record = records.get(key), names = called.get(key);
+        attribute(record.node, 'data-calls', names ? '' : null);
+        // What the line says to the eye.
+        if (names && !record.called) record.node.append(record.called = element('span', 'visually-hidden'));
+        else if (!names && record.called) { record.called.remove(); record.called = null; }
+        if (names) text(record.called, `calls ${names.join(', ')}`);
+      }
+      // What there is to do: to close what stands open below the top, else to open again what was closed.
+      const open = shown.some(row => row.expanded && row.parent !== null);
+      text(collapse, open ? 'Collapse all' : 'Expand packages');
+      hide(collapse, !open && !shown.some(row => row.collapsed));
       setCurrent(kept);
-      const { node, row } = records.get(kept);
+      const { node } = records.get(kept);
       if (focused && document.activeElement !== active) node.focus({ preventScroll: true });
-      if (focused) describe(row);
       draw();
       // Keep the focused row, or its stand-in, in the frame when it moves; one the reader has panned away from stays there.
-      if (!before?.seen) return;
+      if (!place?.seen) return;
       const now = position(node);
-      if (now.left !== before.left || now.top !== before.top) reveal(node);
+      if (now.left !== place.left || now.top !== place.top) reveal(node);
+    }
+    // A button that goes leaves its focus to the diagram.
+    function hide(button, value) {
+      if (value && document.activeElement === button) scroll.focus({ preventScroll: true });
+      button.hidden = value;
     }
     function position(node) {
       const frame = scroll.getBoundingClientRect(), row = node.getBoundingClientRect();
@@ -285,6 +385,38 @@ export function mountTree(root, { metadata, actions }) {
       scroll.scrollLeft += shift(row.left - frame.left, row.width, scroll.clientWidth);
       scroll.scrollTop += shift(row.top - frame.top, row.height, scroll.clientHeight);
     }
+    // The frame takes what the window has left below its top, so that both ends of it are on view on a page not scrolled.
+    // A path too long for the strip above it scrolls there, by the keyboard as well.
+    function fit() {
+      if (panel.hidden) return;
+      const room = window.innerHeight - scroll.getBoundingClientRect().top - window.scrollY - belowFrame;
+      const stop = details.scrollHeight > details.clientHeight || document.activeElement === details;
+      scroll.style.maxHeight = outside ? '' : `${Math.max(leastHeight, Math.floor(room))}px`;
+      attribute(details, 'tabindex', stop ? 0 : null);
+    }
+    // Lets the panel fill the browser window; the rest of the page takes no focus and no press meanwhile.
+    function fill(value) {
+      if (value === (outside !== null)) return;
+      panel.toggleAttribute('data-expanded', value);
+      text(expand, value ? 'Restore view' : 'Expand view');
+      if (value) {
+        outside = [];
+        for (let node = panel; node !== document.body && node.parentElement; node = node.parentElement) {
+          const holder = node.parentElement, stop = holder.getAttribute('tabindex');
+          for (const other of holder.children) if (other !== node && !other.inert) {
+            other.inert = true;
+            outside.push(() => { other.inert = false; });
+          }
+          // The tab panel around it is a focus stop of its own.
+          if (stop !== null) { holder.removeAttribute('tabindex'); outside.push(() => holder.setAttribute('tabindex', stop)); }
+        }
+        if (!panel.contains(document.activeElement)) expand.focus({ preventScroll: true });
+      } else {
+        for (const giveBack of outside) giveBack();
+        outside = null;
+      }
+      fit();
+    }
     // Puts every called box beside its row, or below the one before it, and joins the two with a line. As no line runs
     // upwards, lines that overlap or nearly touch keep apart when the upper one turns further right, each in a lane of its own.
     function draw() {
@@ -293,7 +425,7 @@ export function mountTree(root, { metadata, actions }) {
       const gap = parseFloat(style(forest).rowGap) || 0, room = parseFloat(style(first).columnGap) || 0;
       // Heights inside a box do not depend on where the box is, so one pass reads them all.
       const sizes = new Map(drawn.map(box => {
-        const frame = boxes.get(box.key).box.getBoundingClientRect(), measure = from => {
+        const record = boxes.get(box.key), frame = record.size = record.box.getBoundingClientRect(), measure = from => {
           const row = records.get(from).node.getBoundingClientRect();
           return { from, start: row.top - frame.top + Math.min(row.height / 2, 16), end: 0, lane: 1, boxes: 0 };
         };
@@ -342,20 +474,47 @@ export function mountTree(root, { metadata, actions }) {
             + `V${to.top + sizes.get(called.key).head}H${to.left}`);
           // Lines that share their way out of one row, or lie too close together, take no result's colour; the boxes show each.
           record.line.dataset.result = line.boxes > 1 || size.step < colourWidth ? '' : resultOf(called.rows[0]);
+          attribute(records.get(called.from).node, 'data-calls', record.line.dataset.result);
         }
       }
-      // Something to drag: the diagram is larger than its frame.
-      scroll.toggleAttribute?.('data-pannable', scroll.scrollWidth > scroll.clientWidth || scroll.scrollHeight > scroll.clientHeight);
+      markPannable();
     }
+    // Something to drag: the diagram is larger than its frame.
+    function markPannable() {
+      const pannable = drawn.length > 0 && (scroll.scrollWidth > scroll.clientWidth || scroll.scrollHeight > scroll.clientHeight);
+      scroll.toggleAttribute('data-pannable', pannable);
+    }
+    // What stands above the frame moves it without changing its size, so the page around it is watched as well, and the
+    // details for a path that outgrows their strip. The lines are drawn again once a box has another size than they were
+    // drawn for, as with another size of the text.
+    let observer = null;
     if (window.ResizeObserver) {
-      const observer = new window.ResizeObserver(draw);
-      observer.observe(scroll);
-      own(() => observer.disconnect());
+      let frame = null, stale = false;
+      // Even a fraction of a pixel, as from the zoom of the page, adds up over many boxes; less than this is rounding.
+      const differ = (a, b) => Math.abs(a - b) > 0.005;
+      const resized = ({ target, borderBoxSize: [now] }) => {
+        const size = boxOf.get(target)?.size;
+        return size && (differ(now.inlineSize, size.width) || differ(now.blockSize, size.height));
+      };
+      observer = new window.ResizeObserver(entries => {
+        stale ||= entries.some(resized);
+        frame ??= window.requestAnimationFrame(() => {
+          const again = stale;
+          frame = null;
+          stale = false;
+          fit();
+          if (again) draw(); else markPannable();
+        });
+      });
+      for (const node of [scroll, root, list]) observer.observe(node);
+      own(() => { observer.disconnect(); if (frame !== null) window.cancelAnimationFrame(frame); });
     }
+    listen(window, 'resize', fit);
+    listen(details, 'blur', fit);
     function clearDiagram(message) {
       const focused = canvas.contains(document.activeElement);
       records.clear();
-      boxes.clear();
+      for (const [key, record] of boxes) dropBox(key, record);
       lines.replaceChildren();
       forest.replaceChildren();
       shown = [];
@@ -373,23 +532,49 @@ export function mountTree(root, { metadata, actions }) {
       : `No executable observations. Recording coverage is unknown.${metadata.capabilities.events
         ? ' The Events tab may show why.' : ''}`;
 
+    // Offered once a failed iteration is loaded, and until it is off again.
+    const offerFailed = () => hide(failedOnly, !tree?.failedIterations && !before);
     listen(retry, 'click', () => { if (!busy) actions.retry(); });
-    listen(canvas, 'focusout', event => { if (!canvas.contains(event.relatedTarget)) describe(null); });
+    listen(expand, 'click', () => { if (tree) fill(outside === null); });
+    listen(document, 'keydown', event => {
+      if (event.key !== 'Escape' || outside === null || event.defaultPrevented) return;
+      event.preventDefault();
+      fill(false);
+    });
     listen(failedOnly, 'click', () => {
-      onlyFailed = !onlyFailed;
-      failedOnly.setAttribute('aria-pressed', String(onlyFailed));
+      if (before) [view, before] = [before, null];
+      else if (!tree) return;
+      else {
+        [view, before] = [{ ...view, open: new Map(view.open) }, view];
+        ways.clear();
+        openWays();
+      }
+      failedOnly.setAttribute('aria-pressed', String(before !== null));
       if (tree) paint();
+      offerFailed();
+    });
+    listen(collapse, 'click', () => {
+      if (!tree) return;
+      if (shown.some(row => row.expanded && row.parent !== null)) {
+        view = { open: new Map(), collapsed: true };
+        if (before) for (const { key } of tree.nodes) ways.add(key);
+      } else {
+        // What the user opened stays open.
+        view = { open: new Map([...view.open].filter(([, open]) => open)), collapsed: false };
+        if (before) { ways.clear(); openWays(); }
+      }
+      paint();
     });
 
     return {
       render(state, isBusy, nextExecution) {
         busy = isBusy;
         const hidden = panel.hidden, next = hidden ? null : state.page, error = hidden ? null : state.error;
-        retry.disabled = failedOnly.disabled = hidden;
+        retry.disabled = failedOnly.disabled = collapse.disabled = expand.disabled = hidden;
         retry.setAttribute('aria-disabled', String(busy));
         // While the calls are read again their last failure says nothing.
         const callsError = hidden || busy ? null : state.callsError, nextCalls = hidden ? null : state.calls;
-        retry.hidden = !error && !callsError && !(busy && !retry.hidden && !hidden);
+        hide(retry, !error && !callsError && !(busy && !retry.hidden && !hidden));
         scroll.setAttribute('aria-busy', String(!hidden && busy));
         notice.textContent = hidden ? '' : state.notice;
         reserveSpace(!hidden && state.phase === 'loading' && next === null, page !== null);
@@ -398,14 +583,26 @@ export function mountTree(root, { metadata, actions }) {
         // Choices and the place of the focus belong to one execution, and to data the reader may still see.
         const none = next?.data.length === 0 && !nextCalls?.data.length && !busy;
         if (nextExecution?.execution_id !== execution?.execution_id || (error && !next) || none) forget();
+        // The rows of another execution can have the same places: the focus does not pass from one to the other.
+        if (execution && nextExecution && nextExecution.execution_id !== execution.execution_id
+            && canvas.contains(document.activeElement)) scroll.focus({ preventScroll: true });
         execution = nextExecution;
         page = next;
         calls = nextCalls;
         const problem = errorLabel(error);
-        if (page?.data.length || (page && calls?.data.length)) {
-          if (changed || !tree) { tree = buildTree(page.data, calls?.data); paint(); }
+        const some = page?.data.length || (page && calls?.data.length);
+        if (!some) fill(false);
+        if (some) {
+          if (changed || !tree) {
+            tree = buildTree(page.data, calls?.data);
+            if (before) openWays();
+            paint();
+          }
         } else clearDiagram(hidden ? '' : page ? emptyMessage() : problem || 'Loading the tree…');
-        failedOnly.hidden = !tree?.iterations;
+        offerFailed();
+        if (!tree) hide(collapse, true);
+        hide(expand, !tree);
+        hide(details, !tree);
         const info = page?.data.length ? count(page.data.length, 'observation', 'observations') : '';
         text(partial, page?.meta.has_more ? `Partial data: ${info} loaded in statistics-ID order; more were found during this read.` : '');
         partial.hidden = !page?.meta.has_more;
@@ -419,17 +616,19 @@ export function mountTree(root, { metadata, actions }) {
         const observed = page && `First page observed ${display.timestamp(page.meta.generated_at)}`;
         status.title = hidden ? '' : [observed, problem || errorLabel(callsError)].filter(Boolean).join(' · ');
         if (error && !page) status.dataset.error = ''; else delete status.dataset.error;
+        fit();
       },
       dispose() {
         reserveSpace(false);
+        fill(false);
         disposeParts();
         records.clear();
         boxes.clear();
         shown = drawn = [];
         tree = page = calls = execution = null;
-        retry.disabled = failedOnly.disabled = true;
-        retry.hidden = failedOnly.hidden = partial.hidden = true;
-        partial.textContent = about.textContent = '';
+        retry.disabled = failedOnly.disabled = collapse.disabled = expand.disabled = true;
+        retry.hidden = failedOnly.hidden = collapse.hidden = expand.hidden = partial.hidden = true;
+        partial.textContent = '';
         status.title = '';
       },
     };

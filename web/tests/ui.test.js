@@ -113,15 +113,21 @@ test('info tips work on hover/focus, fit beside the viewport scrollbar, dismiss 
   tip.getBoundingClientRect = () => ({ width: 330, height: 80 });
   document.getElementById = id => id === 'definition' ? tip : null;
   root.querySelectorAll = () => [button];
+  const add = document.addEventListener.bind(document), captures = [];
+  document.addEventListener = (type, action, options) => { if (type === 'keydown') captures.push(options.capture); add(type, action, options); };
   const dispose = mountInfoTips(root);
+  assert.deepEqual(captures, [true], 'ahead of the popover, menu or list that Escape would close as well');
   assert.equal(tip.matches(':popover-open'), false);
   container.dispatchEvent(new Event('pointerenter'));
   assert.equal(tip.matches(':popover-open'), true); assert.equal(tip.style.left, '22px'); assert.equal(tip.style.top, '784px');
   container.dispatchEvent(new Event('pointerleave')); assert.equal(tip.matches(':popover-open'), false);
   button.focus(); button.dispatchEvent(new Event('focus')); assert.equal(tip.matches(':popover-open'), true);
-  dispatch(document, 'keydown', button, 'Escape'); assert.equal(tip.matches(':popover-open'), false);
+  // The Escape is spent on the open tip; the next one is for what lies behind it.
+  const consumed = () => { const event = dispatch(document, 'keydown', button, 'Escape'); return [event.defaultPrevented, event.cancelBubble]; };
+  assert.deepEqual([consumed(), tip.matches(':popover-open'), consumed()], [[true, true], false, [false, false]]);
   assert.equal(document.activeElement, button);
   dispose(); container.dispatchEvent(new Event('pointerenter')); assert.equal(tip.matches(':popover-open'), false);
+  tip.showPopover(); consumed(); assert.equal(tip.matches(':popover-open'), true); tip.hidePopover();
 
   // A second trigger whose tip is missing: nothing is bound, not even for the first.
   const other = new Node(document, 'span'), orphan = new Node(document, 'button');
