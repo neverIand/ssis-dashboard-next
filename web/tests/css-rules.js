@@ -184,12 +184,6 @@ const shorthands = {
   'overflow-y': [['overflow', value => value.split(/\s+/).at(-1)]],
   'background-color': [['background', value => value]],
   background: [['background-color', value => value]],
-  'border-left-width': [['border-left', value => value.split(/\s+/).find(part => /^[\d.]+[a-z]*$|^(thin|medium|thick)$/.test(part)) ?? 'medium'],
-    ['border-width', value => value.split(/\s+/).at({ 1: 0, 2: 1, 3: 1, 4: 3 }[value.split(/\s+/).length])],
-    ['border', value => value.split(/\s+/).find(part => /^[\d.]+[a-z]*$|^(thin|medium|thick)$/.test(part)) ?? 'medium']],
-  'border-left-style': [['border-left', value => value.split(/\s+/).find(part => /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/.test(part)) ?? 'none'],
-    ['border-style', value => value.split(/\s+/).at({ 1: 0, 2: 1, 3: 1, 4: 3 }[value.split(/\s+/).length])],
-    ['border', value => value.split(/\s+/).find(part => /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/.test(part)) ?? 'none']],
 };
 // Value parts split at spaces outside strings and brackets, so clamp(1px, 2vw, 3px) stays one part.
 const parts = value => {
@@ -202,6 +196,15 @@ const parts = value => {
   }
   return [...found, text.slice(start)].filter(Boolean);
 };
+// Border widths and styles per side: the side's own shorthand, the four-side one and border compete.
+for (const [property, form, initial] of [['width', /^[\d.]+[a-z]*$|^(thin|medium|thick)$/, 'medium'],
+  ['style', /^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/, 'none']]) {
+  const pick = value => parts(value).find(part => form.test(part)) ?? initial;
+  for (const [index, side] of ['top', 'right', 'bottom', 'left'].entries()) {
+    shorthands[`border-${side}-${property}`] = [[`border-${side}`, pick], ['border', pick],
+      [`border-${property}`, value => { const p = parts(value); return [p[0], p[1] ?? p[0], p[2] ?? p[0], p[3] ?? p[1] ?? p[0]][index]; }]];
+  }
+}
 // Grid and flex gaps: gap is row-gap, then column-gap (one value sets both).
 shorthands['row-gap'] = [['gap', value => parts(value)[0]]];
 shorthands['column-gap'] = [['gap', value => parts(value).at(-1)]];

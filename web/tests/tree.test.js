@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildTree, diagram, pathSegments } from '../src/tree.js';
 import { executable } from './executable-fixture.js';
+import { child } from './child-fixture.js';
 
 const time = second => `2026-10-17T16:00:${String(second).padStart(2, '0')}.0000000Z`;
 let next = 1;
@@ -139,6 +140,9 @@ test('a package shows only a row recorded for it; any other row at its place sta
     assert.deepEqual([box.rows[0].observation, box.rows.map(item => item.key)],
       [null, ['\\Main\\Run\\Alias', `#${alias.statistics_id}`, '\\Main\\Run\\Alias\\Work']], String(path));
   }
+  // Neither does a row of the same file whose paths do not prove it.
+  const same = step('\\Main\\Run\\Alias', null, 'Child', { result: failed });
+  assert.equal(diagram(buildTree([same, work]))[0].boxes[0].rows[0].observation, null);
   // The start is agreed on and the file is not: neither row speaks for the box.
   const [box] = diagram(buildTree([step('\\Main\\Run\\Alias', '\\Package', 'A', { result: failed }),
     step('\\Main\\Run\\Alias\\Work', '\\Package\\Work', 'B')]))[0].boxes;
@@ -185,6 +189,46 @@ test('a row within a package that starts at a numbered step still denies the sta
 test('an iteration named by both paths must be the same one', () => {
   const place = path => diagram(buildTree([step('\\Main\\Run\\Child\\L[2]\\Work', path, 'Child')]))[0].boxes.length;
   assert.deepEqual(['\\Package\\L\\Work', '\\Package\\L[2]\\Work', '\\Package\\L[1]\\Work'].map(place), [1, 1, 0]);
+});
+
+test('a package start speaks for its place until an executable is recorded there; an unconfirmed end is counted', () => {
+  const start = child('9', { execution_path: '\\Main\\L[1]\\Run\\Child', started_at: time(3) });
+  let [box] = diagram(buildTree([], [start]), { open: new Map([['\\Main\\L', true], ['\\Main\\L[1]', true]]) });
+  assert.deepEqual([box.boxes[0].rows[0].observation, box.rows[0].observation, box.rows[0].node.unconfirmed], [start, null, 1]);
+  const own = step('\\Main\\L[1]\\Run\\Child', '\\Package', 'Child');
+  [box] = diagram(buildTree([own], [start]), { open: new Map([['\\Main\\L', true], ['\\Main\\L[1]', true]]) });
+  assert.deepEqual([box.boxes[0].rows[0].observation, box.rows[0].node.unconfirmed], [own, 0]);
+});
+
+test('a start whose file differs from that of the steps beneath it does not speak for their box', () => {
+  const work = step('\\Main\\Run\\Child\\Work', '\\Package\\Work', 'Child');
+  const shown = name => {
+    const [box] = diagram(buildTree([work], [child('9', { execution_path: '\\Main\\Run\\Child', package_name: name })]))[0].boxes;
+    return [box.rows[0].observation?.observation_id ?? null, [...box.rows[0].node.packages], box.rows.length];
+  };
+  assert.deepEqual(['Child.dtsx', 'Other.dtsx', null].map(shown), [['9', ['Child.dtsx'], 2], [null, ['Child.dtsx'], 3], [null, ['Child.dtsx'], 3]]);
+});
+
+test('starts that name different files name none of them, in any order; an executable decides', () => {
+  const starts = names => names.map((name, n) => child(String(100 + n), { execution_path: '\\Main\\Run\\Alias', package_name: name }));
+  const packages = (...args) => [...diagram(buildTree(...args))[0].boxes[0].rows[0].node.packages].toSorted();
+  for (const names of [['A.dtsx', 'B.dtsx'], ['B.dtsx', 'A.dtsx']]) {
+    assert.deepEqual(packages([], starts(names)), ['A.dtsx', 'B.dtsx']);
+    assert.deepEqual(packages([step('\\Main\\Run\\Alias\\Work', '\\Package\\Work', 'B')], starts(names)), ['B.dtsx']);
+  }
+});
+
+test('what a package start holds beside its state is no result, and a state on an executable is no start', () => {
+  const start = child('9', { execution_path: '\\Main\\L[1]\\Run\\Child', result: failed, state: 'complete' });
+  const work = row('\\Main\\L[2]\\Work', { state: 'incomplete', observation_id: '4' });
+  const [main] = buildTree([work], [start]).root.children, [loop] = main.children;
+  assert.deepEqual([loop.failedIterations, main.failed, main.unconfirmed], [0, false, 0]);
+});
+
+test('several starts of one place stay separate, in the order they were observed', () => {
+  const [box] = diagram(buildTree([], ['10', '9'].map(id => child(id, { execution_path: '\\Main\\Run\\Child' }))))[0].boxes;
+  assert.deepEqual(box.rows.map(item => item.key), ['\\Main\\Run\\Child', '!9', '!10']);
+  assert.equal(box.rows[0].observation, null);
 });
 
 test('a package path that does not agree with the execution path makes no box', () => {

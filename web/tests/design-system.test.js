@@ -414,12 +414,25 @@ test('a package opens with a round button at the right of its header, and its ch
   for (const open of ['true', 'false']) {
     const all = [chevron, `[aria-expanded="${open}"] > .tree-toggle::before`, `.tree-row:first-child[aria-expanded="${open}"] > .tree-toggle::before`];
     await expectStyle(assert, sheet, all, 'content', "''");
-    await expectStyle(assert, sheet, all, 'border-width', '1.5px 1.5px 0 0');
-    assert.equal(await sheet.get(all, 'border-left-style'), 'solid');
+    for (const side of ['top', 'right']) {
+      await expectStyle(assert, sheet, all, `border-${side}-width`, '1.5px');
+      await expectStyle(assert, sheet, all, `border-${side}-style`, 'solid');
+    }
+    for (const side of ['bottom', 'left']) await expectStyle(assert, sheet, all, `border-${side}-width`, '0');
     await expectStyle(assert, sheet, all, 'width', '0.4rem');
     await expectStyle(assert, sheet, all, 'height', '0.4rem');
     await expectStyle(assert, sheet, all, 'transform', open === 'true' ? 'translateY(0.1rem) rotate(-45deg)' : 'translateY(-0.1rem) rotate(135deg)');
   }
+});
+
+test('a package start without a confirmed end has a dashed border, in no colour of a result', async () => {
+  const sheet = await loadStylesheet(), box = ['.tree-box', '.tree-box[data-result="incomplete"]'];
+  await expectStyle(assert, sheet, box, 'border-left-style', 'dashed');
+  await expectStyle(assert, sheet, box, 'border-color', 'var(--sd-action)');
+  await expectStyle(assert, sheet, ['.result-badge', '.result-badge[data-result="none"]'], 'color', 'var(--sd-secondary)');
+  // A recorded end changes nothing, so no rule names it.
+  const named = sheet.rules.flatMap(rule => rule.selectors).filter(({ text }) => /data-result="?complete/.test(text));
+  assert.deepEqual(named, []);
 });
 
 test('a zero-duration History dot keeps the surface fill: the [data-zero] rule follows the actual-series rule', async () => {

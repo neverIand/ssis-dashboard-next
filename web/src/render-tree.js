@@ -3,7 +3,7 @@ import { reserveLoadingSpace } from './loading-space.js';
 import { resultBadge } from './render-observations.js';
 import { mountParts } from './mount-parts.js';
 import { mountPan } from './pan.js';
-import { buildTree, diagram } from './tree.js';
+import { buildTree, diagram, recorded } from './tree.js';
 
 const pageRows = 10;
 const laneWidth = 8, lanesWidth = 320;   // px between two lines side by side, while all of them fit in this width
@@ -32,7 +32,7 @@ export function mountTree(root, { metadata, actions }) {
     lines.setAttribute('fill', 'none');
     // The user's own opening and closing, by row key, kept across refreshes; the failed-only view keeps its own.
     const choices = { all: new Map(), failed: new Map() }, records = new Map(), boxes = new Map();
-    let shown = [], drawn = [], tree = null, page = null, execution = null, onlyFailed = false, busy = true;
+    let shown = [], drawn = [], tree = null, page = null, calls = null, execution = null, onlyFailed = false, busy = true;
     // The row that takes the focus on entry, and its ancestors, nearest first: they stand in for it once it is gone.
     let current = null, trail = [], ids = 0;
     const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };
@@ -134,7 +134,7 @@ export function mountTree(root, { metadata, actions }) {
 
     function rowName({ node: place, unplaced, observation, leaf }) {
       if (unplaced) return 'Unplaced observations';
-      if (leaf) return observation.name || '(no name)';
+      if (leaf) return (tree.isStart(observation) ? observation.source_name : observation.name) || '(no name)';
       // A package goes by its file, as far as the rows agree on one: its own name is often left at Package1.
       const [file] = place.packages.size === 1 ? place.packages : [];
       return place.kind === 'iteration' ? `Iteration ${place.name}` : file ?? place.name;
@@ -144,6 +144,8 @@ export function mountTree(root, { metadata, actions }) {
       const name = rowName(row), own = row.node?.kind === 'step' ? row.node.name : name;
       return name === own || name === `${own}.dtsx` ? name : `${name} (${own})`;
     }
+    // The code of a recorded result; a package start has a recording state instead.
+    const resultOf = ({ observation }) => observation && !tree.isStart(observation) ? observation.result?.code ?? '' : '';
     const time = value => value === null ? 'not recorded' : display.tableTimestamp(value, execution.started_at);
     const rowTitle = ({ node: place, observation }) => observation ? [`Started ${time(observation.started_at)}`,
       `Ended ${time(observation.ended_at)}`, ...(observation.execution_path === null ? [] : [observation.execution_path])]
@@ -159,7 +161,9 @@ export function mountTree(root, { metadata, actions }) {
     function rowDetail({ node: place, unplaced, observation, leaf, box }) {
       if (unplaced) return `${count(unplaced.length, 'observation', 'observations')} without a usable execution path`;
       if (leaf) {
-        return [`Statistics ID ${observation.statistics_id}`, ...(place ? recordedIn(observation, box)
+        const id = tree.isStart(observation) ? `Observation ID ${observation.observation_id}`
+          : `Statistics ID ${observation.statistics_id}`;
+        return [id, ...(place ? recordedIn(observation, box)
           : [observation.execution_path === null ? 'no execution path' : `path ${observation.execution_path}`])].join(' · ');
       }
       const { packages } = place;
@@ -173,9 +177,12 @@ export function mountTree(root, { metadata, actions }) {
         if (page.meta.has_more) parts.push('partial data');
       }
       if (place.kind === 'iteration' && place.failed) parts.push('Failure recorded');
-      if (!observation && place.observations.length) parts.push(count(place.observations.length, 'observation', 'observations'));
+      if (place.unconfirmed && (place.iterations || place.kind === 'iteration')) {
+        parts.push(`${count(place.unconfirmed, 'package start', 'package starts')} without a confirmed end`);
+      }
+      if (!observation && recorded(place).length) parts.push(count(recorded(place).length, 'observation', 'observations'));
       // An ancestor without a recorded row of its own may well have ended.
-      if (place.kind === 'step' && !place.observations.length) parts.push('No observation loaded');
+      if (place.kind === 'step' && !recorded(place).length) parts.push('No observation loaded');
       return parts.join(' · ');
     }
     function paintRow(row) {
@@ -197,7 +204,13 @@ export function mountTree(root, { metadata, actions }) {
       // A row without a result is shown as such: it does not say that the step is still running.
       record.badge.hidden = record.duration.hidden = !observation;
       text(record.duration, observation ? display.duration(observation.duration_seconds) : '');
-      if (observation) resultBadge(document, record.badge, observation, false);
+      if (!observation) {
+        text(record.badge, '');
+        delete record.badge.dataset.result;
+      } else if (tree.isStart(observation)) {
+        record.badge.dataset.result = 'none';
+        text(record.badge, observation.state === 'complete' ? 'Start/end recorded' : 'End unconfirmed');
+      } else resultBadge(document, record.badge, observation, false);
       return node;
     }
 
@@ -240,7 +253,7 @@ export function mountTree(root, { metadata, actions }) {
         attribute(record.box, 'aria-label', head.unplaced ? 'Unplaced observations'
           : `Package ${fullName(head)}${box.from === null ? '' : `, called by ${callerName(box.from)}`}`);
         if (box.from !== null) controls.set(box.from, `${controls.has(box.from) ? `${controls.get(box.from)} ` : ''}${record.box.id}`);
-        record.box.dataset.result = head.observation?.result?.code ?? '';
+        record.box.dataset.result = tree.isStart(head.observation) ? head.observation.state : resultOf(head);
         arrange(record.box, box.rows.map(paintRow));
       }
       for (const box of drawn) {
@@ -328,7 +341,7 @@ export function mountTree(root, { metadata, actions }) {
           attribute(record.line, 'd', `M${from.right} ${from.top + line.start}H${from.right + size.step * line.lane}`
             + `V${to.top + sizes.get(called.key).head}H${to.left}`);
           // Lines that share their way out of one row, or lie too close together, take no result's colour; the boxes show each.
-          record.line.dataset.result = line.boxes > 1 || size.step < colourWidth ? '' : called.rows[0].observation?.result?.code ?? '';
+          record.line.dataset.result = line.boxes > 1 || size.step < colourWidth ? '' : resultOf(called.rows[0]);
         }
       }
       // Something to drag: the diagram is larger than its frame.
@@ -374,28 +387,37 @@ export function mountTree(root, { metadata, actions }) {
         const hidden = panel.hidden, next = hidden ? null : state.page, error = hidden ? null : state.error;
         retry.disabled = failedOnly.disabled = hidden;
         retry.setAttribute('aria-disabled', String(busy));
-        retry.hidden = !error && !(busy && !retry.hidden && !hidden);
-        scroll.setAttribute('aria-busy', String(!hidden && state.phase === 'loading'));
+        // While the calls are read again their last failure says nothing.
+        const callsError = hidden || busy ? null : state.callsError, nextCalls = hidden ? null : state.calls;
+        retry.hidden = !error && !callsError && !(busy && !retry.hidden && !hidden);
+        scroll.setAttribute('aria-busy', String(!hidden && busy));
         notice.textContent = hidden ? '' : state.notice;
         reserveSpace(!hidden && state.phase === 'loading' && next === null, page !== null);
         // Times are shorter on the day the execution started, so another start repaints the same rows.
-        const changed = next !== page || nextExecution?.started_at !== execution?.started_at;
+        const changed = next !== page || nextCalls !== calls || nextExecution?.started_at !== execution?.started_at;
         // Choices and the place of the focus belong to one execution, and to data the reader may still see.
-        if (nextExecution?.execution_id !== execution?.execution_id || (error && !next) || next?.data.length === 0) forget();
+        const none = next?.data.length === 0 && !nextCalls?.data.length && !busy;
+        if (nextExecution?.execution_id !== execution?.execution_id || (error && !next) || none) forget();
         execution = nextExecution;
         page = next;
+        calls = nextCalls;
         const problem = errorLabel(error);
-        if (page?.data.length) {
-          if (changed || !tree) { tree = buildTree(page.data); paint(); }
+        if (page?.data.length || (page && calls?.data.length)) {
+          if (changed || !tree) { tree = buildTree(page.data, calls?.data); paint(); }
         } else clearDiagram(hidden ? '' : page ? emptyMessage() : problem || 'Loading the tree…');
         failedOnly.hidden = !tree?.iterations;
         const info = page?.data.length ? count(page.data.length, 'observation', 'observations') : '';
         text(partial, page?.meta.has_more ? `Partial data: ${info} loaded in statistics-ID order; more were found during this read.` : '');
         partial.hidden = !page?.meta.has_more;
-        text(status, hidden ? '' : error && page ? `⚠ Request failed. Previous tree shown. ${info}`
-          : problem || (page ? info : 'Loading the tree…'));
-        status.title = hidden ? '' : [page && `First page observed ${display.timestamp(page.meta.generated_at)}`, problem]
-          .filter(Boolean).join(' · ');
+        // The page starts with those without a confirmed end, so only a page full of them can leave some out.
+        const more = calls?.meta.has_more && `More package starts are recorded${calls.data.at(-1).state === 'incomplete'
+          ? ', perhaps some without a confirmed end' : ''}`;
+        const notes = [info, callsError && `Package starts unavailable${calls ? '. Previous ones shown' : ''}`, more,
+          calls?.meta.has_unidentified_starts && 'Some package starts have no ID and are not shown'].filter(Boolean).join(' · ');
+        text(status, hidden ? '' : error && page ? `⚠ Request failed. Previous tree shown. ${notes}`
+          : problem || (page ? notes : 'Loading the tree…'));
+        const observed = page && `First page observed ${display.timestamp(page.meta.generated_at)}`;
+        status.title = hidden ? '' : [observed, problem || errorLabel(callsError)].filter(Boolean).join(' · ');
         if (error && !page) status.dataset.error = ''; else delete status.dataset.error;
       },
       dispose() {
@@ -404,7 +426,7 @@ export function mountTree(root, { metadata, actions }) {
         records.clear();
         boxes.clear();
         shown = drawn = [];
-        tree = page = execution = null;
+        tree = page = calls = execution = null;
         retry.disabled = failedOnly.disabled = true;
         retry.hidden = failedOnly.hidden = partial.hidden = true;
         partial.textContent = about.textContent = '';

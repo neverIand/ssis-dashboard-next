@@ -5,8 +5,11 @@ import { createDetailLoader } from '../src/detail.js';
 import { deferred, metadata } from './fixtures.js';
 import { runningDetailResponse, detailResponse } from './detail-fixture.js';
 import { executable, executablePage } from './executable-fixture.js';
+import { child, childPage } from './child-fixture.js';
 
 const settle = async () => { for (let turn = 0; turn < 30; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
+// The package calls beside the tree, none unless a test gives some.
+const starts = (rows = [], meta = {}) => childPage(rows, { sort: 'state', direction: 'desc', limit: 200, ...meta });
 const row = id => executable(String(id), { execution_path: `\\Package\\Loop[${id}]\\Task` });
 // A server that pages `rows` IDs from 1 by statistics ID; a cursor is the last ID it returned.
 function catalog(count) {
@@ -19,11 +22,12 @@ function catalog(count) {
   };
   return server;
 }
-async function open(t, server, { base = runningDetailResponse, stream = null, answer = params => server.page(params) } = {}) {
-  const calls = [], states = [];
+async function open(t, server, { base = runningDetailResponse, stream = null, packages = () => starts(), answer = params => server.page(params) } = {}) {
+  const calls = [], states = [], beside = [];
   const loader = createDetailLoader({ metadata: metadata(), executionId: '17', autoRefresh: false, initialTab: { tab: 'tree' }, stream,
     publish: state => states.push(state), api: { async get(resource, { params, signal }) {
       const id = resource.split('/')[1];
+      if (resource.endsWith('/children')) { beside.push({ params, signal, executables: calls.length }); return packages(params, beside.length); }
       if (!resource.endsWith('/executables')) return base(id);
       calls.push({ params, signal });
       const page = await answer(params, calls.length, id);
@@ -31,7 +35,7 @@ async function open(t, server, { base = runningDetailResponse, stream = null, an
     } } });
   t.after(() => loader.dispose());
   void loader.load(); await settle();
-  return { loader, calls, states, tree: () => states.at(-1).tree, ids: () => states.at(-1).tree.page?.data.map(item => Number(item.statistics_id)),
+  return { loader, calls, states, beside, tree: () => states.at(-1).tree, ids: () => states.at(-1).tree.page?.data.map(item => Number(item.statistics_id)),
     async refresh() { calls.length = 0; states.length = 0; await loader.refresh(); await settle(); } };
 }
 
@@ -214,12 +218,107 @@ test('the cycle that first reports the end reads the tree again; then only a req
   const loader = createDetailLoader({ metadata: metadata(), executionId: '17', initialTab: { tab: 'tree' }, publish() {},
     monotonicNow: () => Date.now(), api: { async get(resource, { params }) {
       calls.push(resource);
-      return resource.endsWith('/executables') ? server.page(params) : ended ? detailResponse('17') : runningDetailResponse('17');
+      return resource.endsWith('/children') ? starts() : resource.endsWith('/executables') ? server.page(params) : ended ? detailResponse('17') : runningDetailResponse('17');
     } } });
   t.after(() => loader.dispose());
-  await loader.load(); assert.equal(calls.length, 3);
+  await loader.load(); assert.equal(calls.length, 4);
   ended = true; t.mock.timers.tick(30000); await settle();
-  assert.deepEqual(calls.slice(3), ['executions/17', 'executions/17/executables', 'executions/17/executables']);
-  t.mock.timers.tick(3600000); await settle(); assert.equal(calls.length, 6);
-  await loader.refresh(); assert.equal(calls.length, 9);
+  assert.deepEqual(calls.slice(4), ['executions/17', 'executions/17/executables', 'executions/17/executables']);
+  t.mock.timers.tick(3600000); await settle(); assert.equal(calls.length, 7);
+  await loader.refresh(); assert.equal(calls.length, 10);
+});
+
+test('the package calls follow the whole tree, those without a confirmed end first; one page, never for a success', async t => {
+  const run = await open(t, catalog(300), { packages: () => starts([child('1')]) });
+  assert.deepEqual(run.beside.map(call => [call.params, call.executables]), [[{ sort: 'state', direction: 'desc', limit: 200 }, 2]]);
+  assert.equal(run.tree().calls.data[0].observation_id, '1');
+  const done = await open(t, catalog(3), { base: detailResponse });
+  assert.deepEqual([done.beside.length, done.tree().calls, done.ids().length], [0, null, 3]);
+});
+
+test('the tree shows before the package calls arrive, and stays when they fail', async t => {
+  let hold = deferred(), failure = null;
+  const run = await open(t, catalog(3), { packages: () => { if (failure) throw failure; return hold ? hold.promise : starts([child('1')]); } });
+  assert.deepEqual([run.ids().length, run.tree().calls], [3, null]);
+  hold.resolve(starts([child('1')])); hold = null; await settle();
+  assert.equal(run.tree().calls.data.length, 1);
+  failure = new ApiError('timeout'); await run.refresh();
+  assert.deepEqual([run.ids().length, run.tree().error, run.tree().callsError.kind, run.tree().calls.data.length], [3, null, 'timeout', 1]);
+  assert.equal(run.states.at(-1).poll.failures, 1, 'the next timed refresh backs off');
+  failure = new ApiError('http', { status: 403 }); await run.refresh();
+  assert.deepEqual([run.ids().length, run.tree().calls], [3, null], 'a denial clears them');
+  failure = null; await run.loader.section('tree').retry(); await settle();
+  assert.deepEqual([run.tree().callsError, run.tree().calls.data.length], [null, 1]);
+  failure = new ApiError('http', { status: 404 }); await run.refresh();
+  assert.equal(run.states.at(-1).response, null);
+});
+
+test('package calls go with their tree and do not come back before a new answer', async t => {
+  const denied = new ApiError('http', { status: 403 }), gone = new ApiError('http', { status: 404 });
+  for (const lost of ['execution', 'executables', 'children', 'tab']) {
+    let failing = null, slow = false;
+    const late = deferred(), fail = (part, error) => { if (failing === part) throw error; };
+    const run = await open(t, catalog(3), { base: id => { fail('execution', denied); return runningDetailResponse(id); },
+      answer: params => { fail('executables', denied); return catalog(3).page(params); },
+      packages: () => { fail('children', gone); return slow ? late.promise : starts([child('1')]); } });
+    assert.equal(run.tree().calls.data.length, 1, lost);
+    if (lost === 'tab') { await run.loader.selectTab({ tab: 'executables' }); await settle(); } else { failing = lost; await run.refresh(); }
+    assert.deepEqual([run.tree().page, run.tree().calls], [null, null], lost);
+    if (run.states.at(-1).tree.open) assert.equal(run.tree().callsError, null, lost);
+    failing = null; slow = true; run.states.length = 0;
+    void (lost === 'tab' ? run.loader.selectTab({ tab: 'tree' }) : run.loader.refresh()); await settle();
+    assert.deepEqual([run.ids().length, run.states.some(state => state.tree.calls)], [3, false], lost);
+    late.reject(new ApiError('timeout')); await settle();
+    assert.deepEqual([run.tree().calls, run.tree().callsError.kind], [null, 'timeout'], lost);
+  }
+});
+
+test('a denied read of the package calls keeps the timed refresh stopped while another read fails', async t => {
+  let calls = new ApiError('http', { status: 403 }), rows = null;
+  const run = await open(t, catalog(3), { packages: () => { if (calls) throw calls; return starts(); },
+    answer: params => { if (rows) throw rows; return catalog(3).page(params); } });
+  const mode = () => run.states.at(-1).poll.mode;
+  run.loader.togglePolling(); await run.refresh(); assert.equal(mode(), 'blocked');
+  rows = new ApiError('http', { status: 503 }); await run.refresh(); assert.equal(mode(), 'blocked');
+  rows = calls = null; await run.refresh(); assert.equal(mode(), 'scheduled');
+});
+
+test('a failure to read the package calls goes with the tree, and both go once the execution succeeded', async t => {
+  let failure = new ApiError('timeout'), ended = false, denied = false;
+  const run = await open(t, catalog(3), { base: id => ended ? detailResponse(id) : runningDetailResponse(id),
+    packages: () => { if (failure) throw failure; return starts([child('1')]); },
+    answer: params => { if (denied) throw new ApiError('http', { status: 403 }); return catalog(3).page(params); } });
+  const beside = () => { const { calls, callsError, callsFailedIn } = run.tree(); return [calls?.data.length ?? null, callsError?.kind ?? null, callsFailedIn]; };
+  assert.deepEqual(beside(), [null, 'timeout', 'full']);
+  denied = true; await run.refresh(); assert.deepEqual(beside(), [null, null, null]);
+  denied = false; failure = null; await run.refresh(); assert.deepEqual(beside(), [1, null, null]);
+  failure = new ApiError('timeout'); await run.refresh(); assert.deepEqual(beside(), [1, 'timeout', 'full']);
+  ended = true; await run.refresh(); assert.deepEqual([run.ids().length, ...beside()], [3, null, null, null]);
+});
+
+test('a tab left while the package calls are read aborts them and shows none', async t => {
+  const late = deferred(), run = await open(t, catalog(3), { packages: (params, call) => call === 1 ? late.promise : starts() });
+  void run.loader.selectTab({ tab: 'executables' }); assert.equal(run.beside[0].signal.aborted, true);
+  late.resolve(starts([child('1')])); await settle();
+  assert.equal(run.states.some(state => state.tree.calls), false);
+});
+
+test('another execution chosen just after the package calls arrived never shows them', async t => {
+  for (let turns = 0; turns < 12; turns += 1) {
+    const late = deferred();
+    const run = await open(t, catalog(3), { packages: (params, call) => { if (call > 1) throw new ApiError('network'); return late.promise; } });
+    late.resolve(starts());   // no row that would betray its execution
+    for (let turn = 0; turn < turns; turn += 1) await null;
+    void run.loader.select('18'); await settle();
+    for (const state of run.states) if (state.tree.calls) assert.equal(state.executionId, '17', `turn ${turns}`);
+    assert.equal(run.tree().calls, null);
+  }
+});
+
+test('a read without its package calls does not confirm the stream', async t => {
+  const confirmed = []; let failure = new ApiError('network');
+  const stream = { token: () => 'c.1/0/1', confirm: token => confirmed.push(token), snapshot: () => ({ phase: 'live', covered: false }) };
+  const run = await open(t, catalog(3), { stream, packages: () => { if (failure) throw failure; return starts(); } });
+  assert.deepEqual([run.ids().length, confirmed.length], [3, 0]);
+  failure = null; await run.refresh(); assert.equal(confirmed.length, 1);
 });

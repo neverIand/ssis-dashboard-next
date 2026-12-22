@@ -189,12 +189,15 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       const observed = observationTitle(display, generatedAt);
       const error = errorLabel(state.error, ' · ');
       // Open sections whose own read failed; those a failed execution read left unread hold its error without failedIn.
-      const failedSections = detailTabs.filter(([key]) => state[key]?.open && state[key].error && state[key].failedIn);
-      const sectionErrors = failedSections.map(([key, label]) => `${label} unavailable · ${errorLabel(state[key].error, ' · ')}`);
+      const failures = detailTabs.filter(([key]) => state[key]?.open).flatMap(([key, label]) => [
+        { label, error: state[key].error, failedIn: state[key].failedIn },
+        { label: 'Package starts', error: state.busy ? null : state[key].callsError, failedIn: state[key].callsFailedIn },
+      ]).filter(failure => failure.error && failure.failedIn);
+      const sectionErrors = failures.map(({ label, error: failure }) => `${label} unavailable · ${errorLabel(failure, ' · ')}`);
       const details = [observed, error, ...sectionErrors, state.stale ? 'Previous observation shown.' : ''];
       // An ended execution has no retry to show, so a full read that failed (the execution, or an open section in it)
       // says Failed; a section action that failed on its own keeps Ended and names the section in the title.
-      const refreshState = (state.phase === 'error' || failedSections.some(([key]) => state[key].failedIn === 'full'))
+      const refreshState = (state.phase === 'error' || failures.some(failure => failure.failedIn === 'full'))
         && state.terminal
         ? { word: 'Failed', tone: 'stopped', detail: 'Refresh failed · Execution ended' }
         : refreshStatus(state.poll, state.terminal);

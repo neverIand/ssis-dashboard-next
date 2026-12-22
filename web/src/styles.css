@@ -743,6 +743,9 @@ tbody tr:hover { background: var(--sd-subtle); }
 .tree-box { position: relative; flex: none; width: min(26rem, 80vw); border: 1px solid var(--sd-control-border); border-radius: var(--sd-radius); background: var(--sd-surface); box-shadow: var(--sd-shadow-small); }
 .tree-box[data-result="0"] { border-color: var(--sd-success); }
 .tree-box[data-result="1"] { border-color: var(--sd-error); }
+/* A package start without a confirmed end. */
+.tree-box[data-result="incomplete"] { border-style: dashed; border-color: var(--sd-action); }
+.result-badge[data-result="none"] { background: transparent; color: var(--sd-secondary); }
 /* The first row is the package. Each level indents its name, up to a share of the box; where a name would keep less than
    7rem, the duration and the result go below it. */
 .tree-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; min-height: 1.9rem; padding: 0.15rem 0.6rem 0.15rem 0.2rem; padding-inline-start: calc(0.2rem + min(1rem * (var(--tree-level, 1) - 1), 35%)); font-size: var(--sd-font-s); }

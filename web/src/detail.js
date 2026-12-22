@@ -82,6 +82,7 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
   const emptyPath = () => ({ entries: [null], index: 0, cohort: null });
   const allowed = key => ['parameters', 'overrides'].includes(key)
     ? metadata.capabilities.values : key !== 'events' || metadata.capabilities.events;
+  const noCalls = { calls: null, callsError: null, callsFailedIn: null };
   const initialSection = key => ({ open: false, query: Object.hasOwn(valueSorts, key)
     ? { section: key, sort: valueSorts[key][0].key, direction: 'asc', limit: metadata.limits.default_limit }
     : key === 'history' ? { status: allHistoryStatuses(metadata), sort: 'execution_id', direction: 'desc',
@@ -89,7 +90,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     : key === 'tree' ? { sort: 'statistics_id', direction: 'asc', limit: Math.min(200, metadata.limits.max_limit) }
     : { sort: key === 'events' ? 'message_time' : 'started_at', direction: 'asc',
       limit: metadata.limits.default_limit, ...(key === 'events' ? { kind: 'all', q: null } : {}) },
-    phase: 'idle', page: null, error: null, stale: false, notice: '' });
+    phase: 'idle', page: null, error: null, stale: false, notice: '',
+    ...(key === 'tree' ? noCalls : {}) });
   let paths = Object.fromEntries(keys.map(key => [key, emptyPath()]));
   const sections = Object.fromEntries(keys.map(key => [key, initialSection(key)]));
   let active = null, disposed = false, generation = 0, tabInitialized = false;
@@ -106,11 +108,16 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     intervalMs: pollIntervalMs, maxIntervalMs: maxPollIntervalMs, stream, now: monotonicNow });
   function emit(changes) {
     state = { ...state, ...changes };
-    const errors = [state.error, ...keys.filter(key => state[key].open).map(key => state[key].error)].filter(Boolean);
+    const open = keys.filter(key => state[key].open);
+    const errors = [state.error, ...open.flatMap(key => [state[key].error, state[key].callsError])].filter(Boolean);
     show(loop.update({ busy: busy(), eligible: !state.terminal, failed: errors.length > 0,
       retryable: errors.every(transient) }));
   }
-  const updateSection = (key, changes) => { state = { ...state, [key]: { ...state[key], ...changes } }; };
+  // The package calls beside a tree go with it.
+  const updateSection = (key, changes) => {
+    const gone = key === 'tree' && changes.page === null ? noCalls : {};
+    state = { ...state, [key]: { ...state[key], ...gone, ...changes } };
+  };
   function cancel() {
     generation += 1;
     if (active) { clearTimeout(active.timer); active.controller?.abort(); }
@@ -160,6 +167,22 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     }
     return { data: rows.slice(0, whole), meta: { ...first, has_more: more || rows.length > whole, next_cursor: null } };
   }
+  // The package calls beside the tree: one page, those without a confirmed end first. An execution that succeeded is read
+  // without them, by choice: its packages have ended. A failure leaves the tree in place and says so beside it.
+  async function readCalls(job, current, key) {
+    if (state.response.data.status.code === 7) return updateSection(key, noCalls);
+    emit({});
+    const query = childQuery({ sort: 'state', direction: 'desc', limit: state[key].query.limit }, metadata);
+    try {
+      const response = await request(job, `executions/${state.executionId}/children`, query);
+      if (disposed || current !== generation) return;
+      updateSection(key, { ...noCalls, calls: readChildPage(response, state.executionId, query, metadata, display) });
+    } catch (error) {
+      if (disposed || current !== generation || error.status === 404) throw error;
+      updateSection(key, { calls: transient(error) ? state[key].calls : null, callsError: error,
+        callsFailedIn: job.cycle ? 'full' : 'section' });
+    }
+  }
   async function readSection(job, current, key, index, notice) {
     const query = state[key].query, path = paths[key], cursor = path.entries[index];
     updateSection(key, { phase: 'loading', error: null, notice });
@@ -172,7 +195,7 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
         if (!page || disposed || current !== generation) return;
         updateSection(key, { page, phase: 'ready', error: null, failedIn: null, stale: false });
         paths[key] = { ...emptyPath(), cohort: { as_of: page.meta.as_of, upper_id: page.meta.upper_id } };
-        return;
+        return readCalls(job, current, key);
       }
       const response = await request(job,
         definition.global ? definition.resource : `executions/${state.executionId}/${definition.resource ?? key}`,
@@ -303,7 +326,7 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
   // The page a read of this section asks for: the run's own page move, else one kept from a failed move.
   const requested = (job, key) => job.only === key && job.move && paths[key] === job.move.path
     ? job.move.index : paths[key].target ?? paths[key].index;
-  const sectionsRead = () => keys.every(key => !state[key].open || state[key].error === null);
+  const sectionsRead = () => keys.every(key => !state[key].open || !(state[key].error ?? state[key].callsError));
   const sectionAction = (key, options = {}) => state.response && state[key].open
     ? run({ ...options, only: key, base: state.phase === 'error' || state.stale }) : undefined;
   function toggleSection(key) {

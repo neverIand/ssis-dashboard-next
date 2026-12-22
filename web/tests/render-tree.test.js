@@ -7,6 +7,7 @@ import * as view from '../src/render-tree.js';
 import { activeListeners, deferred, metadata, wireTime } from './fixtures.js';
 import { detailDOM, detailResponse, runningDetailResponse } from './detail-fixture.js';
 import { executable, executablePage } from './executable-fixture.js';
+import { child, childPage } from './child-fixture.js';
 
 // The import of the view and the reads after it take several turns of the loop.
 const settle = async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
@@ -25,7 +26,7 @@ const treeRows = ({ treeDiagram }) => {
   return rows;
 };
 
-async function mount(t, get = async () => treePage(loop), { base = () => detailResponse('17'), hash = '#tree' } = {}) {
+async function mount(t, get = async () => treePage(loop), { base = () => detailResponse('17'), hash = '#tree', starts = [], coverage = {} } = {}) {
   const dom = detailDOM(), calls = [], observers = [];
   let served = null;
   dom.window.ResizeObserver = class {
@@ -38,7 +39,9 @@ async function mount(t, get = async () => treePage(loop), { base = () => detailR
     api: { async get(resource, options) {
       calls.push({ resource, ...options });
       return resource.endsWith('/executables') && options.params.sort === 'statistics_id' ? served ?? get(options.params)
-        : resource.endsWith('/executables') ? executablePage([]) : base();
+        : resource.endsWith('/executables') ? executablePage([])
+          : resource.endsWith('/children') ? childPage(typeof starts === 'function' ? await starts() : starts, { ...options.params, ...coverage })
+            : base();
     } } });
   t.after(() => screen.dispose());
   await settle();
@@ -526,6 +529,54 @@ test('an empty read leaves nothing to drag', async t => {
   assert.equal(scroll.getAttribute('data-pannable'), null);
 });
 
+test('a package that started without a confirmed end is a box of its own that never says Running', async t => {
+  const start = child('5', { execution_path: '\\Package\\Run\\Child' });
+  const run = await mount(t, async () => treePage([loop[0]]), { base: () => runningDetailResponse('17'), starts: [start] });
+  assert.deepEqual(run.names(), ['Package', 'Prepare', 'Run', 'Child.dtsx']);
+  assert.deepEqual(run.figures('Child.dtsx'), ['—', 'End unconfirmed']);
+  assert.equal(run.find('Child.dtsx').parentElement.dataset.result, 'incomplete');
+  assert.doesNotMatch(run.dom.treeDiagram.textContent, /Running/);
+  assert.equal(run.dom.get('tree-status').textContent, '1 observation');
+});
+
+test('a recording state gives no colour of a result; the executable that follows shows its own', async t => {
+  const at = { execution_path: '\\Package\\Run\\Child' }, done = { ended_at: wireTime, duration_seconds: 0, state: 'complete' };
+  let rows = [loop[0]], start = child('5', at);
+  const run = await mount(t, async () => treePage(rows), { base: () => runningDetailResponse('17'), starts: () => [start] });
+  const look = () => [run.find('Child.dtsx').parentElement.dataset.result, linesOf(run.dom)[0].dataset.result,
+    run.find('Child.dtsx').children[3].dataset.result, run.figures('Child.dtsx')[1]].map(String);
+  assert.deepEqual(look(), ['incomplete', '', 'none', 'End unconfirmed']);
+  // Fields that belong to the other kind of observation say nothing.
+  start = child('5', { ...at, ...done, statistics_id: '9', result: failure, name: 'Other' }); await run.refresh();
+  assert.deepEqual(look(), ['complete', '', 'none', 'Start/end recorded']);
+  rows = [loop[0], row('8', at.execution_path, { ...childOf('Child'), observation_id: '5', state: 'incomplete', result: failure })];
+  await run.refresh(); assert.deepEqual(look(), ['1', '1', '1', 'Failure']);
+});
+
+test('several starts of one package are listed beneath it, each with its own state', async t => {
+  const at = { execution_path: '\\Package\\Run\\Child', source_name: 'Child' };
+  const run = await mount(t, async () => treePage([loop[0]]), { base: () => runningDetailResponse('17'), starts: [child('6', at),
+    child('5', { ...at, ended_at: wireTime, duration_seconds: 0, state: 'complete' })] });
+  assert.deepEqual(run.rows().slice(-3).map(node => [run.name(node), node.children[4].textContent, node.children[3].textContent]),
+    [['Child.dtsx', '2 observations', ''], ['Child', 'Observation ID 5', 'Start/end recorded'], ['Child', 'Observation ID 6', 'End unconfirmed']]);
+  assert.equal(run.detail('Package'), 'No observation loaded');
+});
+
+test('a loop counts the packages without a confirmed end; a full page of them says that more may be', async t => {
+  const starts = Array.from({ length: 200 }, (_, n) => child(String(200 - n), { execution_path: `\\Package\\Loop[${200 - n}]\\Run\\Child` }));
+  const run = await mount(t, async () => treePage(loop), { base: () => runningDetailResponse('17'), starts, coverage: { has_more: true, next_cursor: 'x' } });
+  assert.match(run.detail('Loop'), /200 package starts without a confirmed end/);
+  assert.match(run.dom.get('tree-status').textContent, /More package starts are recorded, perhaps some without a confirmed end$/);
+});
+
+test('the first package start shows before any step has a row; a recorded end is not a result', async t => {
+  const start = child('5', { execution_path: '\\Package\\Run\\Child', ended_at: wireTime, duration_seconds: 0, state: 'complete' });
+  const run = await mount(t, async () => treePage([]), { base: () => runningDetailResponse('17'), starts: [start],
+    coverage: { has_unidentified_starts: true, availability: 'unknown' } });
+  assert.deepEqual(run.figures('Child.dtsx'), ['0 ms', 'Start/end recorded']);
+  assert.match(run.dom.get('tree-status').textContent, /Some package starts have no ID and are not shown/);
+});
+
 test('empty, failed and denied reads say what happened; a failed refresh keeps the previous tree', async t => {
   let answer = async () => treePage([], { availability: 'not-recorded' });
   const run = await mount(t, () => answer());
@@ -583,4 +634,70 @@ test('a view that arrives after disposal is not mounted; disposal removes every 
   second.dispose();
   assert.equal(count() - base, perRow * rows, 'only the discarded rows keep theirs, and go with them');
   assert.equal(treeRows(other).length, 0);
+});
+
+test('package calls that cannot be read leave the tree in place, say so and offer Retry', async t => {
+  let failure = new ApiError('timeout');
+  const start = child('5', { execution_path: '\\Package\\Run\\Child' });
+  const run = await mount(t, async () => treePage(loop), { base: () => runningDetailResponse('17'), starts: () => { if (failure) throw failure; return [start]; } });
+  assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop']);
+  assert.equal(run.dom.get('tree-status').textContent, '4 observations · Package starts unavailable');
+  assert.equal(run.dom.get('tree-retry').hidden, false);
+  failure = null; run.dom.get('tree-retry').dispatchEvent(new Event('click')); await settle();
+  assert.deepEqual([run.names().at(-1), run.dom.get('tree-retry').hidden, run.dom.get('tree-status').textContent], ['Child.dtsx', true, '4 observations']);
+  failure = new ApiError('timeout'); await run.refresh();
+  assert.deepEqual([run.names().at(-1), run.dom.get('tree-status').textContent],
+    ['Child.dtsx', '4 observations · Package starts unavailable. Previous ones shown']);
+});
+
+test('a denied read of the package calls leaves nothing of them in the page', async t => {
+  let failure = null;
+  const at = '\\Package\\Run\\Child', start = child('5', { execution_path: at });
+  const run = await mount(t, async () => treePage([row('1', `${at}\\Work`, { package_path: '\\Package\\Work', package_name: 'Child.dtsx' })]),
+    { base: () => runningDetailResponse('17'), starts: () => { if (failure) throw failure; return [start]; } });
+  assert.equal(run.figures('Child.dtsx')[1], 'End unconfirmed');
+  failure = new ApiError('http', { status: 403 }); await run.refresh();
+  assert.equal(run.detail('Child.dtsx'), 'No observation loaded');
+  assert.deepEqual([run.find('Child.dtsx').children[3].textContent, run.find('Child.dtsx').children[3].dataset.result], ['', undefined]);
+  assert.doesNotMatch(run.dom.treeDiagram.textContent, /unconfirmed/);
+});
+
+test('a refresh is under way until the package calls are read, and drops what the last failure said', async t => {
+  let answer = () => { throw new ApiError('timeout'); };
+  const ended = () => { const response = detailResponse('17'); response.data.status = { code: 4, name: 'failed' }; return response; };
+  const run = await mount(t, async () => treePage(loop), { base: ended, starts: () => answer() }), { dom } = run;
+  const look = () => [dom.get('tree-status').textContent, dom.get('detail-status').textContent, dom.get('tree-scroll').getAttribute('aria-busy')];
+  assert.deepEqual(look(), ['4 observations · Package starts unavailable', 'Failed', 'false']);
+  const late = deferred(); answer = () => late.promise; await run.refresh();
+  assert.deepEqual(look(), ['4 observations', 'Ended', 'true']);
+  assert.equal(dom.get('tree-retry').hidden, false, 'Retry keeps its place');
+  late.reject(new ApiError('timeout')); await settle();
+  assert.deepEqual(look(), ['4 observations · Package starts unavailable', 'Failed', 'false']);
+});
+
+test('a cut page of package starts that all ended says so too', async t => {
+  const starts = Array.from({ length: 200 }, (_, n) => child(String(200 - n), { ended_at: wireTime, duration_seconds: 0, state: 'complete' }));
+  const run = await mount(t, async () => treePage(loop), { base: () => runningDetailResponse('17'), starts, coverage: { has_more: true, next_cursor: 'x' } });
+  assert.equal(run.dom.get('tree-status').textContent, '4 observations · More package starts are recorded');
+});
+
+test('on an ended execution a refresh without its package calls says Failed; their Retry alone does not', async t => {
+  let failure = new ApiError('timeout');
+  const ended = () => { const response = detailResponse('17'); response.data.status = { code: 4, name: 'failed' }; return response; };
+  const run = await mount(t, async () => treePage(loop), { base: ended, starts: () => { throw failure; } }), page = run.dom.get('detail-status');
+  assert.equal(page.textContent, 'Failed');
+  assert.match(page.title + run.dom.get('detail-poll-status').title, /Package starts unavailable · /);
+  run.dom.get('tree-retry').dispatchEvent(new Event('click')); await settle();
+  assert.equal(page.textContent, 'Ended');
+});
+
+test('before any step has a row, a closed package start stays closed on refresh; a page that ends in recorded ends still says that it is cut', async t => {
+  const paths = ['\\Package\\Run\\Child', '\\Package\\Run\\Child\\Inner\\Deep'];
+  const run = await mount(t, async () => treePage([]), { base: () => runningDetailResponse('17'), coverage: { has_more: true, next_cursor: 'x' },
+    starts: [child('6', { execution_path: paths[0] }), ...Array.from({ length: 199 }, (_, n) => child(String(300 - n), { execution_path: paths[1],
+      ended_at: wireTime, duration_seconds: 0, state: 'complete' }))] });
+  run.find('Run').children[0].dispatchEvent(new Event('click'));
+  assert.deepEqual(run.names(), ['Package', 'Run']);
+  await run.refresh(); assert.deepEqual(run.names(), ['Package', 'Run']);
+  assert.equal(run.dom.get('tree-status').textContent, 'More package starts are recorded');
 });

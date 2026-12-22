@@ -86,6 +86,19 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 - Executables open ordered by start time. Each column header orders by that column (**Executable** by name, **Result** by its code) and a second press reverses it. Missing times, durations, results and names come last in either direction, and a duration counts only an end at or after its start. Names compare as the catalog's collation does; rows that tie go by statistics ID.
 - Package calls open ordered by start time. **Package**, **Started**, **Ended**, **Duration** and **Recording** headers order by that column (a second press reverses it; **Recording** puts recorded start/end pairs first). Missing names, ends and durations come last in either direction. Ordering by end, duration or recording pairs every call of the execution at once; ordering by package pairs only the calls of the packages on the page.
 
+### Tree
+
+The Tree tab draws the recorded executables of the execution as a diagram.
+
+- Each package is a box with its steps, named after its file and marked with an icon. A line joins it to the step that called it, and the boxes a package calls stand to its right.
+- Containers, loops and iterations are indented in the box. Loops start closed and show how many iterations were recorded and how many hold a failure; **Failed iterations only** opens the way to each failure and hides the other iterations.
+- The round button at the right of a package's header, or the arrow before a step, opens or closes it. Drag with the mouse to move a diagram larger than its frame. With the keyboard, Up and Down go through all steps, Right opens a step or goes to the package it calls, and Left closes it or goes back.
+- A step's times and full path are in its tooltip, and below the diagram for the step that has the focus.
+- **No observation loaded**: the loaded data holds something beneath the step and nothing for the step itself; there may be more in the catalog. It does not say that the step runs, or how it ended.
+- **Package start uncertain**, **recorded in …** and **Package not recorded** mark a step that its recorded paths and file do not place in the package of its box. Its result is its own, not that of the package.
+- While an execution runs, or when it did not succeed, package starts are read too. A start is shown only while no executable is loaded at the same path; steps loaded beneath it do not hide it. **End unconfirmed** means that no end could be matched to the start without doubt, and a package whose header shows such a start has a dashed border; **Start/end recorded** is not a result. Several starts of one package, and starts that the rows dispute, are listed as rows instead.
+- At most 2,000 executables, in statistics-ID order, and 200 package starts, those without a confirmed end first, are read; the tab says when there are more. Each refresh reads them all again. Observations without a usable path are listed under **Unplaced observations**.
+
 ### Events
 
 - **Search** is literal (no wildcards) and matches the whole message, even when only its beginning is shown.
