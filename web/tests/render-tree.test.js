@@ -669,19 +669,74 @@ test('a refresh updates the details of the selected row', async t => {
   assert.equal(detailsOf(run.dom).Ended, '17:00:01.123');
 });
 
+// The frames around a row within its box, outermost first, each by its own row, a plain one in brackets.
+const framesOf = (run, label) => {
+  const list = [];
+  for (let node = run.find(label).parentElement; node.className === 'tree-frame'; node = node.parentElement) {
+    const name = run.name(node.children[0]);
+    list.unshift(node.getAttribute('data-plain') === null ? name : `(${name})`);
+  }
+  return list;
+};
+
+test('a container or a loop stands in a frame with what it holds, closed or open; a closed iteration looks like a row', async t => {
+  const inner = row('9', '\\Package\\Prepare\\Copy'), run = await mount(t, async () => treePage([...loop, inner]));
+  const depth = label => String(run.find(label).parentElement.dataset.depth);
+  assert.deepEqual([framesOf(run, 'Package'), framesOf(run, 'Prepare'), framesOf(run, 'Copy'), framesOf(run, 'Loop')], [[], ['Prepare'], ['Prepare'], ['Loop']]);
+  const nodes = ['Loop', 'Prepare', 'Copy'].map(run.find), frame = nodes[0].parentElement;
+  run.find('Loop').dispatchEvent(new Event('click'));
+  assert.deepEqual([framesOf(run, 'Iteration 2'), depth('Loop'), depth('Iteration 2')], [['Loop', '(Iteration 2)'], '1', '2']);
+  run.find('Iteration 2').dispatchEvent(new Event('click'));
+  assert.deepEqual([framesOf(run, 'Load'), framesOf(run, 'Iteration 3')], [['Loop', 'Iteration 2'], ['Loop', '(Iteration 3)']]);
+  assert.deepEqual([run.find('Loop').parentElement === frame, ...['Loop', 'Prepare', 'Copy'].map((label, index) => run.find(label) === nodes[index])], [true, true, true, true]);
+  assert.deepEqual(run.names(), ['Package', 'Prepare', 'Copy', 'Loop', 'Iteration 1', 'Iteration 2', 'Load', 'Iteration 3']);
+});
+
+test('opening and closing moves no row on view, so the focus stays where it is', async t => {
+  const run = await mount(t), node = run.find('Loop'); select(run, 'Loop'); node.focus();
+  const parent = node.parentElement; let moved = 0; const original = parent.parentElement.insertBefore;
+  parent.parentElement.insertBefore = function (...args) { moved += 1; return original.apply(this, args); };
+  t.after(() => { parent.parentElement.insertBefore = original; });
+  assert.ok(run.key('ArrowRight')); assert.equal(node.getAttribute('aria-expanded'), 'true');
+  assert.ok(run.key('ArrowLeft')); assert.equal(node.getAttribute('aria-expanded'), 'false');
+  assert.deepEqual([run.dom.document.activeElement === node, moved, node.parentElement === parent], [true, 0, true]);
+});
+
+test('a refresh gives a step a frame once it holds others, and takes it away again', async t => {
+  const run = await mount(t, async () => treePage([loop[0], loop[1]])); select(run, 'Prepare'); run.find('Prepare').focus();
+  const node = run.find('Prepare'), focused = () => run.dom.document.activeElement === node;
+  assert.deepEqual(framesOf(run, 'Prepare'), []);
+  run.serve([...loop, row('9', '\\Package\\Prepare\\Copy')]); await run.refresh();
+  assert.deepEqual([framesOf(run, 'Copy'), run.find('Prepare') === node, focused()], [['Prepare'], true, true]);
+  run.serve(loop); await run.refresh();
+  assert.deepEqual([framesOf(run, 'Prepare'), run.find('Prepare') === node, focused()], [[], true, true]);
+  // No empty frame is left behind.
+  const empty = []; const look = item => { for (const child of item.children) { if (child.className === 'tree-frame' && !child.children.length) empty.push(child); look(child); } };
+  look(run.dom.treeDiagram); assert.deepEqual(empty, []);
+});
+
 // A layout as the stylesheet makes it: boxes of 300 px with a border of 1 px, rows of 28.5 px, or 44 px with a detail
-// line, 52 px between a box and those it calls, 18 px between two boxes; the margins are the ones the view sets.
+// line, 52 px between a box and those it calls, 18 px between two boxes; the margins are the ones the view sets. A frame
+// within a box has a margin of 8 px and a border of 1 px, a plain one neither.
 function layOut(dom) {
   const margin = (node, side) => parseFloat(node.style[side]) || 0, rects = new Map(), scroll = dom.get('tree-scroll'), layout = { width: 300, text: 1, grown: null, reads: 0 };
   dom.window.getComputedStyle = () => ({ rowGap: '18px', columnGap: '52px' });
   const place = (branch, left, top) => {
     const [box, calls] = branch.children;
     let end = top + 1;
-    for (const item of box.children) {
-      const height = part(item, 'cell-detail').hidden && !part(item, 'tree-toggle').textContent ? 28.5 * layout.text : 44 * layout.text + (item === layout.grown ? 19.5 : 0);
-      rects.set(item, { left: left + 1, top: end, width: layout.width - 2, height });
-      end += height;
-    }
+    const stack = (items, inset) => {
+      for (const item of items) {
+        if (item.dataset.treeRow !== '') {
+          const edge = item.getAttribute('data-plain') === null ? 9 : 0;
+          end += edge; stack(item.children, inset + edge); end += edge;
+          continue;
+        }
+        const height = part(item, 'cell-detail').hidden && !part(item, 'tree-toggle').textContent ? 28.5 * layout.text : 44 * layout.text + (item === layout.grown ? 19.5 : 0);
+        rects.set(item, { left: left + 1 + inset, top: end, width: layout.width - 2 - 2 * inset, height });
+        end += height;
+      }
+    };
+    stack(box.children, 0);
     rects.set(box, { left, top, width: layout.width, height: end + 1 - top });
     let bottom = top;
     for (const [index, child] of (calls?.children ?? []).entries()) {

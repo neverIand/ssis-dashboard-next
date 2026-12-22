@@ -29,7 +29,9 @@
   --sd-tree-dot: light-dark(#b9c3d3, #262b34);
   --sd-tree-box: light-dark(#fafbfd, #1a1d24);
   --sd-tree-head: light-dark(#d1dcf5, #27304f);
+  --sd-tree-frame-head: light-dark(#e8edf9, #20263a);
   --sd-tree-edge: light-dark(#8a97af, #56617b);
+  --sd-tree-rule: light-dark(#d0d6e0, #313846);
   --sd-tree-line: light-dark(#5f6d87, #8a96b0);
   --sd-shadow-color: light-dark(rgb(38 43 51 / 14%), rgb(0 0 0 / 45%));
   --sd-status-running: var(--sd-action);
@@ -769,14 +771,27 @@ tbody tr:hover { background: var(--sd-subtle); }
 .tree-box[data-result="1"] { border-color: var(--sd-error); }
 /* A package start without a confirmed end. */
 .tree-box[data-result="incomplete"] { border-style: dashed; border-color: var(--sd-action); }
-/* The first row is the package. Each level indents its name, up to a share of the box; where a name would keep less than
-   7rem, the duration and the result go below it. */
-.tree-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; min-height: 1.9rem; padding: 0.15rem 0.8rem; padding-inline-start: calc(0.8rem + min(1.2rem * (var(--tree-level, 1) - 2), 35%)); font-size: var(--sd-font-s); }
+/* The first row is the package. Where a name would keep less than 7rem, the duration and the result go below it. */
+.tree-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; min-height: 1.9rem; padding: 0.15rem 0.8rem; font-size: var(--sd-font-s); }
+/* The headers below keep their colour under the pointer. */
+.tree-row:hover { background: var(--sd-subtle); }
 /* What a row holds and its notes go on a line of their own. */
 .tree-row::before { content: ''; order: 1; flex: 0 0 100%; }
-.tree-row:first-child { padding-block: 0.4rem; border-bottom: 1px solid var(--sd-tree-edge); background: var(--sd-tree-head); border-radius: var(--sd-radius) var(--sd-radius) 0 0; }
-.tree-row:first-child:last-child { border-bottom: 0; border-radius: var(--sd-radius); }
-.tree-row:first-child > .tree-label { font-weight: 600; }
+:where(.tree-box) > .tree-row:first-child { padding-block: 0.4rem; border-bottom: 1px solid var(--sd-tree-edge); background: var(--sd-tree-head); border-radius: var(--sd-radius) var(--sd-radius) 0 0; }
+:where(.tree-box) > .tree-row:first-child:last-child { border-bottom: 0; border-radius: var(--sd-radius); }
+:where(.tree-box) > .tree-row:first-child > .tree-label { font-weight: 600; }
+/* What a container, a loop, an open iteration or a step with several observations holds stands in a frame beneath its row,
+   down to any depth: past the fifth frame each takes less of the width. */
+.tree-frame { margin-block: 0.3rem 0.45rem; margin-inline: clamp(0.15rem, (6 - var(--tree-depth, 1)) * 1rem, 0.5rem); border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius); }
+.tree-frame[data-plain] { margin: 0; border: 0; border-radius: 0; }
+.tree-frame .tree-row { padding-inline: 0.6rem; }
+:where(.tree-frame:not([data-plain])) > .tree-row:first-child { background: var(--sd-tree-frame-head); border-radius: calc(var(--sd-radius) - 1px); }
+:where(.tree-frame:not([data-plain])) > .tree-row:first-child:not(:last-child) { border-bottom: 1px solid var(--sd-tree-edge); border-radius: calc(var(--sd-radius) - 1px) calc(var(--sd-radius) - 1px) 0 0; }
+:where(.tree-frame:not([data-plain])) > .tree-row:first-child > .tree-label { font-weight: 600; }
+/* The last row keeps within the round corners below it. */
+.tree-row:last-child:not(:first-child), .tree-frame[data-plain]:last-child > .tree-row { border-radius: 0 0 calc(var(--sd-radius) - 1px) calc(var(--sd-radius) - 1px); }
+/* A fine line between two rows; a header and a frame have edges of their own. */
+:is(.tree-row, .tree-frame[data-plain]) + :is(.tree-row, .tree-frame[data-plain]):not(:nth-child(2)) { border-top: 1px solid var(--sd-tree-rule); }
 .tree-row > .cell-detail { order: 2; flex: 1 1 8rem; margin-top: 0; font-size: var(--sd-font-2xs); overflow-wrap: anywhere; }
 .tree-label { flex: 1 1 7rem; min-width: 0; overflow-wrap: anywhere; }
 .tree-duration { margin-inline-start: auto; color: var(--sd-secondary); font-size: var(--sd-font-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -797,20 +812,22 @@ tbody tr:hover { background: var(--sd-subtle); }
 [aria-expanded="true"] > .tree-toggle::before { transform: translateY(0.05rem) rotate(-45deg); }
 [aria-expanded="true"] > .tree-toggle { background: var(--sd-action-soft); }
 .tree-failures { color: var(--sd-error); font-weight: 600; }
-/* The line to a called package starts at a dot on the edge of the box, as high as render-tree.js draws it. */
-.tree-row[data-calls]::after { content: ''; position: absolute; top: min(50%, 16px); inset-inline-end: -5px; width: 9px; height: 9px; margin-top: -4.5px; border: 1.5px solid var(--sd-tree-line); border-radius: 50%; background: var(--sd-tree-box); }
+/* The line to a called package starts at a dot on the edge of the box, past the frames around the row, as high as
+   render-tree.js draws it. */
+.tree-frame { --tree-inset: calc(min(var(--tree-depth, 1), 5) * 0.5rem + max(var(--tree-depth, 1) - 5, 0) * 0.15rem + var(--tree-depth, 1) * 1px); }
+.tree-frame[data-plain] { --tree-inset: calc(min(var(--tree-depth, 1) - 1, 5) * 0.5rem + max(var(--tree-depth, 1) - 6, 0) * 0.15rem + (var(--tree-depth, 1) - 1) * 1px); }
+.tree-row[data-calls]::after { content: ''; position: absolute; top: min(50%, 16px); inset-inline-end: calc(-5px - var(--tree-inset, 0px)); width: 9px; height: 9px; margin-top: -4.5px; border: 1.5px solid var(--sd-tree-line); border-radius: 50%; background: var(--sd-tree-box); }
 .tree-row[data-calls="0"]::after { border-color: var(--sd-success); }
 .tree-row[data-calls="1"]::after { border-color: var(--sd-error); }
 /* A box opens and closes as a container does in the Visual Studio designer: a round button at the right of its header. */
-.tree-row:first-child { padding-inline-start: 0.8rem; }
 /* The parcel of a package comes last in the row and shows first. */
 .tree-icon { flex: none; order: -1; width: 1.1rem; height: 1.1rem; color: var(--sd-action); }
-.tree-row:first-child[aria-expanded] { padding-inline-end: 2.6rem; }
-.tree-row:first-child > .tree-toggle { display: none; position: absolute; inset-block: 0; inset-inline-end: 0.6rem; place-items: center; width: 1.6rem; height: 1.6rem; margin-block: auto; padding: 0; border: 1px solid var(--sd-control-border); border-radius: 50%; background: var(--sd-surface); }
-.tree-row:first-child[aria-expanded] > .tree-toggle { display: grid; }
-.tree-row:first-child > .tree-toggle > span { display: none; }
-.tree-row:first-child > .tree-toggle::before { width: 0.4rem; height: 0.4rem; margin: 0; transform: translateY(-0.1rem) rotate(135deg); }
-.tree-row:first-child[aria-expanded="true"] > .tree-toggle::before { transform: translateY(0.1rem) rotate(-45deg); }
+:where(.tree-box) > .tree-row:first-child[aria-expanded] { padding-inline-end: 2.6rem; }
+:where(.tree-box) > .tree-row:first-child > .tree-toggle { display: none; position: absolute; inset-block: 0; inset-inline-end: 0.6rem; place-items: center; width: 1.6rem; height: 1.6rem; margin-block: auto; padding: 0; border: 1px solid var(--sd-control-border); border-radius: 50%; background: var(--sd-surface); }
+:where(.tree-box) > .tree-row:first-child[aria-expanded] > .tree-toggle { display: grid; }
+:where(.tree-box) > .tree-row:first-child > .tree-toggle > span { display: none; }
+:where(.tree-box) > .tree-row:first-child > .tree-toggle::before { width: 0.4rem; height: 0.4rem; margin: 0; transform: translateY(-0.1rem) rotate(135deg); }
+:where(.tree-box) > .tree-row:first-child[aria-expanded="true"] > .tree-toggle::before { transform: translateY(0.1rem) rotate(-45deg); }
 .tree-row { scroll-margin: 1rem; }
 .tree-row[aria-selected="true"] { background: var(--sd-action-soft); box-shadow: inset 3px 0 var(--sd-action); }
 .tree-row:focus-visible { outline: 2px solid var(--sd-action); outline-offset: -2px; }

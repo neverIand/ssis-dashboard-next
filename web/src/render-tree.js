@@ -39,7 +39,7 @@ export function mountTree(root, { metadata, actions }) {
     // failed-only view starts from them with the ways to the failures open, and gives them back as they were (`before`).
     let view = { open: new Map(), collapsed: false }, before = null;
     const ways = new Set();   // the places it has opened once or the user has settled there: it opens them no more
-    const records = new Map(), boxes = new Map(), boxOf = new WeakMap();
+    const records = new Map(), frames = new Map(), boxes = new Map(), boxOf = new WeakMap();
     let shown = [], drawn = [], tree = null, page = null, calls = null, execution = null, busy = true;
     // The row that takes the focus on entry, and its ancestors, nearest first: they stand in for it once it is gone. The
     // user has selected it (`selected`) by a press or the keyboard; its details stay above the diagram.
@@ -271,7 +271,6 @@ export function mountTree(root, { metadata, actions }) {
       attribute(node, 'aria-posinset', row.position);
       attribute(node, 'aria-setsize', row.size);
       attribute(node, 'aria-expanded', row.expandable ? row.expanded : null);
-      if (record.level !== row.level) { record.level = row.level; node.style.setProperty?.('--tree-level', row.level); }
       text(record.name, rowName(row));
       const isHead = row === row.box.rows[0], isPackage = isHead && !row.unplaced;
       if (isPackage && !record.icon) node.append(record.icon = packageIcon());
@@ -307,6 +306,24 @@ export function mountTree(root, { metadata, actions }) {
         anchor = node.nextSibling;
       }
     }
+    // A row that holds others in its box has a frame around it and them, closed or open, so that opening it moves no row
+    // that is on view. A closed iteration, one of many, looks like any other row (`data-plain`).
+    function arrangeRows(box, { rows: [head, ...rows] }) {
+      const top = { level: head.level, depth: 0, node: box, items: [paintRow(head)] }, all = [top], around = [top];
+      for (const row of rows) {
+        while (around.at(-1).level >= row.level && around.length > 1) around.pop();
+        const outer = around.at(-1), node = paintRow(row);
+        if (!row.expandable) { outer.items.push(node); continue; }
+        const frame = frames.get(row.key) ?? element('div', 'tree-frame'), depth = outer.depth + 1;
+        frames.set(row.key, frame);
+        if (frame.dataset.depth !== String(depth)) { frame.dataset.depth = depth; frame.style.setProperty?.('--tree-depth', depth); }
+        frame.toggleAttribute('data-plain', row.node?.kind === 'iteration' && !row.expanded);
+        outer.items.push(frame);
+        around.push({ level: row.level, depth, node: frame, items: [node] });
+        all.push(around.at(-1));
+      }
+      for (const { node, items } of all) arrange(node, items);
+    }
     // The focused row keeps the focus; if it is gone, its nearest ancestor still on view takes it.
     function paint() {
       const active = document.activeElement, focused = canvas.contains(active);
@@ -339,8 +356,11 @@ export function mountTree(root, { metadata, actions }) {
           : `Package ${fullName(head)}${box.from === null ? '' : `, called by ${callerName(box.from)}`}`);
         if (box.from !== null) called.set(box.from, [...called.get(box.from) ?? [], fullName(head)]);
         record.box.dataset.result = tree.isStart(head.observation) ? head.observation.state : resultOf(head);
-        arrange(record.box, box.rows.map(paintRow));
+        arrangeRows(record.box, box);
       }
+      // The rows of a frame that goes have left it by now.
+      const framed = new Set(shown.filter(row => row.expandable && row !== row.box.rows[0]).map(row => row.key));
+      for (const [key, frame] of frames) if (!framed.has(key)) { frame.remove(); frames.delete(key); }
       for (const box of drawn) {
         const record = boxes.get(box.key);
         arrange(record.calls, box.boxes.map(called => boxes.get(called.key).node));
@@ -514,6 +534,7 @@ export function mountTree(root, { metadata, actions }) {
     function clearDiagram(message) {
       const focused = canvas.contains(document.activeElement);
       records.clear();
+      frames.clear();
       for (const [key, record] of boxes) dropBox(key, record);
       lines.replaceChildren();
       forest.replaceChildren();
@@ -623,6 +644,7 @@ export function mountTree(root, { metadata, actions }) {
         fill(false);
         disposeParts();
         records.clear();
+        frames.clear();
         boxes.clear();
         shown = drawn = [];
         tree = page = calls = execution = null;

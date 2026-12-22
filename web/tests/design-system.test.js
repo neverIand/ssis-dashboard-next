@@ -417,14 +417,14 @@ test('native templates put live feedback in existing toolbars and a single page 
 });
 
 test('a package opens with a round button at the right of its header, and its chevron turns', async () => {
-  const sheet = await loadStylesheet(), toggle = '.tree-row:first-child > .tree-toggle', chevron = `${toggle}::before`;
+  const sheet = await loadStylesheet(), head = ':where(.tree-box) > .tree-row:first-child', toggle = `${head} > .tree-toggle`, chevron = `${toggle}::before`;
   for (const [property, value] of [['display', 'none'], ['position', 'absolute'], ['inset-inline-end', '0.6rem'], ['border-radius', '50%'],
     ['width', '1.6rem'], ['height', '1.6rem'], ['padding-left', '0']]) await expectStyle(assert, sheet, ['.tree-toggle', toggle], property, value);
-  await expectStyle(assert, sheet, [toggle, '.tree-row:first-child[aria-expanded] > .tree-toggle'], 'display', 'grid');
+  await expectStyle(assert, sheet, [toggle, `${head}[aria-expanded] > .tree-toggle`], 'display', 'grid');
   await expectStyle(assert, sheet, '.tree-row', 'position', 'relative');
-  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:first-child', '.tree-row:first-child[aria-expanded]'], 'padding-inline-end', '2.6rem');
+  await expectStyle(assert, sheet, ['.tree-row', head, `${head}[aria-expanded]`], 'padding-inline-end', '2.6rem');
   for (const open of ['true', 'false']) {
-    const all = ['.tree-toggle::before', chevron, `[aria-expanded="${open}"] > .tree-toggle::before`, `.tree-row:first-child[aria-expanded="${open}"] > .tree-toggle::before`];
+    const all = ['.tree-toggle::before', chevron, `[aria-expanded="${open}"] > .tree-toggle::before`, `${head}[aria-expanded="${open}"] > .tree-toggle::before`];
     await expectStyle(assert, sheet, all, 'content', "''");
     for (const side of ['top', 'right']) {
       await expectStyle(assert, sheet, all, `border-${side}-width`, '1.5px');
@@ -440,7 +440,7 @@ test('a package opens with a round button at the right of its header, and its ch
 test('a container opens with a button on a line of its own, and the line to a called package starts at a dot', async () => {
   const sheet = await loadStylesheet(), button = '.tree-toggle';
   for (const [selector, property, value] of [['.tree-row::before', 'order', '1'], ['.tree-row::before', 'flex', '0 0 100%'],
-    ['.tree-row:first-child > .tree-toggle > span', 'display', 'none'],
+    [':where(.tree-box) > .tree-row:first-child > .tree-toggle > span', 'display', 'none'],
     [button, 'order', '2'], [button, 'cursor', 'pointer'], ['.tree-row > .cell-detail', 'order', '2'],
     ['.tree-row[data-calls]::after', 'position', 'absolute'], ['.tree-row[data-calls]::after', 'top', 'min(50%, 16px)'],
     ['.tree-row[data-calls]::after', 'border-radius', '50%'], ['.tree-failures', 'color', 'var(--sd-error)']]) {
@@ -449,6 +449,20 @@ test('a container opens with a button on a line of its own, and the line to a ca
   for (const [open, turn] of [['true', '-45deg'], ['false', '135deg']]) {
     const all = [`${button}::before`, `[aria-expanded="${open}"] > ${button}::before`];
     assert.match(await sheet.get(all, 'transform'), new RegExp(`rotate\\(${turn}\\)`));
+  }
+});
+
+test('containers have frames, rows have fine lines between them, and a selected header still shows it', async () => {
+  const sheet = await loadStylesheet(), frame = '.tree-frame', plain = '.tree-frame[data-plain]', selected = '.tree-row[aria-selected="true"]';
+  await expectStyle(assert, sheet, frame, 'border-left-width', '1px');
+  await expectStyle(assert, sheet, [frame, plain], 'border-left-width', '0');
+  await expectStyle(assert, sheet, [frame, plain], 'margin-left', '0');
+  await expectStyle(assert, sheet, ':is(.tree-row, .tree-frame[data-plain]) + :is(.tree-row, .tree-frame[data-plain]):not(:nth-child(2))', 'border-top', '1px solid var(--sd-tree-rule)');
+  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:hover'], 'background-color', 'var(--sd-subtle)');
+  for (const [head, colour] of [[':where(.tree-box) > .tree-row:first-child', 'var(--sd-tree-head)'],
+    [':where(.tree-frame:not([data-plain])) > .tree-row:first-child', 'var(--sd-tree-frame-head)']]) {
+    await expectStyle(assert, sheet, ['.tree-row:hover', head], 'background-color', colour);
+    await expectStyle(assert, sheet, ['.tree-row:hover', head, selected], 'background-color', 'var(--sd-action-soft)');
   }
 });
 
