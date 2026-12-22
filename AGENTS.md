@@ -1,6 +1,6 @@
 # Repository workflow
 
-Use `dev-next` as the development base for the modernization described in `docs/roadmap.md`. The roadmap is the source of truth for scope; keep `docs/ARCHITECTURE.md` aligned with it.
+Use `dev-next` as the development base for the modernization described in `docs/roadmap.md`. The roadmap is the source of truth for scope; keep `docs/ARCHITECTURE.md` aligned with it. Build each new feature on its own branch from `dev-next`, in phases when it is complex; merge it back only on the user's word.
 
 The original repository, `https://github.com/yorek/ssis-dashboard`, and the `upstream` remote are read-only. **Never push to the original repository**, including through an explicit URL, other remote names, tags, or mirror pushes. Publish authorized changes only to the user's personal GitHub repository, currently `https://github.com/neverIand/ssis-dashboard-next` through `origin`. The user's earlier fork, `https://github.com/neverIand/ssis-dashboard` (remote `old-fork`), is no longer published to. Verify the resolved push destination before publishing.
 

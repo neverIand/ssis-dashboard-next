@@ -36,21 +36,21 @@ Local work may continue under both holds, but they do not turn unobserved condit
 | 4 — parity | Detail, sections, charts, keyboard/responsive behaviour, supported URL mapping | Complete locally; environment acceptance open |
 | 5 — live updates | SSE to Overview, detail and History with recovery and polling fallback, on the development server | Complete on the development server; production streams stay under the hosting hold |
 | Alpha (current) | Version 0.7.0 (alpha), then 0.7.1 (18 December: sortable column headers), 0.7.2 (20 December: UI smoke-test fixes) and 0.7.3 (22 December: Parameters filters and speed, full-review fixes, dependency updates), the standalone repository, favicon, native-first readme and documentation | Entered 15 December 2026 (the user) |
-| 6 — tree view | Scope decided by the user first; must respect observation and paging limits rather than infer missing relationships | — |
+| 6 — tree view | A Tree tab on the execution page built in the browser from the recorded executables (6a), package starts and ends in it (6b), then a view of a local `.dtsx` file that is read only in the browser (6c); it respects observation and paging limits rather than infer missing relationships | In progress on `feature/tree-view` since 22 December 2026 ([phases](PROGRESS.md#tree-view)) |
 | 7 — cutover | Prebuilt install, resolved parity/load/host gates, bookmark decisions, rollback rehearsal, explicit homepage switch, then removal of the legacy UI | — |
 
 Alpha does not change the homepage, retire legacy pages, lift the hosting hold or close environment gates.
 
 ## Next
 
-1. **During alpha:** the user chooses the next step among Phase 6 and the items below. From alpha (15 December 2026) the legacy pages receive no further updates; when to remove them (possibly 1.0) is still open.
+1. **During alpha:** Phase 6 (22 December 2026, the user); the user chooses what follows it among the items below. New features are built on their own branch from `dev-next`, in phases when they are complex (the user, 22 December). From alpha (15 December 2026) the legacy pages receive no further updates; when to remove them (possibly 1.0) is still open.
 
 ## Later
 
 - A local SQL Server in a container with a sample catalog and SSIS projects, so a test instance can be started with known data.
 - Small design improvements (icons, alignment), checked on that test instance by a model with interactive browser access; update the collaboration contract so that such a model checks the UI.
 - Chart library research (a lightweight library with interactive legends), including whether one could help the tree view (on hold; any library beyond a very small one needs a lazy chunk).
-- Tree view research: whether an uploaded `.dtsx` package could render a view like Visual Studio's debug-mode package view and make the tree more accurate. The tree view will be lazy loaded.
+- Tree view after its first version: merging the tab into Package calls and perhaps Executables; single tasks that are running (a new event query); totals from the server for executions beyond the row limit; opening a whole `.ispac`.
 - Tables: columns sortable where a bounded page can be selected at a reasonable cost (the readers, API and SQL accept each as a sort key), with the sort control in the column header instead of the Sort dropdown. Events keep Time only: their event, source and message have no index within an execution (18 December, the user's decision; a source filter can follow if grouping by source is missed; [progress](PROGRESS.md#completed-work)).
 - Duration forecasting beyond the current estimates; richer table/chart interaction and package-call navigation when measured use justifies them.
 - Package reruns from the UI would need a new write and identity scope; outside the current read-only roadmap.

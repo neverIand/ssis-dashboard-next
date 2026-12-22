@@ -43,6 +43,7 @@
                 <div class="detail-tab-list" role="tablist" aria-label="Execution sections">
                     <button type="button" id="detail-tab-events" data-events-toggle role="tab" aria-selected="false" aria-controls="detail-panel-events" aria-describedby="events-unavailable" tabindex="-1" disabled>Events</button>
                     <button type="button" id="detail-tab-executables" data-executables-toggle role="tab" aria-selected="false" aria-controls="detail-panel-executables" tabindex="-1" disabled>Executables</button>
+                    <button type="button" id="detail-tab-tree" data-tree-toggle role="tab" aria-selected="false" aria-controls="detail-panel-tree" tabindex="-1" disabled>Tree</button>
                     <button type="button" id="detail-tab-children" data-children-toggle role="tab" aria-selected="false" aria-controls="detail-panel-children" tabindex="-1" disabled>Package calls</button>
                     <button type="button" id="detail-tab-parameters" data-parameters-toggle role="tab" aria-selected="false" aria-controls="detail-panel-parameters" aria-describedby="parameters-unavailable" tabindex="-1" disabled>Parameters</button>
                     <button type="button" id="detail-tab-overrides" data-overrides-toggle role="tab" aria-selected="false" aria-controls="detail-panel-overrides" aria-describedby="overrides-unavailable" tabindex="-1" disabled>Overrides</button>
@@ -90,6 +91,20 @@
                             <tbody><tr><td colspan="6">Open this section to load observations.</td></tr></tbody>
                         </table>
                     </div>
+                </div>
+            </section>
+            <section class="panel detail-panel observation-section" id="detail-panel-tree" data-detail-tab-panel="tree" role="tabpanel" aria-labelledby="detail-tab-tree" tabindex="0" hidden>
+                <div id="execution-tree" data-tree-panel hidden>
+                    <div class="table-toolbar">
+                        <button type="button" data-tree-failed aria-pressed="false" hidden>Failed iterations only</button>
+                        <div class="toolbar-meta"><span class="inline-notice" data-tree-notice role="status"></span><p class="inline-status" data-tree-status role="status"></p><button type="button" class="button-quiet" data-tree-retry hidden>Retry</button></div>
+                        {{ tip('tree-tip', 'About the tree', 'Each box is a package with its recorded steps; a line joins a package to the step that calls it. Drag to move a diagram larger than its frame. A step without a recorded row of its own shows no time or result, whatever is recorded beneath it. Steps of one parent follow the earliest start recorded at or beneath them. Counts cover the loaded observations, and rows can be added or removed while they are read. Point at a step, or move the focus to it, for its times and path; IDs are in Executables.') }}
+                    </div>
+                    <p class="policy-notice" id="tree-partial" data-tree-partial hidden></p>
+                    <div class="tree-canvas" data-tree-scroll role="region" aria-label="Execution tree diagram" aria-describedby="tree-partial" tabindex="0">
+                        <div class="tree-diagram" data-tree-diagram><p class="empty-state">Open this section to load the tree.</p></div>
+                    </div>
+                    <p class="tree-current" data-tree-current></p>
                 </div>
             </section>
             <section class="panel detail-panel observation-section" id="detail-panel-children" data-detail-tab-panel="children" role="tabpanel" aria-labelledby="detail-tab-children" tabindex="0" hidden>

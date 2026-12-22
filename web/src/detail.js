@@ -59,6 +59,9 @@ export function readExecutionDetail(response, executionId, display) {
   } catch { throw badResponse(response); }
 }
 
+// The tree is read in full on every refresh, up to this many rows (the user, 21 December 2026).
+const treeRows = 2000;
+
 export function createDetailLoader({ api, executionId, metadata, publish, timeoutMs = 30000,
   autoRefresh = true, visible = true, pollIntervalMs = 30000, maxPollIntervalMs = 300000,
   initialTab = null, stream = null, monotonicNow }) {
@@ -67,6 +70,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
   const display = createDisplay({ timeZone: metadata.display_timezone });
   const definitions = {
     executables: { query: executableQuery, read: readExecutablePage, label: 'executable' },
+    // The tree reads the same rows by ID, whatever the order of the Executables tab.
+    tree: { query: executableQuery, read: readExecutablePage, label: 'tree', resource: 'executables', whole: treeRows },
     children: { query: childQuery, read: readChildPage, label: 'child' },
     events: { query: eventQuery, read: readEventPage, label: 'event' },
     parameters: { query: parameterQuery, read: readParameterPage, label: 'parameter', resource: 'values' },
@@ -81,6 +86,7 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     ? { section: key, sort: valueSorts[key][0].key, direction: 'asc', limit: metadata.limits.default_limit }
     : key === 'history' ? { status: allHistoryStatuses(metadata), sort: 'execution_id', direction: 'desc',
       limit: metadata.limits.default_limit }
+    : key === 'tree' ? { sort: 'statistics_id', direction: 'asc', limit: Math.min(200, metadata.limits.max_limit) }
     : { sort: key === 'events' ? 'message_time' : 'started_at', direction: 'asc',
       limit: metadata.limits.default_limit, ...(key === 'events' ? { kind: 'all', q: null } : {}) },
     phase: 'idle', page: null, error: null, stale: false, notice: '' });
@@ -124,12 +130,50 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
       throw timedOut ? new ApiError('timeout') : error instanceof ApiError ? error : new ApiError('invalid_response');
     } finally { clearTimeout(job.timer); }
   }
+  // A section shown whole: from page one up to its row limit, published only when complete, so rows of two reads never
+  // mix. Every page before the last must be full, under a new link and with rising IDs, which bounds the requests. An
+  // expired link starts the read again, once.
+  async function readWhole(job, current, key, again = true) {
+    const { read, resource, whole } = definitions[key], query = state[key].query;
+    const links = new Set();
+    let first = null, rows = [], cursor = null, more = true;
+    try {
+      while (more && rows.length < whole) {
+        const response = await request(job, `executions/${state.executionId}/${resource}`,
+          { ...query, ...(cursor === null ? {} : { cursor }) });
+        if (disposed || current !== generation) return null;
+        const { data, meta } = read(response, state.executionId, query, metadata, display);
+        first ??= meta;
+        if (meta.as_of !== first.as_of || meta.upper_id !== first.upper_id
+            || (meta.has_more && (data.length < query.limit || links.has(meta.next_cursor)))
+            || (rows.length && data.length && BigInt(data[0].statistics_id) <= BigInt(rows.at(-1).statistics_id))) {
+          throw new ApiError('invalid_response', { requestId: meta.request_id });
+        }
+        links.add(meta.next_cursor);
+        rows = rows.concat(data);
+        ({ has_more: more, next_cursor: cursor } = meta);
+      }
+    } catch (error) {
+      if (again && !disposed && current === generation && cursor !== null
+          && ['invalid_cursor', 'cursor_expired'].includes(error.code)) return readWhole(job, current, key, false);
+      throw error;
+    }
+    return { data: rows.slice(0, whole), meta: { ...first, has_more: more || rows.length > whole, next_cursor: null } };
+  }
   async function readSection(job, current, key, index, notice) {
     const query = state[key].query, path = paths[key], cursor = path.entries[index];
     updateSection(key, { phase: 'loading', error: null, notice });
     emit({ sectionBusy: key });
     try {
       const definition = definitions[key];
+      if (definition.whole) {
+        const page = await readWhole(job, current, key);
+        // The read may have been cancelled, or the execution changed, after its last page passed the check.
+        if (!page || disposed || current !== generation) return;
+        updateSection(key, { page, phase: 'ready', error: null, failedIn: null, stale: false });
+        paths[key] = { ...emptyPath(), cohort: { as_of: page.meta.as_of, upper_id: page.meta.upper_id } };
+        return;
+      }
       const response = await request(job,
         definition.global ? definition.resource : `executions/${state.executionId}/${definition.resource ?? key}`,
         { ...query, ...(definition.global ? historyIdentity(state.response.data) : {}), ...(cursor === null ? {} : { cursor }) });

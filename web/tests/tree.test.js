@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildTree, diagram, pathSegments } from '../src/tree.js';
+import { executable } from './executable-fixture.js';
+
+const time = second => `2026-10-17T16:00:${String(second).padStart(2, '0')}.0000000Z`;
+let next = 1;
+const row = (path, changes = {}) => executable(String(next++), { execution_path: path, started_at: null, ...changes });
+const failed = { code: 1, name: 'failure' };
+// Every row on view, box by box.
+const visibleRows = (tree, options) => {
+  const list = [], add = boxes => { for (const box of boxes) { list.push(...box.rows); add(box.boxes); } };
+  add(diagram(tree, options));
+  return list;
+};
+const names = (rows, options) => visibleRows(buildTree(rows), options).map(item => `${item.level} ${item.unplaced ? '?'
+  : item.leaf ? `#${item.observation.statistics_id}` : item.node.kind === 'iteration' ? `[${item.node.name}]` : item.node.name}`);
+
+test('a path splits on its separators and iteration markers only; any other form is not guessed at', () => {
+  assert.deepEqual(pathSegments('\\Package\\Loop[2]\\ Task '), [{ name: 'Package', iteration: null },
+    { name: 'Loop', iteration: '2' }, { name: ' Task ', iteration: null }]);
+  assert.deepEqual(pathSegments('\\A[01]'), [{ name: 'A', iteration: '01' }]);
+  // SSIS event handlers use a named marker; it is part of the name, not an iteration.
+  assert.deepEqual(pathSegments('\\A.Handlers[OnError]\\T')[0], { name: 'A.Handlers[OnError]', iteration: null });
+  for (const path of [null, '', 'Package', '\\', '\\A\\', '\\\\A', '\\A[]', '\\A[1', '\\A]1[', '\\A[1]b', '\\[1]', '\\A[1][2]', '/A']) {
+    assert.equal(pathSegments(path), null, String(path));
+  }
+});
+
+test('names that differ in letter case, spaces or iteration token stay separate places', () => {
+  const tree = buildTree([row('\\P\\Task'), row('\\P\\task'), row('\\P\\Task '), row('\\P\\L[1]\\T'), row('\\P\\L[01]\\T'), row('\\Q')]);
+  assert.deepEqual(tree.root.children.map(child => child.name), ['P', 'Q']);
+  assert.deepEqual(tree.root.children[0].children.map(child => child.name), ['Task', 'task', 'Task ', 'L']);
+  assert.deepEqual(tree.root.children[0].children[3].children.map(child => child.name), ['1', '01'], 'canonical numbers first');
+});
+
+test('an ancestor without its own row takes no observation from its descendants, and a later row fills it', () => {
+  const child = row('\\P\\Box\\Task', { started_at: time(5), ended_at: time(6), result: failed });
+  let box = buildTree([child]).root.children[0].children[0];
+  assert.deepEqual([box.name, box.observations, box.start, box.failed], ['Box', [], time(5), true]);
+  const own = row('\\P\\Box', { started_at: time(4), result: { code: 0, name: 'success' } });
+  box = buildTree([child, own]).root.children[0].children[0];
+  assert.deepEqual([box.observations, box.children.length], [[own], 1]);
+});
+
+test('siblings follow the earliest start beneath them, without one the reading order; iterations follow their number', () => {
+  const rows = [row('\\P\\None'), row('\\P\\Late', { started_at: time(9) }), row('\\P\\Box\\T', { started_at: time(3) }),
+    row('\\P\\Box\\U', { started_at: time(1) }), row('\\P\\Other'),
+    ...['10', '2', '010', '1'].map(n => row(`\\P\\L[${n}]\\T`, { started_at: time(20) }))];
+  const [root] = buildTree(rows).root.children;
+  assert.deepEqual(root.children.map(child => child.name), ['Box', 'Late', 'L', 'None', 'Other']);
+  assert.deepEqual(root.children[0].children.map(child => child.name), ['U', 'T']);
+  assert.deepEqual(root.children[2].children.map(child => child.name), ['1', '2', '10', '010']);
+});
+
+test('an iteration counts once however many rows or failures it holds; nested loops count their own', () => {
+  const [root] = buildTree([row('\\P\\L[1]\\A', { result: failed }), row('\\P\\L[1]\\B', { result: failed }), row('\\P\\L[2]\\A'),
+    row('\\P\\L[3]\\M[1]\\A', { result: failed }), row('\\P\\L[3]\\M[2]\\A'),
+    row('\\P\\L[4]\\A', { result: { code: 3, name: 'cancelled' } }), row('\\P\\L[4]\\A', { result: { code: 9, name: 'unknown' } })]).root.children;
+  const loop = root.children[0], inner = loop.children[2].children[0];
+  assert.deepEqual([loop.iterations, loop.failedIterations], [4, 2]);
+  assert.deepEqual([inner.iterations, inner.failedIterations], [2, 1]);
+  assert.equal(root.iterations, 0);
+});
+
+test('loops and iterations start collapsed; the choice of the user wins, by exact place', () => {
+  const rows = [row('\\P\\A'), row('\\P\\L[1]\\T'), row('\\P\\L[2]\\T', { result: failed }), row('\\P\\L')];
+  assert.deepEqual(names(rows), ['1 P', '2 A', '2 L']);
+  assert.deepEqual(names(rows, { open: new Map([['\\P\\L', true], ['\\P\\L[2]', true]]) }),
+    ['1 P', '2 A', '2 L', '3 [1]', '3 [2]', '4 T']);
+  assert.deepEqual(names(rows, { open: new Map([['\\P', false]]) }), ['1 P']);
+  assert.deepEqual(names(rows, { failedOnly: true }), ['1 P', '2 A', '2 L', '3 [2]', '4 T']);
+});
+
+test('several rows of one path stay separate beneath it; rows without a usable path are listed apart', () => {
+  const rows = [row('\\P\\T'), row('\\P\\T'), row(null), row('broken')], ids = rows.map(item => item.statistics_id);
+  assert.deepEqual(names(rows, { open: new Map([['?', true]]) }),
+    ['1 P', '2 T', `3 #${ids[0]}`, `3 #${ids[1]}`, '1 ?', `2 #${ids[2]}`, `2 #${ids[3]}`]);
+  assert.deepEqual(names(rows), ['1 P', '2 T', `3 #${ids[0]}`, `3 #${ids[1]}`, '1 ?']);
+  const place = visibleRows(buildTree(rows))[1];
+  assert.equal(place.observation, null, 'no single row speaks for the path');
+});
+
+test('an observation recorded at an iteration is a row beneath it, never the iteration itself', () => {
+  const own = row('\\P\\L[1]', { started_at: time(1), result: failed });
+  const [root] = buildTree([own]).root.children;
+  assert.deepEqual([root.children[0].iterations, root.children[0].failedIterations], [1, 1]);
+  const rows = visibleRows(buildTree([own]), { failedOnly: true });
+  assert.deepEqual(rows.map(item => [item.key, item.observation]),
+    [['\\P', null], ['\\P\\L', null], ['\\P\\L[1]', null], [`#${own.statistics_id}`, own]]);
+});
+
+test('each row names its level, position among its siblings and parent; only rows with children can open', () => {
+  const rows = visibleRows(buildTree([row('\\P\\A', { started_at: time(1) }), row('\\P\\B', { started_at: time(2) })]));
+  assert.deepEqual(rows.map(item => [item.level, item.position, item.size, item.parent, item.expandable, item.expanded]),
+    [[1, 1, 1, null, true, true], [2, 1, 2, '\\P', false, false], [2, 2, 2, '\\P', false, false]]);
+});
+
+const step = (path, packagePath, name, changes) => row(path, { package_path: packagePath, package_name: `${name}.dtsx`, ...changes });
+const shape = boxes => boxes.map(box => ({ [box.key]: box.rows.map(item => item.key), from: box.from, calls: shape(box.boxes) }));
+
+test('each package is a box joined to the row that calls it, known from its steps before its own row is recorded', () => {
+  const rows = [step('\\Main\\Run\\Child\\Work', '\\Package\\Work', 'Child'), step('\\Main\\Run', '\\Package\\Run', 'Main')];
+  const boxes = [{ '\\Main': ['\\Main', '\\Main\\Run'], from: null, calls: [
+    { '\\Main\\Run\\Child': ['\\Main\\Run\\Child', '\\Main\\Run\\Child\\Work'], from: '\\Main\\Run', calls: [] }] }];
+  assert.deepEqual(shape(diagram(buildTree(rows))), boxes);
+  assert.deepEqual(shape(diagram(buildTree([...rows, step('\\Main\\Run\\Child', '\\Package', 'Child')]))), boxes);
+  const [child] = diagram(buildTree(rows))[0].boxes;
+  assert.deepEqual([[...child.rows[0].node.packages], child.rows[0].observation, child.rows.map(item => item.level)], [['Child.dtsx'], null, [1, 2]]);
+});
+
+test('a call inside a loop iteration appears with the iteration; a closed row hides the packages it calls', () => {
+  const rows = ['1', '2'].map(n => step(`\\Main\\L[${n}]\\Run\\Child`, '\\Package', 'Child'));
+  rows.push(step('\\Main\\L[1]\\Run', '\\Package\\L\\Run', 'Main'));
+  const tree = buildTree(rows), loop = tree.root.children[0].children[0];
+  assert.deepEqual([loop.name, loop.calls], ['L', 2]);
+  assert.equal(diagram(tree)[0].boxes.length, 0);
+  const open = new Map([['\\Main\\L', true], ['\\Main\\L[2]', true]]);
+  assert.deepEqual(diagram(tree, { open })[0].boxes.map(box => box.key), ['\\Main\\L[2]\\Run\\Child']);
+  open.set('\\Main\\L[2]\\Run', false);
+  assert.equal(diagram(tree, { open })[0].boxes.length, 0);
+});
+
+test('rows that disagree about a package start make no box, so no result passes from one package to another', () => {
+  const alias = step('\\Main\\Run\\Alias', '\\Package\\Run\\Alias', 'Main', { result: { code: 0, name: 'success' } });
+  const work = step('\\Main\\Run\\Alias\\Work', '\\Package\\Work', 'Child');
+  for (const rows of [[alias, work], [work, alias]]) {
+    const [box] = diagram(buildTree(rows));
+    assert.deepEqual([box.boxes.length, box.rows.length, [...box.rows[0].node.packages]], [0, 4, ['Main.dtsx']]);
+    assert.deepEqual(box.rows.map(item => item.node.uncertain), [false, false, true, false]);
+  }
+});
+
+test('a package shows only a row recorded for it; any other row at its place stands beneath a header without a result', () => {
+  const work = step('\\Main\\Run\\Alias\\Work', '\\Package\\Work', 'Child');
+  for (const path of [null, '\\Package\\Else', '\\Package\\Run[1]\\Alias']) {
+    const alias = step('\\Main\\Run\\Alias', path, 'Main', { result: failed });
+    const [box] = diagram(buildTree([alias, work]))[0].boxes;
+    assert.deepEqual([box.rows[0].observation, box.rows.map(item => item.key)],
+      [null, ['\\Main\\Run\\Alias', `#${alias.statistics_id}`, '\\Main\\Run\\Alias\\Work']], String(path));
+  }
+  // The start is agreed on and the file is not: neither row speaks for the box.
+  const [box] = diagram(buildTree([step('\\Main\\Run\\Alias', '\\Package', 'A', { result: failed }),
+    step('\\Main\\Run\\Alias\\Work', '\\Package\\Work', 'B')]))[0].boxes;
+  assert.deepEqual([box.rows[0].observation, [...box.rows[0].node.packages], box.rows.length], [null, ['A.dtsx', 'B.dtsx'], 3]);
+});
+
+test('a row at the top of a tree follows the same rule as one at a called package', () => {
+  const child = step('\\Main\\Run\\Child', '\\Package', 'Child');
+  const head = rows => diagram(buildTree(rows))[0].rows.slice(0, 2).map(item => item.observation);
+  for (const path of [null, '', '\\Package\\Else']) {
+    const main = step('\\Main', path, 'Other', { result: failed });
+    assert.deepEqual(head([main, child]), [null, main], String(path));
+  }
+  const main = step('\\Main', '\\Package', 'Main'), nameless = row('\\Main', { package_path: '\\Package', package_name: null });
+  assert.equal(head([main, child])[0], main);
+  assert.deepEqual(head([nameless, child]), [null, nameless], 'no file is recorded');
+});
+
+test('a package start at a numbered step makes no box and gives no result to the box of the step', () => {
+  const main = step('\\Main', '\\Package', 'Main'), first = step('\\Main\\Run\\C', '\\Package', 'Child', { result: failed });
+  const second = step('\\Main\\Run\\C[2]', '\\Package[2]', 'Child'), work = step('\\Main\\Run\\C[2]\\Work', '\\Package\\Work', 'Child');
+  const alone = buildTree([main, second, work]), place = alone.root.children[0].children[0].children[0];
+  assert.deepEqual([diagram(alone)[0].boxes.length, place.uncertain, place.children[0].uncertain], [0, false, true]);
+  for (const rows of [[main, first, second, work], [work, second, first, main]]) {
+    const tree = buildTree(rows), open = new Map(['\\Main\\Run\\C', '\\Main\\Run\\C[2]'].map(key => [key, true]));
+    const [box] = diagram(tree, { open })[0].boxes;
+    assert.equal(box.rows[0].observation, first);
+    assert.deepEqual(box.rows.map(item => item.key), ['\\Main\\Run\\C', '\\Main\\Run\\C[2]', `#${second.statistics_id}`, '\\Main\\Run\\C[2]\\Work']);
+    assert.deepEqual([main, first, second, work].map(item => tree.owners.get(item)), ['\\Main', '\\Main\\Run\\C', undefined, undefined]);
+  }
+});
+
+test('a row within a package that starts at a numbered step still denies the starts of others below it', () => {
+  const rows = [step('\\Main', '\\Package', 'Main'), step('\\Main\\Run\\C[2]\\D\\Work', '\\Package[2]\\D\\Work', 'Outer'),
+    step('\\Main\\Run\\C[2]\\D', '\\Package', 'Child', { result: failed })];
+  for (const order of [rows, rows.toReversed()]) {
+    const tree = buildTree(order), open = { get: () => true }, [box] = diagram(tree, { open });
+    assert.equal(box.boxes.length, 0);
+    const [place] = box.rows.filter(item => item.key === '\\Main\\Run\\C[2]\\D');
+    assert.deepEqual([place.node.uncertain, place.node.packages.size, place.observation], [true, 0, rows[2]]);
+  }
+});
+
+test('an iteration named by both paths must be the same one', () => {
+  const place = path => diagram(buildTree([step('\\Main\\Run\\Child\\L[2]\\Work', path, 'Child')]))[0].boxes.length;
+  assert.deepEqual(['\\Package\\L\\Work', '\\Package\\L[2]\\Work', '\\Package\\L[1]\\Work'].map(place), [1, 1, 0]);
+});
+
+test('a package path that does not agree with the execution path makes no box', () => {
+  for (const path of [null, '', '\\Package\\Other', '\\Package\\A\\B\\C\\D\\Work', '\\Package.Handlers[OnError]\\Work', '\\Else\\Work']) {
+    const [box, ...others] = diagram(buildTree([step('\\Main\\Run\\Child\\Work', path, 'Child')]));
+    assert.deepEqual([box.rows.length, box.boxes.length, others.length], [4, 0, 0], String(path));
+  }
+});
+
+test('a path of thousands of levels neither fails nor slows', () => {
+  const tree = buildTree([row('\\A'.repeat(5000), { result: failed, started_at: time(1) })]);
+  assert.equal(visibleRows(tree).length, 5000);
+  assert.equal(tree.root.failed, true);
+});

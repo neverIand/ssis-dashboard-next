@@ -3,8 +3,8 @@ import { parseSelection, selectionSearch, validateSelection } from './selection.
 import { readHistoryReturn } from './history-navigation.js';
 
 export const detailTabs = [
-  ['events', 'Events'], ['executables', 'Executables'], ['children', 'Package calls'],
-  ['parameters', 'Parameters'], ['overrides', 'Overrides'], ['history', 'History'],
+  ['events', 'Events'], ['executables', 'Executables'], ['tree', 'Tree'],
+  ['children', 'Package calls'], ['parameters', 'Parameters'], ['overrides', 'Overrides'], ['history', 'History'],
 ];
 
 export function tabAllowed(tab, metadata) {

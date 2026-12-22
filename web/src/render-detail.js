@@ -4,6 +4,7 @@ import { createDetailLoader, detailFields } from './detail.js';
 import { readOverviewReturn, readDetailFragment, detailFragment, detailTabs } from './detail-navigation.js';
 import { mountDetailTabs } from './detail-tabs.js';
 import { mountObservationTable } from './render-observations.js';
+import { mountTreeTab } from './tree-tab.js';
 import { mountEvents } from './render-events.js';
 import { eventMessage } from './events.js';
 import { mountParameters, mountOverrides } from './render-values.js';
@@ -99,6 +100,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       badge, titleId, endedNote, ...Object.values(breadcrumb), ...Object.values(countLabels),
       ...(firstError ? [firstErrorLink, firstErrorMessage] : []));
     const executableView = own(mountObservationTable(root, { metadata, actions: actionsFor('executables') }));
+    const treeView = own(mountTreeTab(root, { metadata, actions: actionsFor('tree') }));
     const childView = own(mountObservationTable(root, { metadata, resource: 'children',
       actions: actionsFor('children') }));
     const eventView = own(mountEvents(root, { metadata,
@@ -240,6 +242,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       executableView.setEntryPackage(state.response?.data.package_name);
       executableView.setExecutionRunning(state.response?.data.status.code === 2 && !state.terminal);
       executableView.render(state.executables, state.busy, state.response !== null, state.response?.data.started_at);
+      treeView.render(state.tree, state.busy, state.response?.data ?? null);
       childView.render(state.children, state.busy, state.response !== null, state.response?.data.started_at);
       eventView.render(state.events, state.busy, state.response !== null, state.response?.data.started_at);
       parameterView.render(state.parameters, state.busy, state.response !== null);

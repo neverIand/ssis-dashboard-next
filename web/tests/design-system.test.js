@@ -404,6 +404,24 @@ test('native templates put live feedback in existing toolbars and a single page 
   assert.match(overview, /data-poll-status data-summary-status role="status"/);
 });
 
+test('a package opens with a round button at the right of its header, and its chevron turns', async () => {
+  const sheet = await loadStylesheet(), toggle = '.tree-row:first-child > .tree-toggle', chevron = `${toggle}::before`;
+  for (const [property, value] of [['display', 'none'], ['position', 'absolute'], ['inset-inline-end', '0.6rem'], ['border-radius', '50%'],
+    ['width', '1.6rem'], ['height', '1.6rem']]) await expectStyle(assert, sheet, ['.tree-toggle', toggle], property, value);
+  await expectStyle(assert, sheet, [toggle, '.tree-row:first-child[aria-expanded] > .tree-toggle'], 'display', 'grid');
+  await expectStyle(assert, sheet, '.tree-row:first-child', 'position', 'relative');
+  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:first-child', '.tree-row:first-child[aria-expanded]'], 'padding-inline-end', '2.6rem');
+  for (const open of ['true', 'false']) {
+    const all = [chevron, `[aria-expanded="${open}"] > .tree-toggle::before`, `.tree-row:first-child[aria-expanded="${open}"] > .tree-toggle::before`];
+    await expectStyle(assert, sheet, all, 'content', "''");
+    await expectStyle(assert, sheet, all, 'border-width', '1.5px 1.5px 0 0');
+    assert.equal(await sheet.get(all, 'border-left-style'), 'solid');
+    await expectStyle(assert, sheet, all, 'width', '0.4rem');
+    await expectStyle(assert, sheet, all, 'height', '0.4rem');
+    await expectStyle(assert, sheet, all, 'transform', open === 'true' ? 'translateY(0.1rem) rotate(-45deg)' : 'translateY(-0.1rem) rotate(135deg)');
+  }
+});
+
 test('a zero-duration History dot keeps the surface fill: the [data-zero] rule follows the actual-series rule', async () => {
   // The dot is both [data-series="actual"] and [data-zero]; both selectors have the same specificity, so source order decides.
   const sheet = await loadStylesheet();

@@ -729,6 +729,50 @@ tbody tr:hover { background: var(--sd-subtle); }
 [data-children-table] { min-width: 56rem; }
 [data-children-table] col:nth-child(5) { width: 10rem; }
 [data-executables-table] .time-cell, [data-children-table] .time-cell { white-space: nowrap; }
+/* The tree: a box for each package, the boxes it calls to its right, and lines measured by render-tree.js between them. */
+.tree-canvas { overflow: auto; max-height: 80vh; background: var(--sd-page); border-radius: 0 0 var(--sd-radius) var(--sd-radius); }
+.tree-canvas[data-pannable] { cursor: grab; }
+.tree-canvas[data-dragging] { cursor: grabbing; }
+.tree-diagram { position: relative; width: max-content; min-width: 100%; }
+.tree-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.tree-lines path { stroke: var(--sd-secondary); stroke-width: 1.5; }
+.tree-lines path[data-result="1"] { stroke: var(--sd-error); }
+.tree-forest { display: grid; justify-items: start; gap: 1.2rem; padding: 1.2rem; }
+.tree-branch { display: flex; align-items: flex-start; gap: 3.5rem; }
+.tree-calls { display: grid; justify-items: start; gap: 1.2rem; }
+.tree-box { position: relative; flex: none; width: min(26rem, 80vw); border: 1px solid var(--sd-control-border); border-radius: var(--sd-radius); background: var(--sd-surface); box-shadow: var(--sd-shadow-small); }
+.tree-box[data-result="0"] { border-color: var(--sd-success); }
+.tree-box[data-result="1"] { border-color: var(--sd-error); }
+/* The first row is the package. Each level indents its name, up to a share of the box; where a name would keep less than
+   7rem, the duration and the result go below it. */
+.tree-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; min-height: 1.9rem; padding: 0.15rem 0.6rem 0.15rem 0.2rem; padding-inline-start: calc(0.2rem + min(1rem * (var(--tree-level, 1) - 1), 35%)); font-size: var(--sd-font-s); }
+.tree-row:first-child { padding-block: 0.4rem; border-bottom: 1px solid var(--sd-border); background: var(--sd-subtle); border-radius: var(--sd-radius) var(--sd-radius) 0 0; }
+.tree-row:first-child:last-child { border-bottom: 0; border-radius: var(--sd-radius); }
+.tree-row:first-child > .tree-label { font-weight: 600; }
+.tree-row > .cell-detail { flex: 0 0 100%; padding-inline-start: 2rem; margin-top: 0; font-size: var(--sd-font-2xs); overflow-wrap: anywhere; }
+.tree-label { flex: 1 1 7rem; min-width: 0; overflow-wrap: anywhere; }
+.tree-row > .result-badge { margin-inline-start: auto; }
+.tree-duration { margin-inline-start: auto; color: var(--sd-secondary); font-size: var(--sd-font-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tree-row > .result-badge { padding: 0 0.35rem; font-size: var(--sd-font-2xs); }
+.tree-toggle { flex: 0 0 1.6rem; min-height: 1.6rem; line-height: 1.6rem; text-align: center; color: var(--sd-secondary); }
+[aria-expanded] > .tree-toggle { cursor: pointer; }
+[aria-expanded="false"] > .tree-toggle::before { content: '▸' / ''; }
+[aria-expanded="true"] > .tree-toggle::before { content: '▾' / ''; }
+/* A box opens and closes as a container does in the Visual Studio designer: a round button at the right of its header. */
+.tree-row:first-child { position: relative; padding-inline-start: 0.8rem; }
+/* The parcel of a package comes last in the row and shows first. */
+.tree-icon { flex: none; order: -1; width: 1.1rem; height: 1.1rem; color: var(--sd-action); }
+.tree-row:first-child[aria-expanded] { padding-inline-end: 2.6rem; }
+.tree-row:first-child > .cell-detail { padding-inline-start: 0; }
+.tree-row:first-child > .tree-toggle { display: none; position: absolute; inset-block: 0; inset-inline-end: 0.6rem; place-items: center; width: 1.6rem; height: 1.6rem; min-height: 0; margin-block: auto; border: 1px solid var(--sd-control-border); border-radius: 50%; background: var(--sd-surface); }
+.tree-row:first-child[aria-expanded] > .tree-toggle { display: grid; }
+.tree-row:first-child > .tree-toggle:hover { border-color: var(--sd-action); color: var(--sd-action); }
+.tree-row:first-child > .tree-toggle::before { content: ''; width: 0.4rem; height: 0.4rem; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: translateY(-0.1rem) rotate(135deg); }
+.tree-row:first-child[aria-expanded="true"] > .tree-toggle::before { transform: translateY(0.1rem) rotate(-45deg); }
+.tree-current { padding: 0.3rem 0.8rem; font-size: var(--sd-font-xs); overflow-wrap: anywhere; }
+.tree-current:empty { display: none; }
+.tree-row { scroll-margin: 1rem; }
+.tree-row:focus-visible { outline: 2px solid var(--sd-action); outline-offset: -2px; }
 [data-parameters-table] {
   min-width: 42rem;
   & col:nth-child(1) { width: 22%; }
@@ -759,7 +803,7 @@ tbody tr:hover { background: var(--sd-subtle); }
 .history-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.2rem 1rem; margin: 0.4rem 0; }
 .filter-presets { gap: 0.3rem; }
 .filter-presets button { padding-inline: 0.5rem; }
-.filter-presets [aria-pressed="true"], [data-history-chart-toggle][aria-expanded="true"], [data-timeline-toggle][aria-expanded="true"] { background: var(--sd-action-soft); border-color: var(--sd-action); color: var(--sd-action); }
+.filter-presets [aria-pressed="true"], [data-tree-failed][aria-pressed="true"], [data-history-chart-toggle][aria-expanded="true"], [data-timeline-toggle][aria-expanded="true"] { background: var(--sd-action-soft); border-color: var(--sd-action); color: var(--sd-action); }
 .history-status-popover { width: 26.6667rem; }
 .history-status-popover form { max-height: min(24rem, 60vh); overflow: auto; }
 /* Parameters' Custom filter: scopes, then the SSIS data types in four columns, with All / No types on the Type line. */

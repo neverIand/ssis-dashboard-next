@@ -3,6 +3,29 @@ import { childSorts } from './children.js';
 import { executableSorts } from './executables.js';
 import { mountSectionTable } from './section-table.js';
 
+// A recorded step's result. A missing one means the step is still running only while the execution runs and the step has
+// started without an end; otherwise no result was recorded (the logging level, or an end that was never seen).
+export function resultBadge(document, badge, { result, started_at: started, ended_at: ended }, running) {
+  const state = result !== null ? String(result.name === 'unknown' ? 'unknown' : result.code)
+    : running && started !== null && ended === null ? 'running' : '';
+  if (state === '') {
+    if (badge.dataset.result !== '' || badge.textContent !== '—No result recorded') {
+      const [dash, words] = ['—', 'No result recorded'].map(value => {
+        const node = document.createElement('span');
+        node.textContent = value;
+        return node;
+      });
+      dash.setAttribute('aria-hidden', 'true');
+      words.className = 'visually-hidden';
+      badge.replaceChildren(dash, words);
+    }
+  } else {
+    const label = state === 'running' ? 'Running' : formatCode(result);
+    if (badge.textContent !== label) badge.textContent = label;
+  }
+  badge.dataset.result = state;
+}
+
 export function mountObservationTable(root, { metadata, actions, resource = 'executables' }) {
   let entryPackage = null, running = false, repaintResults = () => {};
   const child = resource === 'children', singular = child ? 'package call' : 'executable';
@@ -20,21 +43,7 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
   }, view => {
     const { rows, display, element, text } = view;
     const literal = (value) => value === null ? '—' : value === '' ? '(empty)' : value;
-    // A missing result means the step is still running only while the execution runs and the step has started
-    // without an end; otherwise no result was recorded (the logging level, or an end that was never seen).
-    function paintResult(record) {
-      const { result, started_at: started, ended_at: ended } = record.item, badge = record.cells[columns.state].firstChild;
-      const state = result !== null ? String(result.name === 'unknown' ? 'unknown' : result.code)
-        : running && started !== null && ended === null ? 'running' : '';
-      if (state === '') {
-        if (badge.dataset.result !== '' || badge.textContent !== '—No result recorded') {
-          const dash = element('span', '—');
-          dash.setAttribute('aria-hidden', 'true');
-          badge.replaceChildren(dash, element('span', 'No result recorded', 'visually-hidden'));
-        }
-      } else text(badge, state === 'running' ? 'Running' : formatCode(result));
-      badge.dataset.result = state;
-    }
+    const paintResult = record => resultBadge(root.ownerDocument, record.cells[columns.state].firstChild, record.item, running);
     repaintResults = () => { if (!child) for (const record of rows.values()) if (record.item) paintResult(record); };
     function paintRow(item, record, executionStart) {
       if (!record) {

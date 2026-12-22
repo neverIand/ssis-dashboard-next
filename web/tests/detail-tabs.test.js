@@ -126,8 +126,9 @@ test('tab arrow/Home/End operation skips disabled tabs and exposes one roving fo
     dom.get(`${tab}-toggle`).dispatchEvent(event); assert.equal(event.defaultPrevented, true); await flush();
   };
   await key('executables', 'ArrowRight');
-  assert.equal(dom.document.activeElement, dom.get('children-toggle'));
-  assert.equal(dom.window.location.hash, '#children');
+  assert.equal(dom.document.activeElement, dom.get('tree-toggle'));
+  assert.equal(dom.window.location.hash, '#tree');
+  await key('tree', 'ArrowRight'); assert.equal(dom.window.location.hash, '#children');
   await key('children', 'End'); assert.equal(dom.window.location.hash, '#history');
   await key('history', 'ArrowRight'); assert.equal(dom.window.location.hash, '#executables');
   await key('executables', 'ArrowLeft'); assert.equal(dom.window.location.hash, '#history');

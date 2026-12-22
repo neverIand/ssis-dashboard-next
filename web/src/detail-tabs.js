@@ -80,7 +80,8 @@ export function mountDetailTabs(root, { metadata, select }) {
     else if (tab.right > box.right) list.scrollLeft += tab.right - box.right;
   }
   function render(state) {
-    const previous = current;
+    // Hiding a panel can take the focus from what it holds, so ask first.
+    const previous = current, focused = root.ownerDocument.activeElement;
     current = state.response ? state : null;
     if (!current && !state.busy) cancelReveal();
     for (const { key, label, button, panel } of tabs) {
@@ -97,8 +98,7 @@ export function mountDetailTabs(root, { metadata, select }) {
     }
     if (current && previous && previous.activeTab !== state.activeTab) {
       const old = tabs.find(tab => tab.key === previous.activeTab);
-      if (old && (old.panel.contains(root.ownerDocument.activeElement)
-          || root.ownerDocument.activeElement === old.button)) {
+      if (old && (old.panel.contains(focused) || focused === old.button)) {
         tabs.find(tab => tab.key === state.activeTab).button.focus({ preventScroll: true });
       }
     }
