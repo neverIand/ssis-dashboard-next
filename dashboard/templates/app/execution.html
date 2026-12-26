@@ -2,7 +2,7 @@
 {% from "app/controls.html" import icon, tip, pager %}
 {% block title %}Execution {{ app_config.execution_id }} · SSIS Dashboard{% endblock %}
 {% block screen %}execution{% endblock %}
-{% block navigation %}<a href="{{ app_config.execution_base }}{{ app_config.execution_id }}" data-legacy-detail-link>Legacy detail</a>{% endblock %}
+{% block navigation %}<a href="{{ app_config.execution_base }}{{ app_config.execution_id }}" aria-label="Legacy detail" data-legacy-detail-link>Legacy</a>{% endblock %}
 {% block content %}
         <div class="page-heading">
             <div class="detail-heading">

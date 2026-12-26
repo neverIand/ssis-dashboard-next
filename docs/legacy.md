@@ -17,7 +17,7 @@ The retained legacy pages, how the native screens replace them, and the legacy b
 | L07 `/execution/I/values` | `/app/executions/I#parameters`; Overrides is its own tab |
 | L08 `/history/F/project/J/status/S/package/K` | `/app/history?match=like&folder=F&project=J&package=K&status=2,7`; `all` and `*` become `%`; the ignored legacy status segment never becomes a filter |
 
-Native overview links open native detail; Legacy and Legacy detail links stay available, and representable legacy pages offer Open in new dashboard. Start/stop/rerun, SQL Agent and a reconstructed child-execution tree have no native equivalent and are outside the read-only scope.
+Native overview links open native detail; the **Legacy** link in the header stays available and opens the same execution from an execution page, and representable legacy pages offer Open in new dashboard. Start/stop/rerun, SQL Agent and a reconstructed child-execution tree have no native equivalent and are outside the read-only scope.
 
 Intentional differences that affect comparisons:
 
