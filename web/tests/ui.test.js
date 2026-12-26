@@ -321,6 +321,7 @@ test('start-up mounts the header menu; its CSS drops open links below Menu, hide
     ['box-shadow', 'var(--sd-shadow)']]) {
     await expectStyle(assert, sheet, dropdown, property, value);
   }
+  await expectStyle(assert, sheet, `${open} > nav > a:hover`, 'background', 'var(--sd-subtle)');
   await expectStyle(assert, sheet, ['.header-tools', `${open} .header-tools`], 'flex-direction', 'column');
   await expectStyle(assert, sheet, ['.header-tools', `${open} .header-tools`], 'border-top', '1px solid var(--sd-border)');
   for (const side of ['left', 'right']) {

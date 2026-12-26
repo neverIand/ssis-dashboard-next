@@ -299,23 +299,38 @@ test('Overview sorts in run column order and History has a separate trailing Sta
   // Only the sorted column states aria-sort, which the scripts set; the arrow is drawn with empty alternative text,
   // on the sort button only (a header tip's info button sits in the same cell, as Recording's does).
   for (const name of ['index', 'execution', 'history-panel']) assert.doesNotMatch(template(name), /aria-sort/, name);
-  for (const [state, arrow] of [['ascending', '↑'], ['descending', '↓']]) {
-    const rule = `th[aria-sort="${state}"] button:not(.info-trigger)::after { content: ' ${arrow}'; content: ' ${arrow}' / ''; }`;
-    assert.ok(css.includes(rule), state);
+  // Browsers without that syntax keep the plain arrow declared before it.
+  const sheet = await loadStylesheet();
+  for (const table of ['[data-execution-table]', '.detail-table']) {
+    const head = `${table} th`, button = `${head} button:not(.info-trigger)`, arrow = `${button}::after`;
+    for (const [state, sign] of [['', '↕'], ['[aria-sort="ascending"]', '↑'], ['[aria-sort="descending"]', '↓']]) {
+      const drawn = `${head}${state} button:not(.info-trigger)::after`, name = await sheet.value('content', `' ${sign}'`);
+      await expectStyle(assert, sheet, [arrow, drawn], 'content', `' ${sign}' / ''`);
+      const { declarations } = sheet.rules.find(rule => rule.selectors.some(item => item.aliases.has(drawn.replace('::', ':'))));
+      assert.deepEqual(declarations.filter(item => item.property === 'content').map(item => item.value),
+        [name, await sheet.value('content', `' ${sign}' / ''`)], drawn);
+    }
+    // The pointer underlines an enabled sort button, and no other.
+    const hover = `${button}:hover:enabled:not([aria-disabled="true"])`;
+    await expectStyle(assert, sheet, [`${head} button`, button, hover], 'text-decoration', 'underline');
+    await expectStyle(assert, sheet, [`${head} button`, button, hover], 'text-underline-offset', '0.2em');
+    // Every header sorts, so an unsorted one shows a faint two-way arrow, and its button reaches into the cell's padding.
+    await expectStyle(assert, sheet, arrow, 'opacity', '0.75');
+    await expectStyle(assert, sheet, [arrow, `${head}[aria-sort] button:not(.info-trigger)::after`], 'opacity', '1');
+    for (const side of ['top', 'bottom']) {
+      await expectStyle(assert, sheet, [`${head} button`, button], `padding-${side}`, '0.4rem');
+      await expectStyle(assert, sheet, button, `margin-${side}`, '-0.4rem');
+    }
   }
   assert.match(template('execution'), /data-children-header-state>Recording<\/button> \{\{ tip\(/);
-  // Every header sorts, so an unsorted one shows a faint two-way arrow, its button reaches into the cell's padding, and
-  // each sortable table's caption says how it sorts.
-  for (const rule of [`th button:not(.info-trigger) { padding-block: 0.4rem; margin-block: -0.4rem; }`,
-    `th button:not(.info-trigger)::after { content: ' ↕'; content: ' ↕' / ''; opacity: 0.75; }`,
-    `th[aria-sort] button:not(.info-trigger)::after { opacity: 1; }`]) assert.ok(css.includes(rule), rule);
+  // Each sortable table's caption says how it sorts.
   for (const name of ['index', 'execution', 'history-panel']) {
     for (const [table] of template(name).matchAll(/<table[\s\S]*?<\/thead>/g)) {
       if (!/<th[^>]*>[^<]*<button type="button" data-(sort|[a-z]+-header-)/.test(table)) continue;
       assert.match(table, /<caption class="visually-hidden">[^<]+, sortable by column header<\/caption>/, name);
     }
   }
-  const sheet = await loadStylesheet(), count = '[data-execution-table] .count-cell';
+  const count = '[data-execution-table] .count-cell';
   const width = await sheet.get(count, 'width');
   assert.match(width, /^[\d.]+rem$/);
   for (const property of ['min-width', 'max-width']) assert.equal(await sheet.get(count, property), width, property);
@@ -348,6 +363,13 @@ test('compact toolbar controls, inline Retry, aligned titles and grouped pagers'
     await expectStyle(assert, sheet, control, 'height', '2.2rem');
     await expectStyle(assert, sheet, control, 'min-height', '2.2rem');
   }
+  // The History name suggestions lie over the page beneath their field.
+  await expectStyle(assert, sheet, '.suggestions', 'position', 'absolute');
+  await expectStyle(assert, sheet, '.history-field', 'position', 'relative');
+  for (const chosen of ['.suggestions li:hover', '.suggestions [aria-selected="true"]']) {
+    await expectStyle(assert, sheet, ['.suggestions li', chosen], 'background', 'var(--sd-action-soft)');
+    await expectStyle(assert, sheet, ['.suggestions li', chosen], 'color', 'var(--sd-action)');
+  }
   await expectStyle(assert, sheet, '.detail-title', 'display', 'flex');
   await expectStyle(assert, sheet, '.detail-title', 'align-items', 'baseline');
   await expectStyle(assert, sheet, '.detail-table th button', 'min-height', '0');
@@ -355,7 +377,7 @@ test('compact toolbar controls, inline Retry, aligned titles and grouped pagers'
   await expectStyle(assert, sheet, '.table-paging', 'margin-inline-start', 'auto');
   // With large text on a narrow screen the toolbar's select shrinks and the paging controls wrap.
   for (const [property, value] of [['flex-wrap', 'wrap'], ['justify-content', 'flex-end'], ['max-width', '100%']]) {
-    await expectStyle(assert, sheet, ['.table-paging', '.table-paging'], property, value);
+    await expectStyle(assert, sheet, '.table-paging', property, value);
   }
   await expectStyle(assert, sheet, '.table-toolbar > :where(label)', 'max-width', '100%');
   await expectStyle(assert, sheet, ['.table-toolbar select', '.table-toolbar > :where(label) > select'], 'min-width', '0');
@@ -499,12 +521,41 @@ test('the diagram fills the window in the expanded view, and its results differ 
 test('the package file view fills the window too, and shows a disabled step and an any-of line by more than colour', async () => {
   const sheet = await loadStylesheet(), panel = ':is([data-tree-panel], [data-file-panel])[data-expanded]';
   for (const [selector, property, value] of [[panel, 'position', 'fixed'], ['.package-step', 'position', 'absolute'],
-    ['.package-step[data-off]', 'border-style', 'dashed'], ['.tree-lines path[data-any]', 'stroke-dasharray', '5 4'],
+    ['.package-step[data-off]', 'border-style', 'dashed'],
+    [['.package-name', '.package-step[data-off] .package-name'], 'color', 'var(--sd-secondary)'], ['.tree-lines path[data-any]', 'stroke-dasharray', '5 4'],
     ['.package-label', 'pointer-events', 'none'], ['.tree-canvas[data-pannable][data-dragging]', 'cursor', 'grabbing'],
     ['.package-step:focus-visible', 'outline', '2px solid var(--sd-action)']]) {
     await expectStyle(assert, sheet, selector, property, value);
   }
   assert.match(readTemplate('execution.html'), /<input type="file" accept="\.dtsx" data-file-input aria-label="Package file" hidden>/);
+});
+
+test('boxes, steps and the dial of the Tree tab take their colours, corners and type from the tokens', async () => {
+  const sheet = await loadStylesheet(), step = '.package-step', failed = `${step}[data-result="1"]`;
+  for (const [selector, property, value] of [['.tree-box[data-result="0"]', 'border-color', 'var(--sd-success)'],
+    ['.tree-box[data-result="1"]', 'border-color', 'var(--sd-error)'], [`${step}[data-result="0"]`, 'border-color', 'var(--sd-success)'],
+    [failed, 'border-color', 'var(--sd-error)'], [[step, failed, `${step}[aria-selected="true"]`], 'border-color', 'var(--sd-action)'],
+    ['.package-tag', 'border-radius', 'var(--sd-radius-chip)'], ['.package-label', 'border-radius', 'var(--sd-radius-chip)'],
+    ['.dial-controls', 'border-radius', 'var(--sd-radius)'], ['.tree-row', 'scroll-margin', '1rem'],
+    ['.dial-mark', 'fill', 'var(--sd-error)'], ['.dial-controls .dial-mark', 'stroke', 'none'],
+    [':root', '--sd-font-dial', 'Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif'],
+    ['.dial-scale text', 'font', '12px var(--sd-font-dial)'], ['.dial-time', 'font', '12px var(--sd-font-dial)'],
+    ['.dial-readout', 'font-family', 'var(--sd-font-dial)']]) await expectStyle(assert, sheet, selector, property, value);
+  // Under the pointer, and with the focus: the strip of controls cuts what leaves it, so their ring lies within the button.
+  const hovered = 'button:hover:enabled:not([aria-disabled="true"])', seek = '.dial-controls > .dial-seek', turn = '.dial-wheel > button';
+  for (const toggle of ['.tree-toggle', '.package-toggle']) for (const property of ['border-color', 'color']) {
+    await expectStyle(assert, sheet, [toggle, `${toggle}:hover`], property, 'var(--sd-action)');
+  }
+  await expectStyle(assert, sheet, [hovered, '.dial-controls button', seek, `${seek}:hover:enabled`], 'background', 'var(--sd-subtle)');
+  assert.match(await sheet.get([hovered, '.dial-controls button', turn, `.dial-wheel > ${hovered}`], 'background'), /^repeating-linear-gradient\(/);
+  await expectStyle(assert, sheet, [':focus-visible', '.dial-controls button:focus-visible'], 'outline-offset', '-3px');
+  for (const [selector, offset] of [['.package-step:focus-visible', '2px'], ['.dial-face:has(:focus-visible)', '2px'], ['.tree-row:focus-visible', '-2px']]) {
+    await expectStyle(assert, sheet, [':focus-visible', selector], 'outline-offset', offset);
+    await expectStyle(assert, sheet, [':focus-visible', selector], 'outline', '2px solid var(--sd-action)');
+  }
+  await expectStyle(assert, sheet, ['.dial-face', '.dial-face:active'], 'cursor', 'grabbing');
+  // The mark is a shape in an svg without a fill: no more specific rule takes its own away.
+  assert.deepEqual(sheet.setting('fill').map(rule => rule.selector).filter(selector => selector.includes('.dial-mark')), ['.dial-mark']);
 });
 
 test('a package start without a confirmed end has a dashed border, in no colour of a result', async () => {

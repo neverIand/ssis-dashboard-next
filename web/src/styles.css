@@ -2,6 +2,7 @@
    unless the user chose Light or Dark, which fixes color-scheme on the root. */
 :root {
   --sd-font-mono: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+  --sd-font-dial: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif;
   --sd-page: light-dark(#e5e7ea, #16181c);
   --sd-surface: light-dark(#f0f1f3, #1e2127);
   --sd-subtle: light-dark(#e3e6ea, #272b32);
@@ -91,6 +92,8 @@
   --sd-tone: var(--sd-status-pending); --sd-tone-soft: var(--sd-status-pending-soft);
 }
 
+/* ---- Base elements ---- */
+
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }
@@ -120,6 +123,102 @@ h2 {
   font-size: 1.1429rem;
   font-weight: 600;
 }
+
+label {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+  color: var(--sd-secondary);
+  font-size: var(--sd-font-s);
+  font-weight: 500;
+}
+
+input, select, button, textarea {
+  min-height: 2.1333rem;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.4rem 0.6667rem;
+  border: 1px solid var(--sd-control-border);
+  border-radius: var(--sd-radius-small);
+  font: inherit;
+  font-weight: 400;
+  background: var(--sd-surface);
+  color: var(--sd-text);
+}
+
+select { width: 100%; }
+button { padding-inline: 0.8rem; cursor: default; user-select: none; }
+
+button:hover:enabled:not([aria-disabled="true"]) { background: var(--sd-subtle); }
+
+.button-primary {
+  color: var(--sd-surface);
+  background: var(--sd-action);
+  border-color: var(--sd-action);
+  font-weight: 600;
+}
+
+.button-primary:hover:enabled:not([aria-disabled="true"]) {
+  background: var(--sd-action-hover);
+  border-color: var(--sd-action-hover);
+}
+
+input:disabled, select:disabled, button:disabled, button[aria-disabled="true"] {
+  color: var(--sd-secondary);
+  background: var(--sd-subtle);
+  border-color: var(--sd-border);
+}
+
+table {
+  width: 100%;
+  min-width: 64rem;
+  border-collapse: collapse;
+  text-align: left;
+  font: inherit;
+  color: var(--sd-text);
+}
+
+th, td {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--sd-border);
+  vertical-align: middle;
+}
+
+td { color: var(--sd-text); }
+
+th {
+  background: var(--sd-subtle);
+  color: var(--sd-secondary);
+  font-size: var(--sd-font-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--sd-subtle); }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: absolute;
+  z-index: 1;
+  left: 1.0667rem;
+  top: -5rem;
+  padding: 0.6667rem 1.0667rem;
+  background: var(--sd-surface);
+}
+
+.skip-link:focus { top: 0.6667rem; }
+
+/* ---- Header, page heading and page layout ---- */
 
 body > header {
   background: var(--sd-surface);
@@ -182,9 +281,15 @@ main {
 [data-display-timezone] { color: var(--sd-secondary); }
 .server-label { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Connection context reads as one labelled group, separate from the navigation links. */
-.header-meta { display: flex; align-items: center; gap: 0.5rem; min-width: 0; padding: 0.1rem 0.5rem; border: 1px solid var(--sd-border); border-radius: var(--sd-radius-small); background: var(--sd-subtle); color: var(--sd-secondary); font-size: var(--sd-font-xs); }
+.header-meta {
+  display: flex; align-items: center; gap: 0.5rem; min-width: 0; padding: 0.1rem 0.5rem;
+  border: 1px solid var(--sd-border); border-radius: var(--sd-radius-small); background: var(--sd-subtle);
+  color: var(--sd-secondary); font-size: var(--sd-font-xs);
+}
 /* A startup or error status takes its own line below the navigation. */
-.header-content:has(.connection-state > [data-app-status]:not([hidden])) .connection-state, :root[data-browser-unsupported] .connection-state { flex-basis: 100%; }
+.header-content:has(.connection-state > [data-app-status]:not([hidden])) .connection-state, :root[data-browser-unsupported] .connection-state {
+  flex-basis: 100%;
+}
 .header-meta:not(:has(> p:not([hidden]))) { display: none; }
 /* With nothing to show, the connection state leaves the row, so its gap does not push the header tools left of the
    page's right edge (the Pause button below). Its children are already hidden; noscript renders only without script,
@@ -213,7 +318,10 @@ main {
   }
   & > nav > a { padding: 0.4rem 0.6rem; border-radius: var(--sd-radius-small); }
   & > nav > a:hover { background: var(--sd-subtle); }
-  & .header-tools { flex-direction: column; align-items: flex-start; gap: 0.5rem; margin: 0.2rem 0 0; padding: 0.6rem 0.6rem 0.2rem; border-top: 1px solid var(--sd-border); }
+  & .header-tools {
+    flex-direction: column; align-items: flex-start; gap: 0.5rem; margin: 0.2rem 0 0; padding: 0.6rem 0.6rem 0.2rem;
+    border-top: 1px solid var(--sd-border);
+  }
   & .header-meta { flex-wrap: wrap; max-width: 100%; }
   & .server-label { max-width: 100%; }
   & [data-display-timezone] { overflow-wrap: anywhere; }
@@ -275,7 +383,7 @@ main {
     grid-area: auto / 1 / auto / -1; width: auto; margin-top: 0.4rem;
   }
 }
-/* A refresh state (P5.3e) is a dot and a word: green when live or polling as configured, amber while waiting or after
+/* A refresh state is a dot and a word: green when live or polling as configured, amber while waiting or after
    a fallback to polling, red when stopped, otherwise grey. Beside the Refresh button it is a label of the button's
    height, tinted like a status badge; loading and error text before any data stays plain. */
 .refresh-status[data-tone] { --sd-tone: var(--sd-status-other); --sd-tone-soft: var(--sd-status-other-soft); }
@@ -314,63 +422,18 @@ main {
 .info-label { white-space: pre; }
 .tip-list > span { display: list-item; margin-inline-start: 1.1em; list-style: disc; }
 .tip-list > span + span { margin-top: 0.3rem; }
-.info-trigger { display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; min-height: 1.6rem; padding: 0; border: 0; background: transparent; color: var(--sd-secondary); }
-.info-text { position: fixed; inset: auto; margin: 0; width: min(24rem, calc(100vw - 1.0667rem)); padding: 0.6rem 0.8rem; border: 1px solid var(--sd-control-border); border-radius: var(--sd-radius-small); background: var(--sd-surface); color: var(--sd-text); font-size: var(--sd-font-xs); font-weight: 400; line-height: 1.5; white-space: normal; text-align: left; overflow-wrap: anywhere; box-shadow: var(--sd-shadow-small); }
-
-.cell-detail {
-  display: block;
-  margin-top: 0.1333rem;
-  color: var(--sd-secondary);
-  font-size: var(--sd-font-xs);
-  font-weight: 400;
+.info-trigger {
+  display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; min-height: 1.6rem; padding: 0;
+  border: 0; background: transparent; color: var(--sd-secondary);
+}
+.info-text {
+  position: fixed; inset: auto; margin: 0; width: min(24rem, calc(100vw - 1.0667rem)); padding: 0.6rem 0.8rem;
+  border: 1px solid var(--sd-control-border); border-radius: var(--sd-radius-small); background: var(--sd-surface);
+  color: var(--sd-text); font-size: var(--sd-font-xs); font-weight: 400; line-height: 1.5; white-space: normal;
+  text-align: left; overflow-wrap: anywhere; box-shadow: var(--sd-shadow-small);
 }
 
-.id-cell, .time-cell, td.number-cell {
-  font-variant-numeric: tabular-nums;
-  font-size: var(--sd-font-s);
-  font-weight: 400;
-}
-.id-cell { font-weight: 500; }
-
-/* Names wrap between words, so a narrow table scrolls instead of splitting a word; only a word longer than 22rem
-   breaks. A table cell ignores its own max-width, so the cap is on the name lines. */
-.name-cell {
-  min-width: 10rem;
-  overflow-wrap: break-word;
-  & > a { max-width: 22rem; }
-  & > a:not(.cell-detail) { display: inline-block; }
-}
-
-.package-cell { font-weight: 600; }
-[data-execution-table] td a { text-decoration: none; }
-[data-execution-table] td a:hover, [data-execution-table] td a:focus-visible { text-decoration: underline; }
-.time-cell { min-width: 10rem; }
-.number-cell { text-align: right; }
-.number-cell[data-level="quiet"] { color: var(--sd-secondary); font-weight: 400; }
-.number-cell[data-level="warning"] { color: var(--sd-warning); font-weight: 600; }
-.number-cell[data-level="error"] { color: var(--sd-error); font-weight: 600; }
-/* Count links keep the level colour; underline on hover/focus still marks them as links. */
-.number-cell[data-level] a { color: inherit; }
-[data-execution-table] td { font-size: var(--sd-font-s); line-height: 1.4; }
-[data-execution-table] .cell-detail { font-size: var(--sd-font-2xs); line-height: 1.25; }
-[data-execution-table] .time-cell { white-space: nowrap; }
-[data-execution-table] .count-cell { width: 4.4rem; min-width: 4.4rem; max-width: 4.4rem; overflow-wrap: anywhere; }
-/* A running row that has passed its typical duration. */
-[data-execution-table] .cell-detail[data-estimate="over"] { color: var(--sd-warning); font-weight: 600; }
-/* A changed row flashes once; two identical animations let a second change restart it. */
-@keyframes sd-row-change-a { from { background: var(--sd-action-soft); } to { background: transparent; } }
-@keyframes sd-row-change-b { from { background: var(--sd-action-soft); } to { background: transparent; } }
-[data-execution-table] tr[data-changed="0"] { animation: sd-row-change-a 2s ease-out; }
-[data-execution-table] tr[data-changed="1"] { animation: sd-row-change-b 2s ease-out; }
-@media (prefers-reduced-motion: reduce) {
-  [data-execution-table] tr[data-changed] { animation: none; background: var(--sd-action-soft); }
-}
-/* Failed rows carry an edge marker besides the status text. An inset shadow takes no table width;
-   forced-colors mode drops shadows, so it gets a real border instead. */
-[data-execution-table] tr:is([data-status="4"], [data-status="6"]) > td:first-child { box-shadow: inset 3px 0 var(--sd-status-failed); }
-@media (forced-colors: active) {
-  [data-execution-table] tr:is([data-status="4"], [data-status="6"]) > td:first-child { border-left: 3px solid CanvasText; }
-}
+/* ---- Toolbars and filters ---- */
 
 .section-actions, .toolbar-filters, .pagination, [data-history-presets] { display: flex; align-items: center; gap: 0.4rem; }
 .table-toolbar { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; min-width: 0; border-bottom: 1px solid var(--sd-border); }
@@ -393,27 +456,18 @@ main {
 .table-toolbar .resource-status:not(:empty) { margin: 0; }
 .page-size { display: flex; flex: 0 0 auto; align-items: center; gap: 0.5rem; white-space: nowrap; font-size: var(--sd-font-xs); }
 .page-size select { width: auto; flex: 0 0 auto; }
-.table-paging { display: flex; align-items: center; gap: 0.5rem; flex: 0 0 auto; margin-inline-start: auto; }
 /* With large text on a narrow screen a toolbar's select shrinks and the paging controls wrap instead of
    overflowing; otherwise they fit and nothing changes. :where() keeps the cap below a label's own limit (Bucket). */
+.table-paging {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; flex: 0 0 auto;
+  max-width: 100%; margin-inline-start: auto;
+}
 .table-toolbar > :where(label) { max-width: 100%; }
 .table-toolbar > :where(label) > select { min-width: 0; }
-.table-paging { flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
 /* One compact control size inside table toolbars; the inline Retry stays smaller. */
 .table-toolbar > button, .toolbar-filters button:not(.info-trigger), .table-toolbar select, .table-toolbar input {
   height: 2.2rem; min-height: 2.2rem; padding-block: 0; font-size: var(--sd-font-xs);
 }
-/* Sortable column headers in the overview and detail tables. A sort button reaches into the cell's block padding, so
-   the header's full height is its target, and an unsorted column shows a muted two-way arrow (3:1 contrast at 0.75 in both themes). */
-:is([data-execution-table], .detail-table) th button { min-height: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; }
-:is([data-execution-table], .detail-table) th button:not(.info-trigger) { padding-block: 0.4rem; margin-block: -0.4rem; }
-:is([data-execution-table], .detail-table) th button:not(.info-trigger):hover:enabled:not([aria-disabled="true"]) { text-decoration: underline; text-underline-offset: 0.2em; }
-:is([data-execution-table], .detail-table) th button:not(.info-trigger)::after { content: ' ↕'; content: ' ↕' / ''; opacity: 0.75; }
-/* The arrow is decoration: aria-sort states the order, and the empty alternative keeps it out of the button's name
-   (browsers without the alternative syntax keep the first declaration). */
-:is([data-execution-table], .detail-table) th[aria-sort="ascending"] button:not(.info-trigger)::after { content: ' ↑'; content: ' ↑' / ''; }
-:is([data-execution-table], .detail-table) th[aria-sort="descending"] button:not(.info-trigger)::after { content: ' ↓'; content: ' ↓' / ''; }
-:is([data-execution-table], .detail-table) th[aria-sort] button:not(.info-trigger)::after { opacity: 1; }
 
 .filter-fields {
   margin: 0;
@@ -430,7 +484,11 @@ main {
 /* A separator wraps with the crumb after it. */
 .scope-crumb { display: inline-flex; align-items: center; gap: 0.5333rem; min-width: 0; max-width: 100%; }
 .scope-separator { color: var(--sd-secondary); }
-.scope-trigger { display: inline-flex; align-items: center; max-width: 24rem; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--sd-action); font-size: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
+.scope-trigger {
+  display: inline-flex; align-items: center; max-width: 24rem; min-height: 0; padding: 0; border: 0;
+  background: transparent; color: var(--sd-action); font-size: inherit; text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .scope-trigger:hover:enabled:not([aria-disabled="true"]) { background: transparent; color: var(--sd-action-hover); }
 .chevron { flex-shrink: 0; color: var(--sd-secondary); font-size: var(--sd-font-2xs); }
 .filter-bar { display: flex; align-items: center; gap: 0.8rem; margin-top: 0.4rem; min-width: 0; }
@@ -441,8 +499,14 @@ main {
 .filter-created .filter-trigger { width: 18rem; }
 .scope-trigger [data-filter-label], .filter-trigger [data-filter-label] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .button-quiet { background: transparent; border-color: transparent; }
-.filter-popover { position: fixed; inset: auto; margin: 0; width: 28rem; max-width: calc(100vw - 1.0667rem); max-height: min(70vh, 38rem); overflow-y: auto; padding: 1rem; }
-.filter-popover, .suggestions { border: 1px solid var(--sd-control-border); border-radius: var(--sd-radius); background: var(--sd-surface); color: var(--sd-text); box-shadow: var(--sd-shadow); }
+.filter-popover {
+  position: fixed; inset: auto; margin: 0; width: 28rem; max-width: calc(100vw - 1.0667rem);
+  max-height: min(70vh, 38rem); overflow-y: auto; padding: 1rem;
+}
+.filter-popover, .suggestions {
+  border: 1px solid var(--sd-control-border); border-radius: var(--sd-radius); background: var(--sd-surface);
+  color: var(--sd-text); box-shadow: var(--sd-shadow);
+}
 .created-popover { width: 36rem; }
 /* Two equal columns, collapsing to one only when a preset's label would be cramped. */
 .creation-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(10rem, calc((100% - 0.4rem) / 2))), 1fr)); gap: 0.4rem; }
@@ -458,7 +522,10 @@ main {
   padding: 0; border: 0; background: transparent; color: var(--sd-secondary); font-size: 1.2rem;
 }
 :is(.picker-field, .clear-field) > button:focus-visible { outline-offset: -2px; }
-.catalog-choice, .suggestions li { display: block; width: 100%; text-align: left; border-color: transparent; background: transparent; overflow-wrap: anywhere; white-space: pre-wrap; }
+.catalog-choice, .suggestions li {
+  display: block; width: 100%; text-align: left; border-color: transparent; background: transparent;
+  overflow-wrap: anywhere; white-space: pre-wrap;
+}
 .suggestions li:hover, .suggestions [aria-selected="true"], .catalog-choice[aria-pressed="true"] { background: var(--sd-action-soft); color: var(--sd-action); }
 .catalog-choices { margin-bottom: 0.5rem; }
 .popover-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
@@ -477,51 +544,31 @@ main {
 .exact-times .date-fields { grid-template-columns: minmax(0, 1fr); }
 .exact-times > p { font-size: var(--sd-font-xs); color: var(--sd-secondary); }
 [data-retry] { min-height: 2rem; padding: 0.2667rem 0.6667rem; font-size: var(--sd-font-xs); }
-
-label {
-  display: grid;
-  gap: 0.4rem;
-  min-width: 0;
-  color: var(--sd-secondary);
-  font-size: var(--sd-font-s);
-  font-weight: 500;
+.history-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.2rem 1rem; margin: 0 0 0.8rem; }
+.filter-presets { gap: 0.3rem; }
+.filter-presets button { padding-inline: 0.5rem; }
+.filter-presets [aria-pressed="true"], [data-tree-failed][aria-pressed="true"],
+[data-history-chart-toggle][aria-expanded="true"], [data-timeline-toggle][aria-expanded="true"] {
+  background: var(--sd-action-soft); border-color: var(--sd-action); color: var(--sd-action);
 }
+.history-status-popover { width: 26.6667rem; }
+.history-status-popover form { max-height: min(24rem, 60vh); overflow: auto; }
+/* Parameters' Custom filter: scopes, then the SSIS data types in four columns, with All / No types on the Type line. */
+.parameter-filter-popover { width: 30rem; }
+.parameter-filter-popover fieldset + fieldset { margin-top: 0.6rem; }
+/* A floated legend is laid out as content, so the type actions can share its line. */
+.parameter-filter-popover legend { float: left; padding: 0; font-weight: 600; line-height: 1.8rem; }
+.choice-actions { float: right; display: flex; gap: 0.2rem; }
+.choice-actions button { min-height: 1.8rem; padding: 0 0.5rem; }
+.parameter-choices { clear: both; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 0.8rem; margin: 0 0 0.8rem; }
+:is(.history-choices, .parameter-choices) .check-label { margin-top: 0; }
+/* Exact-mode name suggestions under a History scope field. */
+.suggestions { position: absolute; top: calc(100% + 0.25rem); inset-inline: 0; z-index: 3; }
+.suggestions ul { list-style: none; margin: 0; padding: 0; max-height: 15rem; overflow-y: auto; }
+.suggestions li, .suggestions p { padding: 0.35rem 0.5rem; margin: 0; }
+.suggestions p:empty { display: none; }
 
-input, select, button, textarea {
-  min-height: 2.1333rem;
-  max-width: 100%;
-  min-width: 0;
-  padding: 0.4rem 0.6667rem;
-  border: 1px solid var(--sd-control-border);
-  border-radius: var(--sd-radius-small);
-  font: inherit;
-  font-weight: 400;
-  background: var(--sd-surface);
-  color: var(--sd-text);
-}
-
-select { width: 100%; }
-button { padding-inline: 0.8rem; cursor: default; user-select: none; }
-
-button:hover:enabled:not([aria-disabled="true"]) { background: var(--sd-subtle); }
-
-.button-primary {
-  color: var(--sd-surface);
-  background: var(--sd-action);
-  border-color: var(--sd-action);
-  font-weight: 600;
-}
-
-.button-primary:hover:enabled:not([aria-disabled="true"]) {
-  background: var(--sd-action-hover);
-  border-color: var(--sd-action-hover);
-}
-
-input:disabled, select:disabled, button:disabled, button[aria-disabled="true"] {
-  color: var(--sd-secondary);
-  background: var(--sd-subtle);
-  border-color: var(--sd-border);
-}
+/* ---- Overview summary ---- */
 
 /* The summary panel is the query container, so its content box excludes the borders at any zoom. The cards share
    one row while each keeps 9rem; otherwise they take two columns, so four cards never split 3 + 1. Five cards (Other
@@ -591,36 +638,84 @@ input:disabled, select:disabled, button:disabled, button[aria-disabled="true"] {
   content: ""; position: absolute; inset-inline: 0; top: calc(50% - 1px); border-top: 2px solid var(--sd-secondary);
 }
 
+/* ---- Tables: cells, badges and sortable headers ---- */
+
 .executions { min-width: 0; }
 .table-scroll { overflow-x: auto; }
 
-table {
-  width: 100%;
-  min-width: 64rem;
-  border-collapse: collapse;
-  text-align: left;
-  font: inherit;
-  color: var(--sd-text);
+.empty-state {
+  padding: 0.8rem 0.6rem;
+  color: var(--sd-secondary);
 }
 
-th, td {
-  padding: 0.4rem 0.6rem;
-  border-bottom: 1px solid var(--sd-border);
-  vertical-align: middle;
-}
-
-td { color: var(--sd-text); }
-
-th {
-  background: var(--sd-subtle);
+.cell-detail {
+  display: block;
+  margin-top: 0.1333rem;
   color: var(--sd-secondary);
   font-size: var(--sd-font-xs);
-  font-weight: 600;
-  white-space: nowrap;
+  font-weight: 400;
 }
 
-tbody tr:last-child td { border-bottom: 0; }
-tbody tr:hover { background: var(--sd-subtle); }
+.id-cell, .time-cell, td.number-cell {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--sd-font-s);
+  font-weight: 400;
+}
+.id-cell { font-weight: 500; }
+
+/* Names wrap between words, so a narrow table scrolls instead of splitting a word; only a word longer than 22rem
+   breaks. A table cell ignores its own max-width, so the cap is on the name lines. */
+.name-cell {
+  min-width: 10rem;
+  overflow-wrap: break-word;
+  & > a { max-width: 22rem; }
+  & > a:not(.cell-detail) { display: inline-block; }
+}
+
+.package-cell { font-weight: 600; }
+[data-execution-table] td a { text-decoration: none; }
+[data-execution-table] td a:hover, [data-execution-table] td a:focus-visible { text-decoration: underline; }
+.time-cell { min-width: 10rem; }
+.number-cell { text-align: right; }
+.number-cell[data-level="quiet"] { color: var(--sd-secondary); font-weight: 400; }
+.number-cell[data-level="warning"] { color: var(--sd-warning); font-weight: 600; }
+.number-cell[data-level="error"] { color: var(--sd-error); font-weight: 600; }
+/* Count links keep the level colour; underline on hover/focus still marks them as links. */
+.number-cell[data-level] a { color: inherit; }
+[data-execution-table] td { font-size: var(--sd-font-s); line-height: 1.4; }
+[data-execution-table] .cell-detail { font-size: var(--sd-font-2xs); line-height: 1.25; }
+[data-execution-table] .time-cell { white-space: nowrap; }
+[data-execution-table] .count-cell { width: 4.4rem; min-width: 4.4rem; max-width: 4.4rem; overflow-wrap: anywhere; }
+/* A running row that has passed its typical duration. */
+[data-execution-table] .cell-detail[data-estimate="over"] { color: var(--sd-warning); font-weight: 600; }
+/* A changed row flashes once; two identical animations let a second change restart it. */
+@keyframes sd-row-change-a { from { background: var(--sd-action-soft); } to { background: transparent; } }
+@keyframes sd-row-change-b { from { background: var(--sd-action-soft); } to { background: transparent; } }
+[data-execution-table] tr[data-changed="0"] { animation: sd-row-change-a 2s ease-out; }
+[data-execution-table] tr[data-changed="1"] { animation: sd-row-change-b 2s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  [data-execution-table] tr[data-changed] { animation: none; background: var(--sd-action-soft); }
+}
+/* Failed rows carry an edge marker besides the status text. An inset shadow takes no table width;
+   forced-colors mode drops shadows, so it gets a real border instead. */
+[data-execution-table] tr:is([data-status="4"], [data-status="6"]) > td:first-child { box-shadow: inset 3px 0 var(--sd-status-failed); }
+@media (forced-colors: active) {
+  [data-execution-table] tr:is([data-status="4"], [data-status="6"]) > td:first-child { border-left: 3px solid CanvasText; }
+}
+
+/* Sortable column headers in the overview and detail tables. A sort button reaches into the cell's block padding, so
+   the header's full height is its target, and an unsorted column shows a muted two-way arrow (3:1 contrast at 0.75 in both themes). */
+:is([data-execution-table], .detail-table) th {
+  & button { min-height: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; }
+  & button:not(.info-trigger) { padding-block: 0.4rem; margin-block: -0.4rem; }
+  & button:not(.info-trigger):hover:enabled:not([aria-disabled="true"]) { text-decoration: underline; text-underline-offset: 0.2em; }
+  /* The arrow is decoration: aria-sort states the order, and the empty alternative keeps it out of the button's
+     name (browsers without the alternative syntax keep the first declaration). */
+  & button:not(.info-trigger)::after { content: ' ↕'; content: ' ↕' / ''; opacity: 0.75; }
+  &[aria-sort="ascending"] button:not(.info-trigger)::after { content: ' ↑'; content: ' ↑' / ''; }
+  &[aria-sort="descending"] button:not(.info-trigger)::after { content: ' ↓'; content: ' ↓' / ''; }
+  &[aria-sort] button:not(.info-trigger)::after { opacity: 1; }
+}
 
 .status-badge {
   display: inline-block;
@@ -632,6 +727,16 @@ tbody tr:hover { background: var(--sd-subtle); }
   background: var(--sd-tone-soft);
   color: var(--sd-tone);
 }
+
+.result-badge { display: inline-block; padding: 0.2rem 0.45rem; border-radius: 0.2rem; background: var(--sd-border); white-space: nowrap; }
+.result-badge[data-result="0"] { background: var(--sd-success-soft); color: var(--sd-success); }
+.result-badge[data-result="1"] { background: var(--sd-error-soft); color: var(--sd-error); }
+.result-badge[data-result="3"] { background: var(--sd-warning-soft); color: var(--sd-warning); }
+.result-badge[data-result="running"] { background: var(--sd-status-running-soft); color: var(--sd-status-running); }
+/* The badge starts at the same line-box edge and uses the cell's line height. */
+td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; padding-block: 0; }
+
+/* ---- Execution page ---- */
 
 .detail-heading { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .detail-heading h1 { white-space: pre-wrap; }
@@ -668,7 +773,6 @@ tbody tr:hover { background: var(--sd-subtle); }
 .event-counts a[data-level="error"] { color: var(--sd-error); }
 .event-counts a[data-level="warning"] { color: var(--sd-warning); }
 .observation-section { grid-column: 1 / -1; min-width: 0; position: relative; }
-.detail-panel { padding: 0; }
 .policy-notice { padding: 0.2rem 0.6rem; }
 .tab-notes { margin: 0.3rem 0 0; }
 .observation-name, .observation-paths, .event-name, .event-preview, .event-body,
@@ -680,11 +784,14 @@ tbody tr:hover { background: var(--sd-subtle); }
 .call-path { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0.15rem 0; }
 .observation-paths dt { color: var(--sd-secondary); font-size: var(--sd-font-xs); margin-top: 0.8rem; }
 .observation-section summary { cursor: pointer; }
-/* Table disclosures show one arrow without a visible label; the label stays for assistive technology. */
-/* The arrow stays on the end of the name or text line, open or closed; opened content follows below. */
-/* The summary is one box, so a wrap never splits its 24 px target; negative block margins keep the line height. */
+/* Table disclosures show one arrow without a visible label; the label stays for assistive technology. The arrow stays
+   on the end of the name or text line, open or closed; opened content follows below. */
 .row-disclosure, .event-preview:not([data-full="true"]), .value-preview { display: inline; }
-.row-disclosure > summary { position: relative; display: inline-block; list-style: none; padding: 0.3rem 0.4rem; margin-block: -0.3rem; color: var(--sd-secondary); line-height: 1; }
+/* The summary is one box, so a wrap never splits its 24 px target; negative block margins keep the line height. */
+.row-disclosure > summary {
+  position: relative; display: inline-block; list-style: none; padding: 0.3rem 0.4rem; margin-block: -0.3rem;
+  color: var(--sd-secondary); line-height: 1;
+}
 .row-disclosure > summary::-webkit-details-marker { display: none; }
 .row-disclosure > summary::before { content: '▸' / ''; font-size: 1.05rem; }
 .row-disclosure[open] > summary::before { content: '▾' / ''; }
@@ -695,7 +802,10 @@ tbody tr:hover { background: var(--sd-subtle); }
 .value-preview, .value-body { margin: 0; }
 :is(.value-preview, .value-body)[data-value-kind="raw"] { font-family: var(--sd-font-mono); }
 :is(.value-preview, .value-body)[data-value-kind="marker"] { color: var(--sd-secondary); }
-.type-chip { display: inline-block; padding: 0.1rem 0.4rem; border-radius: var(--sd-radius-chip); font-size: var(--sd-font-xs); color: var(--sd-secondary); background: var(--sd-subtle); }
+.type-chip {
+  display: inline-block; padding: 0.1rem 0.4rem; border-radius: var(--sd-radius-chip); font-size: var(--sd-font-xs);
+  color: var(--sd-secondary); background: var(--sd-subtle);
+}
 .type-chip[data-family="text"] { color: var(--sd-success); background: var(--sd-success-soft); }
 .type-chip[data-family="integer"] { color: var(--sd-action); background: var(--sd-action-soft); }
 .type-chip[data-family="decimal"] { color: var(--sd-warning); background: var(--sd-warning-soft); }
@@ -740,7 +850,6 @@ tbody tr:hover { background: var(--sd-subtle); }
 .legacy-errors { margin-left: 0.4rem; }
 .first-error { margin-top: 0.4rem; font-size: var(--sd-font-xs); overflow-wrap: anywhere; }
 .first-error > span:first-child { color: var(--sd-secondary); }
-/* Started/Ended stay on one line even with a full cross-day date; narrow screens scroll the table instead. */
 /* The name column keeps 15rem beside the fixed ones, so a name and its arrow share a line. */
 [data-executables-table] { min-width: 62rem; }
 [data-executables-table] col:nth-child(1) { width: 8rem; }
@@ -750,188 +859,8 @@ tbody tr:hover { background: var(--sd-subtle); }
 [data-executables-table] col:nth-child(6) { width: 7.5rem; }
 [data-children-table] { min-width: 56rem; }
 [data-children-table] col:nth-child(5) { width: 10rem; }
+/* Started/Ended stay on one line even with a full cross-day date; narrow screens scroll the table instead. */
 [data-executables-table] .time-cell, [data-children-table] .time-cell { white-space: nowrap; }
-/* The tree: colours of its own (--sd-tree-…) set the diagram apart from the page. A box for each package, the boxes it calls to its right, and lines measured by render-tree.js between them. */
-/* render-tree.js sets the greatest height of the frame. Its dots scroll with the diagram. */
-.tree-canvas { overflow: auto; background: radial-gradient(var(--sd-tree-dot) 1px, transparent 1.5px) 0 0 / 1.4rem 1.4rem local var(--sd-tree-canvas); border-radius: 0 0 var(--sd-radius) var(--sd-radius); }
-/* The panel fills the window (Expand view). */
-:is([data-tree-panel], [data-file-panel])[data-expanded] { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--sd-surface); }
-:is([data-tree-panel], [data-file-panel])[data-expanded] > .tree-canvas { flex: 1; min-height: 0; border-radius: 0; }
-:root:has(:is([data-tree-panel], [data-file-panel])[data-expanded]) { overflow: hidden; scrollbar-gutter: auto; }
-/* The selected step, in the colour of the diagram's headers to set it apart from the toolbar. */
-.tree-details { flex: none; background: var(--sd-tree-frame-head); max-height: min(12rem, 40vh); overflow: auto; padding: 0.4rem 0.8rem 0.5rem; border-bottom: 1px solid var(--sd-border); font-size: var(--sd-font-s); }
-.tree-details > dl { display: grid; grid-template-columns: minmax(10rem, 24rem) repeat(5, minmax(6.5rem, max-content)); gap: 0.1rem 1.6rem; }
-.tree-details dt { color: var(--sd-secondary); font-size: var(--sd-font-2xs); }
-.tree-details dd { min-height: 1lh; font-weight: 400; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.tree-details .result-badge { padding-block: 0; }
-.tree-details > dl > .tree-path { grid-column: 1 / -1; }
-.tree-path > dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.tree-path > dd { font-size: var(--sd-font-xs); white-space: pre-wrap; color: var(--sd-secondary); }
-.tree-details[data-selected] > dl > .tree-path > dd { font-family: var(--sd-font-mono); }
-/* Without a selected step only the hint is on view, in the middle of the room that the details keep, so that a selection does not move the diagram. */
-.tree-details:not([data-selected]) { overflow: hidden; }
-.tree-details:not([data-selected]) > dl {
-  position: relative;
-  & > :not(.tree-path) { visibility: hidden; }
-  & > .tree-path { min-height: 1lh; font-size: var(--sd-font-xs); }
-  & > .tree-path > dd { position: absolute; inset: 0; display: grid; place-content: center; }
-}
-.tree-canvas[data-pannable] { cursor: grab; }
-.tree-canvas[data-pannable][data-dragging] { cursor: grabbing; }
-.tree-diagram { position: relative; width: max-content; min-width: 100%; }
-.tree-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.tree-lines path { stroke: var(--sd-tree-line); stroke-width: 1.5; }
-.tree-lines path[data-result="0"] { stroke: var(--sd-success); }
-.tree-lines path[data-result="1"] { stroke: var(--sd-error); }
-.tree-forest { display: grid; justify-items: start; gap: 1.2rem; padding: 1.2rem; }
-.tree-branch { display: flex; align-items: flex-start; gap: 3.5rem; }
-.tree-calls { display: grid; justify-items: start; gap: 1.2rem; }
-.tree-box { position: relative; flex: none; width: min(26rem, 80vw); border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius); background: var(--sd-tree-box); box-shadow: var(--sd-shadow-small); }
-.tree-box[data-result="0"] { border-color: var(--sd-success); }
-.tree-box[data-result="1"] { border-color: var(--sd-error); }
-/* A package start without a confirmed end. */
-.tree-box[data-result="incomplete"] { border-style: dashed; border-color: var(--sd-action); }
-/* The first row is the package. Where a name would keep less than 7rem, the duration and the result go below it. */
-.tree-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; min-height: 1.9rem; padding: 0.15rem 0.8rem; font-size: var(--sd-font-s); }
-/* The headers below keep their colour under the pointer. */
-.tree-row:hover { background: var(--sd-subtle); }
-/* What a row holds and its notes go on a line of their own. */
-.tree-row::before { content: ''; order: 1; flex: 0 0 100%; }
-:where(.tree-box) > .tree-row:first-child { padding-block: 0.4rem; border-bottom: 1px solid var(--sd-tree-edge); background: var(--sd-tree-head); border-radius: var(--sd-radius) var(--sd-radius) 0 0; }
-:where(.tree-box) > .tree-row:first-child:last-child { border-bottom: 0; border-radius: var(--sd-radius); }
-:where(.tree-box) > .tree-row:first-child > .tree-label { font-weight: 600; }
-/* What a container, a loop, an open iteration or a step with several observations holds stands in a frame beneath its row,
-   down to any depth: past the fifth frame each takes less of the width. */
-.tree-frame { margin-block: 0.3rem 0.45rem; margin-inline: clamp(0.15rem, (6 - var(--tree-depth, 1)) * 1rem, 0.5rem); border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius); }
-.tree-frame[data-plain] { margin: 0; border: 0; border-radius: 0; }
-.tree-frame .tree-row { padding-inline: 0.6rem; }
-:where(.tree-frame:not([data-plain])) > .tree-row:first-child { background: var(--sd-tree-frame-head); border-radius: calc(var(--sd-radius) - 1px); }
-:where(.tree-frame:not([data-plain])) > .tree-row:first-child:not(:last-child) { border-bottom: 1px solid var(--sd-tree-edge); border-radius: calc(var(--sd-radius) - 1px) calc(var(--sd-radius) - 1px) 0 0; }
-:where(.tree-frame:not([data-plain])) > .tree-row:first-child > .tree-label { font-weight: 600; }
-/* The last row keeps within the round corners below it. */
-.tree-row:last-child:not(:first-child), .tree-frame[data-plain]:last-child > .tree-row { border-radius: 0 0 calc(var(--sd-radius) - 1px) calc(var(--sd-radius) - 1px); }
-/* A fine line between two rows; a header and a frame have edges of their own. */
-:is(.tree-row, .tree-frame[data-plain]) + :is(.tree-row, .tree-frame[data-plain]):not(:nth-child(2)) { border-top: 1px solid var(--sd-tree-rule); }
-.tree-row > .cell-detail { order: 2; flex: 1 1 8rem; margin-top: 0; font-size: var(--sd-font-2xs); overflow-wrap: anywhere; }
-.tree-label { flex: 1 1 7rem; min-width: 0; overflow-wrap: anywhere; }
-.tree-duration { margin-inline-start: auto; color: var(--sd-secondary); font-size: var(--sd-font-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* A result by its shape and its colour; the filled one is a failure. */
-.tree-result { display: grid; flex: none; color: var(--sd-secondary); }
-.tree-result > svg { width: 1.1rem; height: 1.1rem; }
-.tree-result[data-result="0"] { color: var(--sd-success); }
-.tree-result[data-result="1"] { color: var(--sd-error); }
-.tree-result[data-result="1"] path:first-child { fill: currentColor; }
-.tree-result[data-result="1"] path + path { stroke: var(--sd-tree-box); stroke-width: 1.8; }
-.tree-result[data-result="3"] { color: var(--sd-warning); }
-.tree-result[data-result="incomplete"] { color: var(--sd-action); }
-.tree-result[data-result="incomplete"] path:first-child { stroke-dasharray: 2.6 2.5; }
-/* The button that opens a container, a loop or an iteration says what it holds. */
-.tree-toggle { order: 2; margin-block: 0.1rem 0.25rem; padding: 0.05rem 0.6rem; border: 1px solid var(--sd-control-border); border-radius: 1rem; background: var(--sd-surface); font-size: var(--sd-font-2xs); cursor: pointer; }
-.tree-toggle:hover { border-color: var(--sd-action); color: var(--sd-action); }
-.tree-toggle::before { content: ''; display: inline-block; width: 0.35rem; height: 0.35rem; margin-inline-end: 0.5rem; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: translateY(-0.15rem) rotate(135deg); }
-[aria-expanded="true"] > .tree-toggle::before { transform: translateY(0.05rem) rotate(-45deg); }
-[aria-expanded="true"] > .tree-toggle { background: var(--sd-action-soft); }
-.tree-failures { color: var(--sd-error); font-weight: 600; }
-/* The line to a called package starts at a dot on the edge of the box, past the frames around the row: render-tree.js
-   draws the line and measures how far the edge is. */
-.tree-row[data-calls]::after { content: ''; position: absolute; top: min(50%, 16px); inset-inline-end: calc(-4px - var(--tree-inset, 1px)); width: 9px; height: 9px; margin-top: -4.5px; border: 1.5px solid var(--sd-tree-line); border-radius: 50%; background: var(--sd-tree-box); }
-.tree-row[data-calls="0"]::after { border-color: var(--sd-success); }
-.tree-row[data-calls="1"]::after { border-color: var(--sd-error); }
-/* The dial of a loop, a radio's: warm glass in the light theme, a backlit calculator screen in the dark one. iteration-dial.js draws the scale and slides it beneath the needle. */
-.tree-dial { container-type: inline-size; padding: 0.5rem 0.65rem; border-bottom: 1px solid var(--sd-tree-edge); cursor: default; }
-.tree-dial:last-child { border-bottom: 0; }
-.dial-face { position: relative; overflow: hidden; border: 1px solid var(--sd-dial-rim); border-radius: 7px; background: radial-gradient(ellipse 60% 95% at 50% 60%, var(--sd-dial-glow), var(--sd-dial-glass)); box-shadow: inset 0 2px 5px var(--sd-shadow-color); cursor: grab; touch-action: pan-y; }
-.dial-face:active { cursor: grabbing; }
-.dial-face:has(:focus-visible) { outline: 2px solid var(--sd-action); outline-offset: 2px; }
-.dial-face > input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; pointer-events: none; }
-.dial-scale { display: block; width: 100%; height: 78px; mask: linear-gradient(90deg, transparent, var(--sd-text) 16% 84%, transparent); }
-.tree-dial[data-low] .dial-scale { height: 62px; }
-.dial-scale text { fill: var(--sd-dial-ink); font: 12px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; text-anchor: middle; }
-.dial-slots { fill: var(--sd-dial-slot); }
-.dial-bars { fill: var(--sd-dial-bar); }
-.dial-failed { fill: var(--sd-dial-error); }
-.dial-axis { fill: none; stroke: var(--sd-dial-ink); }
-.dial-needle { position: absolute; top: 0; left: 50%; width: 2px; height: 59px; margin-left: -1px; background: var(--sd-dial-needle); pointer-events: none; }
-.dial-needle::before { content: ''; position: absolute; top: 0; left: -5px; border: solid transparent; border-width: 7px 6px 0; border-top-color: var(--sd-dial-needle); }
-.tree-dial[data-low] .dial-needle { height: 43px; }
-/* The time of the iteration on view, in the corner where the scale has faded. */
-.dial-time { position: absolute; top: 2px; right: 8px; color: var(--sd-dial-ink); font: 12px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; }
-.dial-strip { display: block; width: 100%; height: 24px; margin-top: 0.4rem; cursor: pointer; touch-action: pan-y; }
-.dial-strip-bars { fill: var(--sd-tree-edge); opacity: 0.55; }
-.dial-strip-failed, .dial-mark { fill: var(--sd-error); }
-.dial-strip-view { fill: var(--sd-action); fill-opacity: 0.14; stroke: var(--sd-action); stroke-width: 1.5; }
-/* Turning selects no text. */
-.dial-face, .dial-strip, .dial-controls { user-select: none; }
-/* One strip of controls: from failure to failure at its ends, the ridged wheel with the number in its middle. */
-.dial-controls { display: flex; width: max-content; max-width: 100%; height: 28px; margin: 0.5rem auto 0; overflow: hidden; border: 1px solid var(--sd-tree-edge); border-radius: 6px; background: var(--sd-dial-metal); }
-.dial-controls button { min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.dial-controls button:focus-visible { outline-offset: -3px; }
-.dial-controls svg { display: block; margin: auto; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.dial-controls .dial-mark { fill: var(--sd-error); stroke: none; }
-.dial-controls > .dial-seek { flex: none; width: clamp(36px, 15cqi, 50px); }
-.dial-controls > .dial-seek:first-child { border-right: 1px solid var(--sd-tree-edge); }
-.dial-controls > .dial-seek:last-child { border-left: 1px solid var(--sd-tree-edge); }
-.dial-controls > .dial-seek:hover:enabled { background: var(--sd-subtle); }
-.dial-wheel { display: flex; flex: none; touch-action: pan-y; }
-.dial-wheel > button, .dial-wheel > button:hover:enabled:not([aria-disabled="true"]) { flex: none; width: clamp(28px, 16cqi, 52px); cursor: ew-resize; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--sd-dial-ridge) 45%, var(--sd-dial-metal)) 0 1px, transparent 1px 6px) var(--dial-turn, 0) 0; }
-.dial-wheel > button > span { display: block; width: 24px; margin: auto; padding: 6px 0; background: radial-gradient(closest-side, var(--sd-dial-metal) 70%, transparent); }
-.dial-wheel svg { stroke-width: 2.4; }
-.dial-readout { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 0 auto; min-width: clamp(84px, 30cqi, 104px); padding: 0 10px; border: solid var(--sd-tree-edge); border-width: 0 1px; background: radial-gradient(ellipse 70% 110% at 50% 60%, var(--sd-dial-glow), var(--sd-dial-glass)); color: var(--sd-dial-ink); font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dial-readout > b { color: var(--sd-dial-needle); font-size: 17px; font-weight: 600; text-align: end; }
-.dial-readout > small { font-size: 12px; }
-/* Deep in other frames there is no room for all of the strip. */
-@container (width < 15.5rem) { .dial-controls > .dial-seek { display: none; } }
-@container (width < 10rem) {
-  .dial-readout { min-width: 0; padding-inline: 4px; }
-  .dial-readout > small { display: none; }
-}
-.tree-dial > .cell-detail { margin-top: 0.4rem; font-size: var(--sd-font-2xs); }
-/* A box opens and closes as a container does in the Visual Studio designer: a round button at the right of its header. */
-/* The parcel of a package comes last in the row and shows first. */
-.tree-icon { flex: none; order: -1; width: 1.1rem; height: 1.1rem; color: var(--sd-action); }
-:where(.tree-box) > .tree-row:first-child[aria-expanded] { padding-inline-end: 2.6rem; }
-:where(.tree-box) > .tree-row:first-child > .tree-toggle { display: none; position: absolute; inset-block: 0; inset-inline-end: 0.6rem; place-items: center; width: 1.6rem; height: 1.6rem; margin-block: auto; padding: 0; border: 1px solid var(--sd-control-border); border-radius: 50%; background: var(--sd-surface); }
-:where(.tree-box) > .tree-row:first-child[aria-expanded] > .tree-toggle { display: grid; }
-:where(.tree-box) > .tree-row:first-child > .tree-toggle > span { display: none; }
-:where(.tree-box) > .tree-row:first-child > .tree-toggle::before { width: 0.4rem; height: 0.4rem; margin: 0; transform: translateY(-0.1rem) rotate(135deg); }
-:where(.tree-box) > .tree-row:first-child[aria-expanded="true"] > .tree-toggle::before { transform: translateY(0.1rem) rotate(-45deg); }
-.tree-row { scroll-margin: 1rem; }
-.tree-row[aria-selected="true"] { background: var(--sd-action-soft); box-shadow: inset 3px 0 var(--sd-action); }
-.tree-row:focus-visible { outline: 2px solid var(--sd-action); outline-offset: -2px; }
-/* Without its shadow and colours the selected row has a dotted outline, which takes no room, and the cross of a failure the colour of the page. */
-@media (forced-colors: active) {
-  .tree-row[aria-selected="true"]:not(:focus-visible) { outline: 2px dotted Highlight; outline-offset: -2px; }
-  .tree-result[data-result="1"] path + path { stroke: Canvas; }
-}
-/* A package file in the Tree tab: render-package-file.js gives each step its place, and the lines of its level lie under it.
-   A name is copied from the details of the selected step. */
-[data-file-diagram] { user-select: none; }
-.package-step { position: absolute; border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius); background: var(--sd-tree-box); font-size: var(--sd-font-s); }
-.package-step[data-off] { border-style: dashed; }
-.package-step[data-off] .package-name { color: var(--sd-secondary); }
-.package-step[data-open] { background: color-mix(in srgb, var(--sd-tree-box) 72%, transparent); }
-.package-head { display: flex; align-items: center; gap: 0.45rem; min-height: 40px; padding: 0.2rem 0.6rem; border-radius: calc(var(--sd-radius) - 1px); line-height: 1.2; }
-.package-step[data-container] > .package-head { background: var(--sd-tree-head); font-weight: 600; }
-.package-step[data-open] > .package-head { border-bottom: 1px solid var(--sd-tree-edge); border-radius: calc(var(--sd-radius) - 1px) calc(var(--sd-radius) - 1px) 0 0; }
-.package-text { flex: 1; min-width: 0; }
-.package-name { display: block; overflow-wrap: anywhere; }
-.package-note { display: block; overflow: hidden; color: var(--sd-secondary); font-size: var(--sd-font-2xs); font-weight: 400; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-.package-step[data-result="0"] { border-color: var(--sd-success); }
-.package-step[data-result="1"] { border-color: var(--sd-error); }
-.package-dial { position: absolute; }
-.package-step[aria-selected="true"] { border-color: var(--sd-action); box-shadow: 0 0 0 1px var(--sd-action); }
-.package-step:focus-visible { outline: 2px solid var(--sd-action); outline-offset: 2px; }
-.package-toggle { display: grid; flex: none; place-items: center; width: 1.6rem; height: 1.6rem; border: 1px solid var(--sd-control-border); border-radius: 50%; background: var(--sd-surface); cursor: pointer; }
-.package-toggle:hover { border-color: var(--sd-action); color: var(--sd-action); }
-.package-toggle::before { content: ''; width: 0.4rem; height: 0.4rem; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: translateY(-0.1rem) rotate(135deg); }
-.package-step[data-open] > .package-head > .package-toggle::before { transform: translateY(0.1rem) rotate(-45deg); }
-.package-tag, .package-label { position: absolute; padding: 0 0.3rem; border: 1px solid var(--sd-tree-edge); border-radius: 3px; background: var(--sd-surface); font-size: var(--sd-font-2xs); white-space: nowrap; }
-.package-tag { top: -0.7rem; right: 0.4rem; color: var(--sd-secondary); }
-.package-label { z-index: 1; translate: -50% -50%; pointer-events: none; }
-.tree-lines path[data-any] { stroke-dasharray: 5 4; }
-.tree-lines path[data-heads] { fill: var(--sd-tree-line); stroke: none; }
-.tree-details > .package-fields { grid-template-columns: minmax(10rem, 18rem) minmax(8rem, 14rem) repeat(4, minmax(5.5rem, max-content)) minmax(8rem, 1fr); }
-.tree-details > .package-fields:has(> [hidden]) { grid-template-columns: minmax(10rem, 24rem) minmax(8rem, 20rem) minmax(10rem, 1fr); }
 [data-parameters-table] {
   min-width: 42rem;
   & col:nth-child(1) { width: 22%; }
@@ -946,6 +875,289 @@ tbody tr:hover { background: var(--sd-subtle); }
   & col:nth-child(2) { width: 43%; }
   & col:nth-child(3) { width: 14%; }
 }
+
+/* ---- Tree tab: the recorded tree, the dial of a loop and a package file ---- */
+
+/* The tree: colours of its own (--sd-tree-…) set the diagram apart from the page. A box for each package, the
+   boxes it calls to its right, and lines measured by render-tree.js between them. It sets the greatest height of the
+   frame, whose dots scroll with the diagram. */
+.tree-canvas {
+  overflow: auto;
+  background: radial-gradient(var(--sd-tree-dot) 1px, transparent 1.5px) 0 0 / 1.4rem 1.4rem local var(--sd-tree-canvas);
+  border-radius: 0 0 var(--sd-radius) var(--sd-radius);
+}
+/* The panel fills the window (Expand view). */
+:is([data-tree-panel], [data-file-panel])[data-expanded] {
+  position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--sd-surface);
+}
+:is([data-tree-panel], [data-file-panel])[data-expanded] > .tree-canvas { flex: 1; min-height: 0; border-radius: 0; }
+:root:has(:is([data-tree-panel], [data-file-panel])[data-expanded]) { overflow: hidden; scrollbar-gutter: auto; }
+/* The selected step, in the colour of the diagram's headers to set it apart from the toolbar. */
+.tree-details {
+  flex: none; background: var(--sd-tree-frame-head); max-height: min(12rem, 40vh); overflow: auto;
+  padding: 0.4rem 0.8rem 0.5rem; border-bottom: 1px solid var(--sd-border); font-size: var(--sd-font-s);
+  & > dl { display: grid; grid-template-columns: minmax(10rem, 24rem) repeat(5, minmax(6.5rem, max-content)); gap: 0.1rem 1.6rem; }
+  & dt { color: var(--sd-secondary); font-size: var(--sd-font-2xs); }
+  & dd { min-height: 1lh; font-weight: 400; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  & .result-badge { padding-block: 0; }
+  & > dl > .tree-path { grid-column: 1 / -1; }
+}
+.tree-path > dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.tree-path > dd { font-size: var(--sd-font-xs); white-space: pre-wrap; color: var(--sd-secondary); }
+.tree-details[data-selected] > dl > .tree-path > dd { font-family: var(--sd-font-mono); }
+/* Without a selected step only the hint is on view, in the middle of the room that the details keep, so that a
+   selection does not move the diagram. */
+.tree-details:not([data-selected]) { overflow: hidden; }
+.tree-details:not([data-selected]) > dl {
+  position: relative;
+  & > :not(.tree-path) { visibility: hidden; }
+  & > .tree-path { min-height: 1lh; font-size: var(--sd-font-xs); }
+  & > .tree-path > dd { position: absolute; inset: 0; display: grid; place-content: center; }
+}
+.tree-canvas[data-pannable] { cursor: grab; }
+.tree-canvas[data-pannable][data-dragging] { cursor: grabbing; }
+.tree-diagram { position: relative; width: max-content; min-width: 100%; }
+.tree-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.tree-lines path {
+  stroke: var(--sd-tree-line); stroke-width: 1.5;
+  &[data-result="0"] { stroke: var(--sd-success); }
+  &[data-result="1"] { stroke: var(--sd-error); }
+}
+.tree-forest { display: grid; justify-items: start; gap: 1.2rem; padding: 1.2rem; }
+.tree-branch { display: flex; align-items: flex-start; gap: 3.5rem; }
+.tree-calls { display: grid; justify-items: start; gap: 1.2rem; }
+.tree-box {
+  position: relative; flex: none; width: min(26rem, 80vw); border: 1px solid var(--sd-tree-edge);
+  border-radius: var(--sd-radius); background: var(--sd-tree-box); box-shadow: var(--sd-shadow-small);
+  &[data-result="0"] { border-color: var(--sd-success); }
+  &[data-result="1"] { border-color: var(--sd-error); }
+  /* A package start without a confirmed end. */
+  &[data-result="incomplete"] { border-style: dashed; border-color: var(--sd-action); }
+}
+/* The first row is the package. Where a name would keep less than 7rem, the duration and the result go below it. */
+.tree-row {
+  position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; min-height: 1.9rem;
+  padding: 0.15rem 0.8rem; font-size: var(--sd-font-s); scroll-margin: 1rem;
+}
+/* The headers below keep their colour under the pointer. */
+.tree-row:hover { background: var(--sd-subtle); }
+/* What a row holds and its notes go on a line of their own. */
+.tree-row::before { content: ''; order: 1; flex: 0 0 100%; }
+:where(.tree-box) > .tree-row:first-child {
+  padding-block: 0.4rem; border-bottom: 1px solid var(--sd-tree-edge); background: var(--sd-tree-head); border-radius: var(--sd-radius) var(--sd-radius) 0 0;
+  &:last-child { border-bottom: 0; border-radius: var(--sd-radius); }
+  & > .tree-label { font-weight: 600; }
+}
+/* What a container, a loop, an open iteration or a step with several observations holds stands in a frame beneath its row,
+   down to any depth: past the fifth frame each takes less of the width. */
+.tree-frame {
+  margin-block: 0.3rem 0.45rem; margin-inline: clamp(0.15rem, (6 - var(--tree-depth, 1)) * 1rem, 0.5rem);
+  border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius);
+}
+.tree-frame[data-plain] { margin: 0; border: 0; border-radius: 0; }
+.tree-frame .tree-row { padding-inline: 0.6rem; }
+:where(.tree-frame:not([data-plain])) > .tree-row:first-child {
+  background: var(--sd-tree-frame-head); border-radius: calc(var(--sd-radius) - 1px);
+  &:not(:last-child) { border-bottom: 1px solid var(--sd-tree-edge); border-radius: calc(var(--sd-radius) - 1px) calc(var(--sd-radius) - 1px) 0 0; }
+  & > .tree-label { font-weight: 600; }
+}
+/* The last row keeps within the round corners below it. */
+.tree-row:last-child:not(:first-child), .tree-frame[data-plain]:last-child > .tree-row {
+  border-radius: 0 0 calc(var(--sd-radius) - 1px) calc(var(--sd-radius) - 1px);
+}
+/* A fine line between two rows; a header and a frame have edges of their own. */
+:is(.tree-row, .tree-frame[data-plain]) + :is(.tree-row, .tree-frame[data-plain]):not(:nth-child(2)) { border-top: 1px solid var(--sd-tree-rule); }
+.tree-row > .cell-detail { order: 2; flex: 1 1 8rem; margin-top: 0; font-size: var(--sd-font-2xs); overflow-wrap: anywhere; }
+.tree-label { flex: 1 1 7rem; min-width: 0; overflow-wrap: anywhere; }
+.tree-duration { margin-inline-start: auto; color: var(--sd-secondary); font-size: var(--sd-font-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A result by its shape and its colour; the filled one is a failure. */
+.tree-result {
+  display: grid; flex: none; color: var(--sd-secondary);
+  & > svg { width: 1.1rem; height: 1.1rem; }
+  &[data-result="0"] { color: var(--sd-success); }
+  &[data-result="1"] { color: var(--sd-error); }
+  &[data-result="1"] path:first-child { fill: currentColor; }
+  &[data-result="1"] path + path { stroke: var(--sd-tree-box); stroke-width: 1.8; }
+  &[data-result="3"] { color: var(--sd-warning); }
+  &[data-result="incomplete"] { color: var(--sd-action); }
+  &[data-result="incomplete"] path:first-child { stroke-dasharray: 2.6 2.5; }
+}
+/* The button that opens a container, a loop or an iteration says what it holds. */
+.tree-toggle {
+  order: 2; margin-block: 0.1rem 0.25rem; padding: 0.05rem 0.6rem; border: 1px solid var(--sd-control-border);
+  border-radius: 1rem; background: var(--sd-surface); font-size: var(--sd-font-2xs); cursor: pointer;
+  &:hover { border-color: var(--sd-action); color: var(--sd-action); }
+  &::before {
+    content: ''; display: inline-block; width: 0.35rem; height: 0.35rem; margin-inline-end: 0.5rem;
+    border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: translateY(-0.15rem) rotate(135deg);
+  }
+}
+[aria-expanded="true"] > .tree-toggle::before { transform: translateY(0.05rem) rotate(-45deg); }
+[aria-expanded="true"] > .tree-toggle { background: var(--sd-action-soft); }
+.tree-failures { color: var(--sd-error); font-weight: 600; }
+/* The line to a called package starts at a dot on the edge of the box, past the frames around the row: render-tree.js
+   draws the line and measures how far the edge is. */
+.tree-row[data-calls]::after {
+  content: ''; position: absolute; top: min(50%, 16px); inset-inline-end: calc(-4px - var(--tree-inset, 1px));
+  width: 9px; height: 9px; margin-top: -4.5px; border: 1.5px solid var(--sd-tree-line); border-radius: 50%;
+  background: var(--sd-tree-box);
+}
+.tree-row[data-calls="0"]::after { border-color: var(--sd-success); }
+.tree-row[data-calls="1"]::after { border-color: var(--sd-error); }
+/* The dial of a loop, a radio's: warm glass in the light theme, a backlit calculator screen in the dark one.
+   iteration-dial.js draws the scale and slides it beneath the needle. */
+.tree-dial { container-type: inline-size; padding: 0.5rem 0.65rem; border-bottom: 1px solid var(--sd-tree-edge); cursor: default; }
+.tree-dial:last-child { border-bottom: 0; }
+.dial-face {
+  position: relative; overflow: hidden; border: 1px solid var(--sd-dial-rim); border-radius: 7px;
+  background: radial-gradient(ellipse 60% 95% at 50% 60%, var(--sd-dial-glow), var(--sd-dial-glass));
+  box-shadow: inset 0 2px 5px var(--sd-shadow-color); cursor: grab; touch-action: pan-y;
+  &:active { cursor: grabbing; }
+  &:has(:focus-visible) { outline: 2px solid var(--sd-action); outline-offset: 2px; }
+  & > input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; pointer-events: none; }
+}
+.dial-scale { display: block; width: 100%; height: 78px; mask: linear-gradient(90deg, transparent, var(--sd-text) 16% 84%, transparent); }
+.tree-dial[data-low] .dial-scale { height: 62px; }
+.dial-scale text { fill: var(--sd-dial-ink); font: 12px var(--sd-font-dial); text-anchor: middle; }
+.dial-slots { fill: var(--sd-dial-slot); }
+.dial-bars { fill: var(--sd-dial-bar); }
+.dial-failed { fill: var(--sd-dial-error); }
+.dial-axis { fill: none; stroke: var(--sd-dial-ink); }
+.dial-needle { position: absolute; top: 0; left: 50%; width: 2px; height: 59px; margin-left: -1px; background: var(--sd-dial-needle); pointer-events: none; }
+.dial-needle::before {
+  content: ''; position: absolute; top: 0; left: -5px; border: solid transparent; border-width: 7px 6px 0;
+  border-top-color: var(--sd-dial-needle);
+}
+.tree-dial[data-low] .dial-needle { height: 43px; }
+/* The time of the iteration on view, in the corner where the scale has faded. */
+.dial-time {
+  position: absolute; top: 2px; right: 8px; color: var(--sd-dial-ink); font: 12px var(--sd-font-dial);
+  pointer-events: none;
+}
+.dial-strip { display: block; width: 100%; height: 24px; margin-top: 0.4rem; cursor: pointer; touch-action: pan-y; }
+.dial-strip-bars { fill: var(--sd-tree-edge); opacity: 0.55; }
+.dial-strip-failed, .dial-mark { fill: var(--sd-error); }
+.dial-strip-view { fill: var(--sd-action); fill-opacity: 0.14; stroke: var(--sd-action); stroke-width: 1.5; }
+/* Turning selects no text. */
+.dial-face, .dial-strip, .dial-controls { user-select: none; }
+/* One strip of controls: from failure to failure at its ends, the ridged wheel with the number in its middle. */
+.dial-controls {
+  display: flex; width: max-content; max-width: 100%; height: 28px; margin: 0.5rem auto 0; overflow: hidden;
+  border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius); background: var(--sd-dial-metal);
+  & button { min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; }
+  & button:focus-visible { outline-offset: -3px; }
+  & svg { display: block; margin: auto; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  & .dial-mark { stroke: none; }
+  & > .dial-seek { flex: none; width: clamp(36px, 15cqi, 50px); }
+  & > .dial-seek:first-child { border-right: 1px solid var(--sd-tree-edge); }
+  & > .dial-seek:last-child { border-left: 1px solid var(--sd-tree-edge); }
+  & > .dial-seek:hover:enabled { background: var(--sd-subtle); }
+}
+.dial-wheel {
+  display: flex; flex: none; touch-action: pan-y;
+  & > button, & > button:hover:enabled:not([aria-disabled="true"]) {
+    flex: none; width: clamp(28px, 16cqi, 52px); cursor: ew-resize;
+    background:
+      repeating-linear-gradient(90deg, color-mix(in srgb, var(--sd-dial-ridge) 45%, var(--sd-dial-metal)) 0 1px, transparent 1px 6px) var(--dial-turn, 0) 0;
+  }
+  & > button > span {
+    display: block; width: 24px; margin: auto; padding: 6px 0;
+    background: radial-gradient(closest-side, var(--sd-dial-metal) 70%, transparent);
+  }
+  & svg { stroke-width: 2.4; }
+}
+.dial-readout {
+  display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 0 auto;
+  min-width: clamp(84px, 30cqi, 104px); padding: 0 10px; border: solid var(--sd-tree-edge); border-width: 0 1px;
+  background: radial-gradient(ellipse 70% 110% at 50% 60%, var(--sd-dial-glow), var(--sd-dial-glass));
+  color: var(--sd-dial-ink); font-family: var(--sd-font-dial); font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  & > b { color: var(--sd-dial-needle); font-size: 17px; font-weight: 600; text-align: end; }
+  & > small { font-size: 12px; }
+}
+/* Deep in other frames there is no room for all of the strip. */
+@container (width < 15.5rem) { .dial-controls > .dial-seek { display: none; } }
+@container (width < 10rem) {
+  .dial-readout { min-width: 0; padding-inline: 4px; }
+  .dial-readout > small { display: none; }
+}
+.tree-dial > .cell-detail { margin-top: 0.4rem; font-size: var(--sd-font-2xs); }
+/* The parcel of a package comes last in the row and shows first. */
+.tree-icon { flex: none; order: -1; width: 1.1rem; height: 1.1rem; color: var(--sd-action); }
+/* A box opens and closes as a container does in the Visual Studio designer: a round button at the right of its
+   header. */
+:where(.tree-box) > .tree-row:first-child {
+  &[aria-expanded] { padding-inline-end: 2.6rem; }
+  & > .tree-toggle {
+    display: none; position: absolute; inset-block: 0; inset-inline-end: 0.6rem; place-items: center; width: 1.6rem;
+    height: 1.6rem; margin-block: auto; padding: 0; border: 1px solid var(--sd-control-border); border-radius: 50%;
+    background: var(--sd-surface);
+  }
+  &[aria-expanded] > .tree-toggle { display: grid; }
+  & > .tree-toggle > span { display: none; }
+  & > .tree-toggle::before { width: 0.4rem; height: 0.4rem; margin: 0; transform: translateY(-0.1rem) rotate(135deg); }
+  &[aria-expanded="true"] > .tree-toggle::before { transform: translateY(0.1rem) rotate(-45deg); }
+}
+.tree-row[aria-selected="true"] { background: var(--sd-action-soft); box-shadow: inset 3px 0 var(--sd-action); }
+.tree-row:focus-visible { outline: 2px solid var(--sd-action); outline-offset: -2px; }
+/* Without its shadow and colours the selected row has a dotted outline, which takes no room, and the cross of a
+   failure the colour of the page. */
+@media (forced-colors: active) {
+  .tree-row[aria-selected="true"]:not(:focus-visible) { outline: 2px dotted Highlight; outline-offset: -2px; }
+  .tree-result[data-result="1"] path + path { stroke: Canvas; }
+}
+/* A package file in the Tree tab: render-package-file.js gives each step its place, and the lines of its level lie under it.
+   A name is copied from the details of the selected step. */
+[data-file-diagram] { user-select: none; }
+.package-step {
+  position: absolute; border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius); background: var(--sd-tree-box); font-size: var(--sd-font-s);
+  &[data-off] { border-style: dashed; }
+  &[data-off] .package-name { color: var(--sd-secondary); }
+  &[data-open] { background: color-mix(in srgb, var(--sd-tree-box) 72%, transparent); }
+  &[data-result="0"] { border-color: var(--sd-success); }
+  &[data-result="1"] { border-color: var(--sd-error); }
+  &[aria-selected="true"] { border-color: var(--sd-action); box-shadow: 0 0 0 1px var(--sd-action); }
+  &:focus-visible { outline: 2px solid var(--sd-action); outline-offset: 2px; }
+}
+.package-head {
+  display: flex; align-items: center; gap: 0.45rem; min-height: 40px; padding: 0.2rem 0.6rem;
+  border-radius: calc(var(--sd-radius) - 1px); line-height: 1.2;
+}
+.package-step[data-container] > .package-head { background: var(--sd-tree-head); font-weight: 600; }
+.package-step[data-open] > .package-head {
+  border-bottom: 1px solid var(--sd-tree-edge);
+  border-radius: calc(var(--sd-radius) - 1px) calc(var(--sd-radius) - 1px) 0 0;
+}
+.package-text { flex: 1; min-width: 0; }
+.package-name { display: block; overflow-wrap: anywhere; }
+.package-note {
+  display: block; overflow: hidden; color: var(--sd-secondary); font-size: var(--sd-font-2xs); font-weight: 400;
+  font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap;
+}
+.package-dial { position: absolute; }
+.package-toggle {
+  display: grid; flex: none; place-items: center; width: 1.6rem; height: 1.6rem;
+  border: 1px solid var(--sd-control-border); border-radius: 50%; background: var(--sd-surface); cursor: pointer;
+  &:hover { border-color: var(--sd-action); color: var(--sd-action); }
+  &::before {
+    content: ''; width: 0.4rem; height: 0.4rem; border: solid currentColor; border-width: 1.5px 1.5px 0 0;
+    transform: translateY(-0.1rem) rotate(135deg);
+  }
+}
+.package-step[data-open] > .package-head > .package-toggle::before { transform: translateY(0.1rem) rotate(-45deg); }
+.package-tag, .package-label {
+  position: absolute; padding: 0 0.3rem; border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius-chip);
+  background: var(--sd-surface); font-size: var(--sd-font-2xs); white-space: nowrap;
+}
+.package-tag { top: -0.7rem; right: 0.4rem; color: var(--sd-secondary); }
+.package-label { z-index: 1; translate: -50% -50%; pointer-events: none; }
+.tree-lines path[data-any] { stroke-dasharray: 5 4; }
+.tree-lines path[data-heads] { fill: var(--sd-tree-line); stroke: none; }
+.tree-details > .package-fields { grid-template-columns: minmax(10rem, 18rem) minmax(8rem, 14rem) repeat(4, minmax(5.5rem, max-content)) minmax(8rem, 1fr); }
+.tree-details > .package-fields:has(> [hidden]) { grid-template-columns: minmax(10rem, 24rem) minmax(8rem, 20rem) minmax(10rem, 1fr); }
+
+/* ---- History ---- */
+
 [data-history-table] {
   min-width: 72rem; table-layout: auto;
   & col:nth-child(1) { width: 17%; }
@@ -959,31 +1171,11 @@ tbody tr:hover { background: var(--sd-subtle); }
   & tr[data-current="true"] { background: var(--sd-action-soft); }
   & tr[data-current="true"] td:first-child { box-shadow: inset 3px 0 var(--sd-action); }
 }
-.history-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.2rem 1rem; margin: 0 0 0.8rem; }
-.filter-presets { gap: 0.3rem; }
-.filter-presets button { padding-inline: 0.5rem; }
-.filter-presets [aria-pressed="true"], [data-tree-failed][aria-pressed="true"], [data-history-chart-toggle][aria-expanded="true"], [data-timeline-toggle][aria-expanded="true"] { background: var(--sd-action-soft); border-color: var(--sd-action); color: var(--sd-action); }
-.history-status-popover { width: 26.6667rem; }
-.history-status-popover form { max-height: min(24rem, 60vh); overflow: auto; }
-/* Parameters' Custom filter: scopes, then the SSIS data types in four columns, with All / No types on the Type line. */
-.parameter-filter-popover { width: 30rem; }
-.parameter-filter-popover fieldset + fieldset { margin-top: 0.6rem; }
-/* A floated legend is laid out as content, so the type actions can share its line. */
-.parameter-filter-popover legend { float: left; padding: 0; font-weight: 600; line-height: 1.8rem; }
-.choice-actions { float: right; display: flex; gap: 0.2rem; }
-.choice-actions button { min-height: 1.8rem; padding: 0 0.5rem; }
-.parameter-choices { clear: both; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 0.8rem; margin: 0 0 0.8rem; }
-:is(.history-choices, .parameter-choices) .check-label { margin-top: 0; }
 .current-execution { display: inline; font-size: 0.75rem; font-weight: 600; color: var(--sd-action); }
-/* Standalone History: scope form and Exact-mode name suggestions. */
+/* Standalone History: scope form. */
 .history-scope { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; border: 0; padding: 0.75rem 0; }
 .history-field, .history-match { display: flex; flex: 1; flex-direction: column; min-width: min(12rem, 100%); gap: 0.25rem; }
 .history-field { position: relative; }
-/* Exact-mode name suggestions under a History scope field. */
-.suggestions { position: absolute; top: calc(100% + 0.25rem); inset-inline: 0; z-index: 3; }
-.suggestions ul { list-style: none; margin: 0; padding: 0; max-height: 15rem; overflow-y: auto; }
-.suggestions li, .suggestions p { padding: 0.35rem 0.5rem; margin: 0; }
-.suggestions p:empty { display: none; }
 .history-match-label { display: flex; align-items: center; gap: 0.2rem; }
 .history-scope input, .history-scope select { width: 100%; }
 .history-identity { display: block; font-size: var(--sd-font-2xs); overflow-wrap: anywhere; max-width: 24rem; }
@@ -992,6 +1184,9 @@ tbody tr:hover { background: var(--sd-subtle); }
 .chart-count { margin-inline-start: auto; color: var(--sd-secondary); font-size: var(--sd-font-xs); text-align: end; }
 .chart-mixed { display: block; margin: 0.3rem 0 0; white-space: normal; color: var(--sd-warning); }
 [data-history-results][data-idle] :is(.table-toolbar, [data-history-chart-panel], [data-history-status-options]) { display: none; }
+
+/* ---- Charts ---- */
+
 .history-duration-chart, .timeline-panel { padding: 0.6rem; border-bottom: 1px solid var(--sd-border); }
 /* Where the legend does not fit on one row beside the count, it takes its own rows and the count moves below. */
 .chart-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
@@ -1003,7 +1198,11 @@ tbody tr:hover { background: var(--sd-subtle); }
 .chart-frame {
   display: grid; grid-template-columns: minmax(3.5rem, 5.5rem) minmax(0, 1fr); grid-template-rows: 11rem 1.4rem; gap: 0.4rem 0.5rem; min-width: 0;
   &:has(svg[data-empty="true"]) { display: none; }
-  & svg { display: block; grid-column: 2; grid-row: 1; justify-self: center; width: 100%; height: 11rem; border-bottom: 1px solid var(--sd-control-border); background: linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--sd-border) 50%, transparent calc(50% + 0.5px)); }
+  & svg {
+    display: block; grid-column: 2; grid-row: 1; justify-self: center; width: 100%; height: 11rem;
+    border-bottom: 1px solid var(--sd-control-border);
+    background: linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--sd-border) 50%, transparent calc(50% + 0.5px));
+  }
   & g { cursor: pointer; }
   & [data-zero] { fill: var(--sd-surface); stroke: var(--sd-tone); stroke-width: 1; vector-effect: non-scaling-stroke; }
   & [data-chart-hit] { fill: transparent; stroke: transparent; vector-effect: non-scaling-stroke; }
@@ -1015,7 +1214,8 @@ tbody tr:hover { background: var(--sd-subtle); }
   & span { position: absolute; right: 0; transform: translateY(-50%); max-width: 100%; overflow-wrap: anywhere; text-align: right; }
 }
 .chart-x-axis {
-  width: 100%; justify-self: center; grid-column: 2; grid-row: 2; display: flex; justify-content: space-between; gap: 0.4rem; height: 1.4rem; overflow: hidden; font-size: 0.75rem; font-variant-numeric: tabular-nums;
+  width: 100%; justify-self: center; grid-column: 2; grid-row: 2; display: flex; justify-content: space-between;
+  gap: 0.4rem; height: 1.4rem; overflow: hidden; font-size: 0.75rem; font-variant-numeric: tabular-nums;
   & span { flex: 1; min-width: 0; max-width: 33%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
   & span:first-child { text-align: left; }
   & span:last-child { text-align: right; }
@@ -1043,39 +1243,8 @@ tbody tr:hover { background: var(--sd-subtle); }
 .timeline-scroll { max-height: 24rem; }
 .timeline-scroll tr[data-selected="true"] { background: var(--sd-action-soft); }
 [data-timeline-values] > summary, .exact-times > summary { font-size: var(--sd-font-xs); cursor: pointer; }
-.result-badge { display: inline-block; padding: 0.2rem 0.45rem; border-radius: 0.2rem; background: var(--sd-border); white-space: nowrap; }
-.result-badge[data-result="0"] { background: var(--sd-success-soft); color: var(--sd-success); }
-.result-badge[data-result="1"] { background: var(--sd-error-soft); color: var(--sd-error); }
-.result-badge[data-result="3"] { background: var(--sd-warning-soft); color: var(--sd-warning); }
-.result-badge[data-result="running"] { background: var(--sd-status-running-soft); color: var(--sd-status-running); }
-/* The badge starts at the same line-box edge and uses the cell's line height. */
-td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; padding-block: 0; }
 
-.empty-state {
-  padding: 0.8rem 0.6rem;
-  color: var(--sd-secondary);
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.skip-link {
-  position: absolute;
-  z-index: 1;
-  left: 1.0667rem;
-  top: -5rem;
-  padding: 0.6667rem 1.0667rem;
-  background: var(--sd-surface);
-}
-
-.skip-link:focus { top: 0.6667rem; }
+/* ---- Breakpoints ---- */
 
 /* Breakpoints (a media-query rem is the browser's initial font size, 16 px by default): phones up to 31.3333rem,
    narrow up to 49.3333rem, sticky toolbars from 49.4rem, mid layout up to 66.6667rem, wide from 66.67rem. Between
@@ -1100,8 +1269,8 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   .summary-card { padding: 0.6rem; }
 }
 
-/* Paging stays reachable on long pages; fit is measured by the shared table viewport owner. */
-/* Phones wrap the toolbar to several rows, so it only sticks where it stays one or two rows. */
+/* Paging stays reachable on long pages; fit is measured by the shared table viewport owner.
+   Phones wrap the toolbar to several rows, so it only sticks where it stays one or two rows. */
 @media (width >= 49.4rem) {
   [data-sticky-toolbar] { position: sticky; top: 0; z-index: 2; background: var(--sd-surface); border-radius: var(--sd-radius) var(--sd-radius) 0 0; }
   [data-sticky-table][data-fits] { overflow-x: clip; }

@@ -32,7 +32,7 @@ const where = rule => rule.media || 'top level';
 const strip = text => text.replace(/\/\*[\s\S]*?\*\//g, '');
 
 // 1. Size.
-const comments = (source.match(/\/\*[\s\S]*?\*\//g) ?? []).join('').length;
+const comments = Buffer.byteLength((source.match(/\/\*[\s\S]*?\*\//g) ?? []).join(''));
 let packaged = 'not built';
 try {
   const dir = path('dashboard/static/app/assets/');
