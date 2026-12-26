@@ -768,6 +768,14 @@ tbody tr:hover { background: var(--sd-subtle); }
 .tree-path > dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .tree-path > dd { font-size: var(--sd-font-xs); white-space: pre-wrap; color: var(--sd-secondary); }
 .tree-details[data-selected] > dl > .tree-path > dd { font-family: var(--sd-font-mono); }
+/* Without a selected step only the hint is on view, in the middle of the room that the details keep, so that a selection does not move the diagram. */
+.tree-details:not([data-selected]) { overflow: hidden; }
+.tree-details:not([data-selected]) > dl {
+  position: relative;
+  & > :not(.tree-path) { visibility: hidden; }
+  & > .tree-path { min-height: 1lh; font-size: var(--sd-font-xs); }
+  & > .tree-path > dd { position: absolute; inset: 0; display: grid; place-content: center; }
+}
 .tree-canvas[data-pannable] { cursor: grab; }
 .tree-canvas[data-pannable][data-dragging] { cursor: grabbing; }
 .tree-diagram { position: relative; width: max-content; min-width: 100%; }

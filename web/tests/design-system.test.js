@@ -482,6 +482,8 @@ test('the diagram fills the window in the expanded view, and its results differ 
     [`${panel} > .tree-canvas`, 'min-height', '0'], [`:root:has(${panel})`, 'overflow', 'hidden'],
     [`${failed} path:first-child`, 'fill', 'currentColor'], [`${failed} path + path`, 'stroke', 'var(--sd-tree-box)'],
     ['.tree-details[data-selected] > dl > .tree-path > dd', 'font-family', 'var(--sd-font-mono)'],
+    ['.tree-details:not([data-selected])', 'overflow', 'hidden'], ['.tree-details:not([data-selected]) > dl > :not(.tree-path)', 'visibility', 'hidden'],
+    ['.tree-details:not([data-selected]) > dl > .tree-path > dd', 'place-content', 'center'],
     ['.tree-details', 'max-height', 'min(12rem, 40vh)'], ['.tree-details', 'overflow', 'auto'], ['.tree-details', 'flex', 'none'],
     ['.tree-details dd', 'min-height', '1lh'], ['.tree-canvas', 'overflow', 'auto'],
     ['.tree-row[aria-selected="true"]', 'box-shadow', 'inset 3px 0 var(--sd-action)']]) {
