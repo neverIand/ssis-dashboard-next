@@ -49,7 +49,6 @@ Phase 6 is complete locally and merged into `dev-next` (22–26 December): the r
 
 ## Next actions
 
-- [ ] **Test tidy (the user, 26 December; under review):** batches A (shared web set-up), B (the sort tests of executables and package calls in one base) and C (start-up and the recording note checked by behaviour instead of source text). Survey: `.local/reports/tests/20261226-test-tidy/survey.md`.
 - [ ] **Classic calculator screen on the dial (the user, 22 December; later):** the grey-green screen as an easter egg; colours in the README beside the sketches of the dial (`.local/reports/frontend/20261222-iteration-dial/`). How it is reached is open.
 - [ ] **Forced colours (the user, 22 December; later):** one pass over all pages; until then new work is not checked in this mode. Seen in Chromium's emulation: the Tree tab stays readable, but across the page the chosen tab and pressed buttons cannot be told from the others.
 - [ ] **Stylesheet of its own for the Tree tab (the user, 26 December; later):** the tab's rules are about 2.8 KB of the 11.9 KB (gzip) that every page loads. Loaded with the tab they would spare the Overview and History that; it needs a loader, handling of a failed load, tests, and a change to the rule of one shared sheet. Survey: `.local/reports/frontend/20261226-css-tidy/survey.md`, batch D.
@@ -155,6 +154,7 @@ Since 4 November:
 | The user's feedback of 22 December: filter popovers stay open on a click inside them and have a Reset; opening, layout and colours of the Tree tab | `881c3e8`, `efb92b5` |
 | Containers and loops as frames in the tree (no Codex review, on the user's word), then one iteration at a time on a dial, with the dots of calls right at every page zoom. Codex gpt-6.2-sol accepted the dial as task `20261226-tree-iteration-dial`; earlier reviews in `.local/reports/reviews/20261223-iteration-dial-sol/` | `4b0d233`, `e223025` |
 | A local `.dtsx` file as a diagram (6c.1) and the execution on it (6c.2); accepted as tasks `20261226-package-file` and `20261226-package-results` | `935fcb5`, `e6e8fd8` |
+| Test tidy: shared web set-up, one base for the sort tests of executables and package calls, start-up and the recording note checked by behaviour. Codex gpt-6.2-sol accepted in round 2 (`.local/reports/tests/20261226-test-tidy/`) | `0de3674` |
 
 Styling, layout and office-feedback rounds are not indexed; they are in Git and in `718fb00:docs/PROGRESS.md`.
 
