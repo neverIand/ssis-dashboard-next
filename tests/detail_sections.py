@@ -40,6 +40,16 @@ def ordered(rows, time_field, id_field, by_time, descending):
     return sorted(rows,key=cmp_to_key(compare)), compare
 
 
+def compare_keys(a, b, descending):
+    """(key, id) pairs: a missing key last in either direction, then the key and the ID in the order's direction."""
+    if (a[0] is None) != (b[0] is None):
+        return 1 if a[0] is None else -1
+    for x, y in ((a[0], b[0]), (a[1], b[1])):
+        if x is not None and x != y:
+            return (1 if x > y else -1) * (-1 if descending else 1)
+    return 0
+
+
 class DetailSectionTests:
     """Mixed into a `unittest.TestCase` that defines:
 
@@ -273,3 +283,149 @@ class DetailSectionTests:
                 response = self.get()
             self.assertEqual(response.status_code,status)
             self.assertNotIn('private-',response.get_data(as_text=True)+'\n'.join(logged.output))
+
+
+class SortedSectionTests(DetailSectionTests):
+    """For a collection whose page SQL takes the order as a number (children and executables). Its test case also defines:
+
+    orders: each sort's number in the page SQL; keys: by that number, a row's key as the SQL compares it;
+    name_sort: the order by name, whose cursor carries no name and looks its last row up by ID;
+    null_sorts: the orders whose NULL segment at the end is walked row by row over the rows of `key_cases`;
+    malformed_keys: by sort, the (sort_key, sort_nulls) pairs a sealed cursor must be refused for;
+    named_rows(): rows with equal, differently spelled and missing names and with missing times;
+    key_cases(start): four rows, and by sort the first page's sort_key and sort_nulls with the time, number and NULL
+    marker its cursor binds; None in place of these where the bound time is checked as an instant instead, the first
+    row's end.
+    `query_fixture` appends each page's order, direction and cursor parameters to `sql_orders`.
+    """
+
+    def setUp(self):
+        self.sql_orders = []
+        super().setUp()
+
+    def sorted_rows(self, rows, order, descending):
+        """The rows as the page SQL orders them, and the (key, ID) pair it compares for a row."""
+        pair = lambda r: (self.keys[order](r) if order else None, r[self.id_field])
+        return sorted(rows, key=cmp_to_key(lambda a, b: compare_keys(pair(a), pair(b), descending))), pair
+
+    def walk(self,values):
+        page = self.page(values)
+        rows,cursors_seen = list(page['data']),[]
+        while page['meta']['has_more']:
+            # A cursor that does not advance fails here instead of looping.
+            self.assertLessEqual(len(cursors_seen),len(self.rows),f'Non-progressing {self.route} cursor chain.')
+            cursors_seen.append(self.payload(page))
+            page = self.page({**values,'cursor':page['meta']['next_cursor']})
+            rows += page['data']
+        return [r[self.id_field] for r in rows],cursors_seen
+
+    def test_every_order_both_directions_and_limits_walk_like_one_sort(self):
+        for rows in (self.initial_rows(),self.named_rows()):
+            self.rows = rows
+            for sort,order in self.orders.items():
+                for direction in ('asc','desc'):
+                    expected,_ = self.sorted_rows(rows,order,direction=='desc')
+                    for limit in (('1','2','200') if len(rows)<100 else ('7','200')):
+                        with self.subTest(sort=sort,direction=direction,limit=limit,rows=len(rows)):
+                            ids,_ = self.walk({'sort':sort,'direction':direction,'limit':limit})
+                            self.assertEqual(ids,[str(r[self.id_field]) for r in expected])
+                            page = self.page({'sort':sort,'direction':direction,'limit':limit})
+                            self.assertEqual((page['meta']['sort'],page['meta']['direction']),(sort,direction))
+
+    def test_cursor_keys_are_exact_database_keys_bound_to_their_order(self):
+        start = Timestamp(NOW.utc_ticks-60*TICKS_PER_SECOND+3)
+        self.rows,expected = self.key_cases(start)
+        for sort,(key,nulls,binds) in expected.items():
+            with self.subTest(sort=sort):
+                first = self.page({'sort':sort,'limit':'1'})
+                payload = self.payload(first)
+                self.assertEqual((payload['sort_key'],payload['sort_nulls'],payload['last_id']),(key,nulls,'1'))
+                self.assertLess(len(first['meta']['next_cursor']),1024)
+                self.page({'sort':sort,'limit':'1','cursor':first['meta']['next_cursor']})
+                order,descending,last,last_time,last_number,last_null = self.sql_orders[-1]
+                self.assertEqual((order,descending,last),(self.orders[sort],0,1))
+                if binds:
+                    self.assertEqual((last_time,last_number,last_null),binds)
+                else:
+                    self.assertEqual((last_number,last_null),(None,0))
+                    self.assertEqual(parse_timestamp(last_time).utc_ticks,start.utc_ticks+12345671)
+                for change in ({'sort':'started_at'},{'direction':'desc'},
+                               {'sort':self.id_field if sort!=self.id_field else self.name_sort}):
+                    self.invalid_cursor({'sort':sort,'limit':'1',**change,'cursor':first['meta']['next_cursor']})
+        # A missing key continues in the NULL segment with no key value.
+        for sort in self.null_sorts:
+            with self.subTest(null=sort):
+                ids,payloads = self.walk({'sort':sort,'limit':'1'})
+                self.assertEqual(ids,['1','2','3','4'])
+                self.assertEqual((payloads[-1]['sort_key'],payloads[-1]['sort_nulls']),([None],[True]))
+                self.assertEqual(self.sql_orders[-1][3:],(None,None,1))
+
+    def test_authenticated_malformed_sort_keys_fail_before_sql(self):
+        self.rows = self.initial_rows()[:2]
+        for sort,cases in self.malformed_keys.items():
+            payload = self.payload(self.page({'sort':sort,'limit':'1'}))
+            for key,nulls in cases:
+                with self.subTest(sort=sort,key=key):
+                    self.invalid_cursor({'sort':sort,'limit':'1',
+                                         'cursor':cursors.seal({**payload,'sort_key':key,'sort_nulls':nulls})})
+
+    def test_cursors_issued_before_the_column_sorts_continue(self):
+        # Built as the code before the column sorts sealed them, not from a page of this version.
+        rows = self.initial_rows()
+        for sort,key,last in (('started_at',rows[0]['started_at'].isoformat(),'1'),(self.id_field,'1','1')):
+            with self.subTest(sort=sort):
+                token = cursors.seal({'v':2,'resource':f'v1/{self.route}','as_of':NOW.isoformat(),'upper_id':'251',
+                                      'last_id':last,'sort_key':[key],'sort_nulls':[False],
+                                      'selection':cursors.digest({'execution_id':'42','limit':1,'sort':sort,'direction':'asc'}),
+                                      'scope':cursors.scope_digest(self.app.config)})
+                expected = [r[self.id_field] for r in self.sorted_rows(rows,self.orders[sort],False)[0]]
+                page = self.page({'sort':sort,'limit':'1','cursor':token})
+                self.assertEqual(page['data'][0][self.id_field],str(expected[expected.index(1)+1]))
+
+    def test_a_name_page_whose_last_row_vanished_reports_an_expired_cursor(self):
+        self.rows = self.named_rows()
+        first = self.page({'sort':self.name_sort,'limit':'1'})
+        last = int(first['data'][0][self.id_field])
+        self.rows = [r for r in self.rows if r[self.id_field]!=last]
+        response = self.get({'sort':self.name_sort,'limit':'1','cursor':first['meta']['next_cursor']})
+        self.assertEqual((response.status_code,response.json['code']),(400,'cursor_expired'))
+        # Orders that carry their key continue past a vanished row.
+        for sort in self.orders:
+            if sort==self.name_sort:
+                continue
+            with self.subTest(sort=sort):
+                self.rows = self.named_rows()
+                first = self.page({'sort':sort,'limit':'1'})
+                gone = first['data'][0][self.id_field]
+                self.rows = [r for r in self.rows if str(r[self.id_field])!=gone]
+                expected,_ = self.sorted_rows(self.rows,self.orders[sort],False)
+                page = self.page({'sort':sort,'limit':'1','cursor':first['meta']['next_cursor']})
+                self.assertEqual(page['data'][0][self.id_field],str(expected[0][self.id_field]))
+
+    def test_anchor_reports_the_request_cannot_cause_are_server_errors(self):
+        self.rows = self.named_rows()
+        page_sql = f'api-{self.route}-page.sql'
+        tokens = {sort:self.page({'sort':sort,'limit':'1'})['meta']['next_cursor'] for sort in (self.name_sort,'started_at')}
+        original = self.query.side_effect
+        for sort,values,keep in ((self.name_sort,{},False),(self.name_sort,{'cursor':tokens[self.name_sort]},True),
+                                 ('started_at',{'cursor':tokens['started_at']},False)):
+            def report(resource,parameters,*a,**kw):
+                rows = original(resource,parameters,*a,**kw)
+                if resource==page_sql:
+                    rows = [{**r,'anchor_missing':1} for r in (rows if keep else
+                            [self.marked({'execution_id':42,self.id_field:None,'page_empty':1})])]
+                return rows
+            with self.subTest(sort=sort,values=values,keep=keep):
+                self.query.side_effect = report
+                with self.assertLogs(self.app.logger,level='ERROR'):
+                    self.assertEqual(self.get({'sort':sort,'limit':'1',**values}).status_code,500)
+        # Every row carries the same report; one that differs is a malformed page.
+        def split(resource,parameters,*a,**kw):
+            rows = original(resource,parameters,*a,**kw)
+            if resource==page_sql:
+                rows = [{**r,'anchor_missing':int(n==len(rows)-1)} for n,r in enumerate(rows)]
+            return rows
+        self.query.side_effect = split
+        with self.assertLogs(self.app.logger,level='ERROR'):
+            self.assertEqual(self.get({'sort':'started_at','limit':'2'}).status_code,500)
+        self.query.side_effect = original

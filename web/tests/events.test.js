@@ -11,7 +11,7 @@ import { deferred, wireTime, metadata as fixtureMetadata, requestId } from './fi
 import { executablePage } from './executable-fixture.js';
 import { childPage } from './child-fixture.js';
 import { eventMetadata, eventRow, eventPage } from './event-fixture.js';
-import { historyMetadata, historyPage } from './history-fixture.js';
+import { errorRow, mountedFailure, tabScreen as screen } from './detail-screen-fixture.js';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const metadata = eventMetadata(), display = createDisplay({ timeZone: metadata.display_timezone });
@@ -268,34 +268,6 @@ test('refresh moves focus to the Events table when its message disclosure become
   assert.equal(run.dom.document.activeElement, run.dom.get('events-scroll'));
 });
 
-const failed = (errors = 2) => {
-  const response = detailResponse('17');
-  response.data.status = { code: 4, name: 'failed' };
-  response.data.error_count = errors;
-  response.data.event_counts = { ...response.data.event_counts, all: 3 + errors, errors };
-  return response;
-};
-const errorRow = (id, changes = {}) => eventRow(id, { event_name: 'OnError', message_type: 120,
-  source_name: 'Data Flow Task', subcomponent_name: 'OLE DB Destination',
-  message: `Error ${id}: ${'x'.repeat(300)} TAIL-${id}`, ...changes });
-function mountedFailure(t, { metadata = eventMetadata(), hash = '', legacy = '/ops/execution/17', detail = failed(),
-  events = params => eventPage([errorRow('1'), errorRow('2')], params), prepare = () => {} } = {}) {
-  const dom = detailDOM(), calls = [];
-  dom.window.location.hash = hash;
-  if (legacy !== null) dom.get('legacy-detail-link').setAttribute('href', legacy);
-  prepare(dom);
-  const screen = mountDetail(dom.root, { metadata, executionId: '17', appBase: '/ops/app/', api: {
-    async get(resource, { params = {} } = {}) {
-      calls.push({ resource, params });
-      return resource.endsWith('/events') ? events(params) : resource.endsWith('/executables') ? executablePage()
-        : resource.endsWith('/children') ? childPage() : detail;
-    } } });
-  let disposed = false;
-  const dispose = () => { if (!disposed) { disposed = true; screen.dispose(); } };
-  t.after(dispose);
-  return { ...dom, calls, dispose };
-}
-
 test('error rows show the whole returned message in a keyboard-scrollable region; others keep the preview', async t => {
   const dom = mountedFailure(t, { hash: '#events', events: params => eventPage([errorRow('1'),
     eventRow('2', { message: 'w'.repeat(300) })], params) });
@@ -440,20 +412,6 @@ test('remounting on the same DOM keeps one Events category option per kind', asy
 });
 
 const click = node => node.dispatchEvent(new Event('click'));
-function screen(t, { tab = 'history', read = () => historyPage(), response = () => detailResponse('17') } = {}) {
-  const dom = detailDOM(), calls = [], metadata = historyMetadata();
-  metadata.capabilities.events = true;
-  metadata.event_kinds = ['all', 'errors', 'warnings'];
-  dom.window.location.hash = `#${tab}`;
-  const view = mountDetail(dom.root, { metadata, executionId: '17', appBase: '/app/', api: {
-    async get(resource, options) {
-      calls.push({ resource, ...options });
-      return resource === 'history' || resource.endsWith('/events') ? read(resource, options) : response();
-    },
-  } });
-  t.after(view.dispose);
-  return { ...dom, calls, view };
-}
 
 test('event drafts signal Search without requests; filters and errors occupy the existing meta line', async t => {
   let fail = false;

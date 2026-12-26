@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Test tidy
 
-One run = one pass over `tests/`, `tests/native/` and `web/tests/`: survey, the user's choice of batches, implementation, comparison and mutations, review, record. Follow `AGENTS.md` and `docs/installation.md#local-artifacts`. Keep one plan step per stage. Earlier passes: 24 November (`.local/reports/tests/20261124-test-consolidation/`, batch-named files moved by feature) and 11 December (`86c450e`, a shared base for the detail routes).
+One run = one pass over `tests/`, `tests/native/` and `web/tests/`: survey, the user's choice of batches, implementation, comparison and mutations, review, record. Follow `AGENTS.md` and `docs/installation.md#local-artifacts`. Keep one plan step per stage. Earlier passes: 24 November (`.local/reports/tests/20261124-test-consolidation/`, batch-named files moved by feature), 11 December (`86c450e`, a shared base for the detail routes) and 26 December (`.local/reports/tests/20261226-test-tidy/`, shared web set-up, a base for the sort tests).
 
 A tidy changes how tests are arranged, not what they check. `<py>` below is `.local/venv314/Scripts/python.exe -B`.
 

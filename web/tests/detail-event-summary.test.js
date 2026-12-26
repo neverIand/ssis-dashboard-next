@@ -3,41 +3,11 @@ import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ApiError } from '../src/api.js';
-import { mountDetail } from '../src/render-detail.js';
-import { detailDOM, detailResponse } from './detail-fixture.js';
-import { executablePage } from './executable-fixture.js';
-import { childPage } from './child-fixture.js';
-import { eventMetadata, eventPage, eventRow } from './event-fixture.js';
-import { historyMetadata, historyPage } from './history-fixture.js';
+import { detailResponse } from './detail-fixture.js';
+import { eventMetadata, eventPage } from './event-fixture.js';
+import { failed, errorRow, mountedFailure as mounted, tabScreen as screen } from './detail-screen-fixture.js';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
-const failed = (errors = 2) => {
-  const response = detailResponse('17');
-  response.data.status = { code: 4, name: 'failed' };
-  response.data.error_count = errors;
-  response.data.event_counts = { ...response.data.event_counts, all: 3 + errors, errors };
-  return response;
-};
-const errorRow = (id, changes = {}) => eventRow(id, { event_name: 'OnError', message_type: 120,
-  source_name: 'Data Flow Task', subcomponent_name: 'OLE DB Destination',
-  message: `Error ${id}: ${'x'.repeat(300)} TAIL-${id}`, ...changes });
-function mounted(t, { metadata = eventMetadata(), hash = '', legacy = '/ops/execution/17', detail = failed(),
-  events = params => eventPage([errorRow('1'), errorRow('2')], params), prepare = () => {} } = {}) {
-  const dom = detailDOM(), calls = [];
-  dom.window.location.hash = hash;
-  if (legacy !== null) dom.get('legacy-detail-link').setAttribute('href', legacy);
-  prepare(dom);
-  const screen = mountDetail(dom.root, { metadata, executionId: '17', appBase: '/ops/app/', api: {
-    async get(resource, { params = {} } = {}) {
-      calls.push({ resource, params });
-      return resource.endsWith('/events') ? events(params) : resource.endsWith('/executables') ? executablePage()
-        : resource.endsWith('/children') ? childPage() : detail;
-    } } });
-  let disposed = false;
-  const dispose = () => { if (!disposed) { disposed = true; screen.dispose(); } };
-  t.after(dispose);
-  return { ...dom, calls, dispose };
-}
 const partial = params => ({ ...params, has_unidentified_events: true, availability: 'unknown' });
 
 test('with events disabled, counts and a visible link open legacy event lists by an explicit click only', async t => {
@@ -182,20 +152,6 @@ test('an inactive 50-row Warnings page and the full error message can be collect
 });
 
 const click = node => node.dispatchEvent(new Event('click'));
-function screen(t, { tab = 'history', read = () => historyPage(), response = () => detailResponse('17') } = {}) {
-  const dom = detailDOM(), calls = [], metadata = historyMetadata();
-  metadata.capabilities.events = true;
-  metadata.event_kinds = ['all', 'errors', 'warnings'];
-  dom.window.location.hash = `#${tab}`;
-  const view = mountDetail(dom.root, { metadata, executionId: '17', appBase: '/app/', api: {
-    async get(resource, options) {
-      calls.push({ resource, ...options });
-      return resource === 'history' || resource.endsWith('/events') ? read(resource, options) : response();
-    },
-  } });
-  t.after(view.dispose);
-  return { ...dom, calls, view };
-}
 
 test('event count wording follows zero, one and many while preserving links, levels and focus', async t => {
   let count = 0;

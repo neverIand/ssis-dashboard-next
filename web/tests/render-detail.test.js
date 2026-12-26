@@ -14,6 +14,8 @@ import { historyMetadata, historyPage } from './history-fixture.js';
 import { eventMetadata, eventPage } from './event-fixture.js';
 import { parameterPage } from './parameter-fixture.js';
 import { overridePage } from './override-fixture.js';
+import { tabScreen as screen, detail } from './detail-screen-fixture.js';
+import { geometry } from './table-geometry.js';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const observations = (id = detailResponse().data.execution_id) => executablePage([executable('1', { execution_id: id })]);
@@ -449,20 +451,9 @@ test('summary fields follow the run timeline; header groups connection context a
   const nav = ['>History<', '{% block navigation %}', 'class="header-meta"', 'data-server-name', 'data-display-timezone', 'data-theme-choice']
     .map(marker => base.indexOf(marker));
   assert.ok(nav.every((position, index) => position > 0 && (index === 0 || position > nav[index - 1])), String(nav));
-  assert.ok(!source('../src/render-observations.js').includes('recording: recorded'));
 });
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
-function detail(t, response, executables = () => executablePage()) {
-  const dom = detailDOM();
-  dom.window.location.hash = '#executables';
-  const view = mountDetail(dom.root, { metadata: metadata(), executionId: '17', appBase: '/app/', api: {
-    async get(resource) {
-      return resource.endsWith('/executables') ? executables() : resource.endsWith('/children') ? childPage() : response;
-    } } });
-  t.after(view.dispose);
-  return dom;
-}
 
 test('the tab title names package, run and status, and a favicon is linked', async t => {
   const dom = detail(t, detailResponse('17'));
@@ -547,29 +538,6 @@ test('the summary shows Typical run only while active with an estimate, and hide
 
 const settleThreeTurns = async () => { for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setImmediate(resolve)); };
 const click = node => { node.focus(); node.dispatchEvent(new Event('click')); };
-// Deliberate geometry, not a browser/layout claim. A sticky toolbar's natural document top is 460 px.
-function geometry(window, table, scroll, toolbar) {
-  const header = { top: -150, bottom: -120 }, calls = [];
-  window.scrollY = 700;
-  window.scrollX = 13;
-  scroll.clientWidth = 900;
-  scroll.style.setProperty = (key, value) => { scroll.style[key] = value; };
-  scroll.style.removeProperty = key => { delete scroll.style[key]; };
-  toolbar.style.position = 'sticky';
-  toolbar.getBoundingClientRect = () => {
-    const natural = 460 - window.scrollY;
-    const top = toolbar.style.position === 'static' ? natural : Math.max(0, natural);
-    return { top, bottom: top + 40, height: 40, width: 800 };
-  };
-  table.querySelector('thead').getBoundingClientRect = () => ({ ...header, height: header.bottom - header.top });
-  window.scrollTo = (x, y) => {
-    const request = typeof x === 'object' ? x : { left: x, top: y };
-    calls.push(request);
-    window.scrollX = request.left;
-    window.scrollY = request.top;
-  };
-  return { header, calls };
-}
 
 test('detail paging reveals after the containing view preserves its window position, with no focus change', async t => {
   const dom = detailDOM(), table = dom.get('executables-table');
@@ -592,20 +560,6 @@ test('detail paging reveals after the containing view preserves its window posit
 });
 
 const clickNode = node => node.dispatchEvent(new Event('click'));
-function screen(t, { tab = 'history', read = () => historyPage(), response = () => detailResponse('17') } = {}) {
-  const dom = detailDOM(), calls = [], metadata = historyMetadata();
-  metadata.capabilities.events = true;
-  metadata.event_kinds = ['all', 'errors', 'warnings'];
-  dom.window.location.hash = `#${tab}`;
-  const view = mountDetail(dom.root, { metadata, executionId: '17', appBase: '/app/', api: {
-    async get(resource, options) {
-      calls.push({ resource, ...options });
-      return resource === 'history' || resource.endsWith('/events') ? read(resource, options) : response();
-    },
-  } });
-  t.after(view.dispose);
-  return { ...dom, calls, view };
-}
 
 test('detail status titles carry the observation time and the refresh state', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });

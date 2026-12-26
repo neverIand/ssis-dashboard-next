@@ -7,6 +7,7 @@ import {deferred} from './fixtures.js';
 import {detailDOM,detailResponse} from './detail-fixture.js';
 import {historyMetadata,historyPage,historyRow,estimate} from './history-fixture.js';
 import {executablePage} from './executable-fixture.js';
+import { tabScreen as historyTabScreen, historyScreen, openHistory } from './detail-screen-fixture.js';
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function screen(t,get=async()=>historyPage()){
@@ -148,16 +149,6 @@ function interaction(svg,type,target,key){
   if(key!==undefined)Object.defineProperty(event,'key',{value:key});
   svg.dispatchEvent(event);return event;
 }
-function historyScreen(t,rows,{get}={}){
-  const dom=detailDOM(),calls=[],metadata=historyMetadata();
-  const view=mountDetail(dom.root,{metadata,executionId:'17',appBase:'/app/',api:{async get(resource,options){
-    calls.push({resource,...options});
-    if(resource==='history')return get?get(options):historyPage(rows.filter(row=>options.params.status.split(',').includes(String(row.status.code))),{limit:options.params.limit,direction:options.params.direction});
-    if(resource.endsWith('/executables'))return executablePage();
-    const response=detailResponse('17');response.data.status={code:4,name:'failed'};return response;
-  }}});t.after(view.dispose);return {...dom,calls,view};
-}
-async function openHistory(dom,chart=false){await flush();clickNode(dom.get('history-toggle'));await flush();if(chart)clickNode(dom.get('history-chart-toggle'));}
 
 test('history plots chronological creation order independently of table order, with labels, status and estimate markers',async t=>{
   const rows=[historyRow('19',{created_at:stamp(16),duration_seconds:10,status:{code:4,name:'failed'},estimate:estimate({duration_seconds:20})}),
@@ -223,21 +214,6 @@ test('history keeps exact high IDs for chronological ties, and missing actuals r
   assert.equal(groups[1].children[1].getAttribute('display'),'none');assert.equal(groups[1].children[2].getAttribute('display'),'inline');
   assert.equal(groups[1].getAttribute('aria-label'), '#9223372036854775807 · 2026-10-17 17:00:00 · Running · Unavailable (estimate 20 s)');
 });
-
-function historyTabScreen(t, { tab = 'history', read = () => historyPage(), response = () => detailResponse('17') } = {}) {
-  const dom = detailDOM(), calls = [], metadata = historyMetadata();
-  metadata.capabilities.events = true;
-  metadata.event_kinds = ['all', 'errors', 'warnings'];
-  dom.window.location.hash = `#${tab}`;
-  const view = mountDetail(dom.root, { metadata, executionId: '17', appBase: '/app/', api: {
-    async get(resource, options) {
-      calls.push({ resource, ...options });
-      return resource === 'history' || resource.endsWith('/events') ? read(resource, options) : response();
-    },
-  } });
-  t.after(view.dispose);
-  return { ...dom, calls, view };
-}
 
 for (const count of [1, 2]) test(`history caps the centered bar projection for ${count} execution(s)`, async t => {
   const dom = historyTabScreen(t, { read: () => historyPage(Array.from({ length: count }, (_, i) => historyRow(String(count - i)))) });

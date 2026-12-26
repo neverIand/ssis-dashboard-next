@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mountSectionTable } from '../src/section-table.js';
 import { historyWidthView } from '../src/render-history.js';
-import { detailDOM, detailResponse } from './detail-fixture.js';
-import { eventMetadata, eventPage, eventRow } from './event-fixture.js';
+import { detailDOM } from './detail-fixture.js';
+import { eventMetadata } from './event-fixture.js';
 import { wireTime } from './fixtures.js';
 import { ApiError } from '../src/api.js';
-import { mountDetail } from '../src/render-detail.js';
-import { executablePage } from './executable-fixture.js';
-import { childPage } from './child-fixture.js';
 import { timelineMetadata } from './timeline-fixture.js';
+import { mountedFailure as mounted } from './detail-screen-fixture.js';
+import { geometry } from './table-geometry.js';
 
 function mount(t, options = {}, hooks = {}) {
   const dom = detailDOM(), calls = [];
@@ -284,33 +283,6 @@ test('shared disposal removes toolbar and adapter listeners, clears state and re
 });
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
-const failed = (errors = 2) => {
-  const response = detailResponse('17');
-  response.data.status = { code: 4, name: 'failed' };
-  response.data.error_count = errors;
-  response.data.event_counts = { ...response.data.event_counts, all: 3 + errors, errors };
-  return response;
-};
-const errorRow = (id, changes = {}) => eventRow(id, { event_name: 'OnError', message_type: 120,
-  source_name: 'Data Flow Task', subcomponent_name: 'OLE DB Destination',
-  message: `Error ${id}: ${'x'.repeat(300)} TAIL-${id}`, ...changes });
-function mounted(t, { metadata = eventMetadata(), hash = '', legacy = '/ops/execution/17', detail = failed(),
-  events = params => eventPage([errorRow('1'), errorRow('2')], params), prepare = () => {} } = {}) {
-  const dom = detailDOM(), calls = [];
-  dom.window.location.hash = hash;
-  if (legacy !== null) dom.get('legacy-detail-link').setAttribute('href', legacy);
-  prepare(dom);
-  const screen = mountDetail(dom.root, { metadata, executionId: '17', appBase: '/ops/app/', api: {
-    async get(resource, { params = {} } = {}) {
-      calls.push({ resource, params });
-      return resource.endsWith('/events') ? events(params) : resource.endsWith('/executables') ? executablePage()
-        : resource.endsWith('/children') ? childPage() : detail;
-    } } });
-  let disposed = false;
-  const dispose = () => { if (!disposed) { disposed = true; screen.dispose(); } };
-  t.after(dispose);
-  return { ...dom, calls, dispose };
-}
 
 test('a failed section read with nothing shown states the error and request ID in the table', async t => {
   const dom = mounted(t, { hash: '#events', events: () => { throw new ApiError('http', { status: 500, requestId: '0123456789abcdef0123456789abcdef' }); } });
@@ -321,29 +293,6 @@ test('a failed section read with nothing shown states the error and request ID i
 });
 
 const click = node => { node.focus(); node.dispatchEvent(new Event('click')); };
-// Deliberate geometry, not a browser/layout claim. A sticky toolbar's natural document top is 460 px.
-function geometry(window, table, scroll, toolbar) {
-  const header = { top: -150, bottom: -120 }, calls = [];
-  window.scrollY = 700;
-  window.scrollX = 13;
-  scroll.clientWidth = 900;
-  scroll.style.setProperty = (key, value) => { scroll.style[key] = value; };
-  scroll.style.removeProperty = key => { delete scroll.style[key]; };
-  toolbar.style.position = 'sticky';
-  toolbar.getBoundingClientRect = () => {
-    const natural = 460 - window.scrollY;
-    const top = toolbar.style.position === 'static' ? natural : Math.max(0, natural);
-    return { top, bottom: top + 40, height: 40, width: 800 };
-  };
-  table.querySelector('thead').getBoundingClientRect = () => ({ ...header, height: header.bottom - header.top });
-  window.scrollTo = (x, y) => {
-    const request = typeof x === 'object' ? x : { left: x, top: y };
-    calls.push(request);
-    window.scrollX = request.left;
-    window.scrollY = request.top;
-  };
-  return { header, calls };
-}
 const emptyPage = () => ({ data: [], meta: { generated_at: wireTime } });
 const readyState = changes => ({ open: true, query: { limit: 50 }, phase: 'ready',
   page: emptyPage(), pageNumber: 1, hasPrevious: true, hasNext: true, error: null, stale: false, notice: '', ...changes });

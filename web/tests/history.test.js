@@ -16,6 +16,7 @@ import { overridePage } from './override-fixture.js';
 import { historyMetadata, historyRow, historyPage, estimate, suggestionNodes, requestedRow, requestedMeta } from './history-fixture.js';
 import { mountHistoryScreen } from '../src/history-screen.js';
 import { Node } from './overview-dom.js';
+import { historyScreen, openHistory } from './detail-screen-fixture.js';
 
 const flush = () => new Promise(resolve=>setImmediate(resolve)), metadata = historyMetadata();
 const query = {status:'2,7',sort:'execution_id',direction:'desc',limit:50}, identity = detailResponse().data;
@@ -336,16 +337,6 @@ test('ended rows show the deviation from the estimate; running rows keep the exp
 
 const clickNode=node=>node.dispatchEvent(new Event('click'));
 const all='1,2,3,4,5,6,7,8,9';
-function historyScreen(t,rows,{get}={}){
-  const dom=detailDOM(),calls=[],metadata=historyMetadata();
-  const view=mountDetail(dom.root,{metadata,executionId:'17',appBase:'/app/',api:{async get(resource,options){
-    calls.push({resource,...options});
-    if(resource==='history')return get?get(options):historyPage(rows.filter(row=>options.params.status.split(',').includes(String(row.status.code))),{limit:options.params.limit,direction:options.params.direction});
-    if(resource.endsWith('/executables'))return executablePage();
-    const response=detailResponse('17');response.data.status={code:4,name:'failed'};return response;
-  }}});t.after(view.dispose);return {...dom,calls,view};
-}
-async function openHistory(dom,chart=false){await flush();clickNode(dom.get('history-toggle'));await flush();if(chart)clickNode(dom.get('history-chart-toggle'));}
 const preset=(dom,key)=>dom.get('history-presets').children.find(node=>node.dataset.historyPreset===key);
 
 test('History explicitly requests every known status and visibly marks a failed current execution',async t=>{

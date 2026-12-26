@@ -58,6 +58,24 @@ for (const [section, key, start] of [['executables', 'started_at', 'asc'], ['chi
   });
 }
 
+for (const [section, counted] of [['executables', 'executables'], ['children', 'calls on this page'], ['events', 'events']]) {
+  test(`${section}: the row count has a note only where recording is off or its coverage unknown`, async t => {
+    let availability = 'available', rows = 1;
+    const run = mount(t, section, { get(resource, options) {
+      const page = reply(resource, options);
+      return resource.endsWith(`/${section}`) ? { ...page, data: page.data.slice(0, rows), meta: { ...page.meta, availability } } : page;
+    } });
+    await settle();
+    const says = () => run.get(`${section}-status`).textContent;
+    assert.equal(says(), `Page 1 · 1 ${counted}`);
+    for (const [next, count, note] of [['unknown', 0, ' · Recording coverage unknown'], ['not-recorded', 0, ' · Not recorded'], ['available', 1, '']]) {
+      availability = next; rows = count;
+      run.get('detail-refresh').dispatchEvent(new Event('click')); await settle();
+      assert.equal(says(), `Page 1 · ${count} ${counted}${note}`);
+    }
+  });
+}
+
 test('executables: every column header sorts both ways', async t => {
   const run = mount(t, 'executables'); await settle();
   for (const key of ['statistics_id', 'name', 'ended_at', 'duration_seconds', 'result']) {

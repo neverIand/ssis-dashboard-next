@@ -6,6 +6,7 @@ import { deferred, metadata, wireTime } from './fixtures.js';
 import { detailDOM, detailResponse, runningDetailResponse } from './detail-fixture.js';
 import { executable, executablePage } from './executable-fixture.js';
 import { childPage } from './child-fixture.js';
+import { detail } from './detail-screen-fixture.js';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const paths = row => row.children[1].children[1];
@@ -99,16 +100,6 @@ test('disposing a detail view clears executable rows and disables section action
 });
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
-function detail(t, response, executables = () => executablePage()) {
-  const dom = detailDOM();
-  dom.window.location.hash = '#executables';
-  const view = mountDetail(dom.root, { metadata: metadata(), executionId: '17', appBase: '/app/', api: {
-    async get(resource) {
-      return resource.endsWith('/executables') ? executables() : resource.endsWith('/children') ? childPage() : response;
-    } } });
-  t.after(view.dispose);
-  return dom;
-}
 
 test('executable rows name their parent container, and the package only for child packages', async t => {
   const dom = detail(t, detailResponse('17'), () => executablePage([

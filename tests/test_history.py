@@ -14,6 +14,7 @@ from dashboard.db import execute_query as real_execute_query
 from dashboard import create_app, cursors
 from dashboard.timestamps import Timestamp, TICKS_PER_SECOND, parse_timestamp
 from tests import test_api_contract as contract_tests
+from tests.detail_sections import compare_keys
 from tests.test_db import ConnectionFixture
 from tests.test_executions import execution
 
@@ -36,16 +37,6 @@ def duration_ticks(row):
 ticks = lambda value: None if value is None else value.utc_ticks
 KEYS = {1: lambda r: ticks(r['created_at']), 2: lambda r: ticks(r['started_at']), 3: lambda r: ticks(r['ended_at']),
         4: duration_ticks, 5: lambda r: r['status']}
-
-
-def compare(a, b, descending):
-    """(key, id) pairs: a missing key last in either direction, then the key and the ID in the order's direction."""
-    if (a[0] is None) != (b[0] is None):
-        return 1 if a[0] is None else -1
-    for x, y in ((a[0], b[0]), (a[1], b[1])):
-        if x is not None and x != y:
-            return (1 if x > y else -1) * (-1 if descending else 1)
-    return 0
 
 
 class HistoryTests(unittest.TestCase):
@@ -78,11 +69,11 @@ class HistoryTests(unittest.TestCase):
         last = None if last == 0 else last
         pair = lambda r: (KEYS[order](r) if order else None, r['execution_id'])
         source = sorted((r for r in source if r['execution_id']<=upper),
-                        key=cmp_to_key(lambda a, b: compare(pair(a), pair(b), descending)))
+                        key=cmp_to_key(lambda a, b: compare_keys(pair(a), pair(b), descending)))
         if last is not None:
             key = (None if order == 0 or last_null else parse_timestamp(last_time).utc_ticks if order <= 3
                    else last_number)
-            source = [r for r in source if compare(pair(r), (key, last), descending) > 0]
+            source = [r for r in source if compare_keys(pair(r), (key, last), descending) > 0]
         page = deepcopy(source[:take])
         for row in page:
             samples = [] if row['started_at'] is None else sorted(
@@ -383,7 +374,7 @@ class HistoryTests(unittest.TestCase):
             pair = lambda r: (KEYS[order](r) if order else None, r['execution_id'])
             for direction in ('asc', 'desc'):
                 with self.subTest(sort=sort, direction=direction):
-                    expected = sorted(self.rows, key=cmp_to_key(lambda a, b: compare(pair(a), pair(b), direction == 'desc')))
+                    expected = sorted(self.rows, key=cmp_to_key(lambda a, b: compare_keys(pair(a), pair(b), direction == 'desc')))
                     self.sql_orders.clear()
                     values, seen, keys = {'status': statuses, 'limit': '4', 'sort': sort, 'direction': direction}, [], []
                     # Bounded: a walk that restarts or repeats fails instead of looping.

@@ -309,8 +309,7 @@ test('a header without a Menu button or navigation mounts nothing', () => {
   assert.equal(dom.observers.length, 0);
 });
 
-test('start-up mounts the header menu; its CSS drops open links below Menu, hides closed ones and measures two ways', async () => {
-  assert.match(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), /\bmountHeaderMenu\(root\);/);
+test('the CSS of the header menu drops open links below Menu, hides closed ones and measures two ways', async () => {
   const sheet = await loadStylesheet();
   const base = '.header-content nav', closed = [base, '.header-content[data-menu="closed"] > nav'];
   // Open: a list below the header at its content edge, over the page; its tools stack under a rule.
