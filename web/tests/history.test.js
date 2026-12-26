@@ -215,11 +215,28 @@ test('history generation, deadlines and disposal reject late responses after A t
 test('history UI keeps actual and estimated timing separate, preserves lexical identity and links only valid selection',async t=>{
   const rows=[historyRow('3',{status:{code:2,name:'running'},ended_at:null,duration_seconds:null,estimate:estimate()}),historyRow('2'),historyRow('1',{estimate:estimate({sample_count:1,duration_seconds:10,ended_at:'2026-10-17T16:00:10.1234567Z'})})];
   const dom=screen(t,async(resource,options)=>resource==='history'?historyPage(rows):response(resource,options));await flush();click(dom,'history-toggle');await flush();
-  const first=dom.historyBody.children[0];assert.equal(first.children.length,7);assert.match(first.children[4].textContent,/— · elapsed/);
-  assert.equal(first.children[3].textContent,'—');assert.match(first.children[5].textContent,/ends .* · avg of 5$/);
+  const first=dom.historyBody.children[0];assert.equal(first.children.length,7);assert.match(first.children[4].textContent,/^\S.* elapsed$/);assert.doesNotMatch(first.children[4].textContent,/—/);
+  assert.equal(first.children[3].textContent,'—');assert.match(first.children[5].textContent,/ends\s.* · avg\sof\s5$/);
   assert.equal(first.children[5].children[1].children[0].getAttribute('datetime'),wireTime);assert.equal(first.children[0].children[0].href,'/ops/app/executions/3');
   assert.equal(dom.historyBody.children[1].children[5].children[0].textContent,'Unavailable');assert.equal(dom.get('history-custom').getAttribute('aria-pressed'),'false');
   assert.equal(dom.get('history-status').textContent,'Page 1 · 3 executions');
+});
+
+test('a history row shows signs of running only in progress, also when only its status changes', async t => {
+  const end = '2026-10-17T16:00:07.0000000Z';
+  let status = { code: 2, name: 'running' };
+  const dom = screen(t, async resource => resource === 'history' ? historyPage([historyRow('4', { status, ended_at: null,
+    duration_seconds: null, elapsed_seconds: 65, estimate: estimate({ duration_seconds: 7, ended_at: end }) })]) : response(resource));
+  await flush(); click(dom, 'history-toggle'); await flush();
+  for (const [code, name] of [[2, 'running'], [4, 'failed'], [8, 'stopping'], [6, 'halted'], [2, 'running'], [7, 'succeeded']]) {
+    status = { code, name };
+    click(dom, 'detail-refresh'); await flush();
+    const row = dom.historyBody.children[0], active = [2, 8].includes(code);
+    assert.equal(row.dataset.status, String(code));
+    assert.equal(row.dataset.overrun, active ? '' : undefined, name);
+    assert.equal(row.children[4].textContent, active ? '1\u00a0min\u00a005\u00a0s elapsed' : '— · elapsed\u00a01\u00a0min\u00a005\u00a0s', name);
+    assert.match(row.children[5].textContent, active ? /^7\ss · ends\s17:00:07 · avg\sof\s5$/ : /^7\ss · avg\sof\s5$/, name);
+  }
 });
 
 test('history estimate titles contain the additional estimated end and disappear when it is visible or unavailable', async t => {
@@ -234,19 +251,19 @@ test('history estimate titles contain the additional estimated end and disappear
   const dom = screen(t, async resource => resource === 'history' ? historyPage(rows) : response(resource));
   await flush(); click(dom, 'history-toggle'); await flush();
   const [ended, running, crossDay, unavailable] = dom.historyBody.children.map(row => row.children[5]);
-  assert.equal(ended.textContent, '7 s · avg of 5 · +825%');
+  assert.equal(ended.textContent, '7\u00a0s · avg\u00a0of\u00a05 · +825%');
   assert.equal(ended.getAttribute('title'), 'Estimated end 2026-10-17 17:00:07');
   assert.equal(ended.children.at(-1).getAttribute('title'), null);
   assert.equal(ended.children.at(-1).title, undefined);
   assert.equal(running.getAttribute('title'), 'Estimated end 2026-10-17 17:00:07');
   const duration = dom.historyBody.children[1].children[4];
-  assert.match(duration.textContent, / · elapsed /);
+  assert.equal(duration.textContent, '1\u00a0min\u00a005\u00a0s elapsed');
   assert.equal(duration.getAttribute('title'), null, 'the elapsed text needs no title');
   assert.equal(duration.title, undefined);
   const endedDuration = dom.historyBody.children[0].children[4];
   assert.equal(endedDuration.getAttribute('title'), null, 'nor does an ended row');
   assert.equal(endedDuration.title, undefined);
-  assert.match(crossDay.textContent, /ends 2026-10-18 17:00:07/);
+  assert.match(crossDay.textContent, /ends\s2026-10-18 17:00:07/);
   assert.equal(crossDay.getAttribute('title'), null);
   assert.equal(unavailable.children[0].textContent, 'Unavailable');
   assert.equal(unavailable.getAttribute('title'), null);
@@ -327,12 +344,15 @@ test('ended rows show the deviation from the estimate; running rows keep the exp
       estimate: estimate({ duration_seconds: 10 }) })]);
   await settle();
   const [slow, fast, running] = dom.historyBody.children.map(row => row.children[5]);
-  assert.match(slow.textContent, /^10 s · avg of 5 · \+200%$/);
+  assert.match(slow.textContent, /^10\ss · avg\sof\s5 · \+200%$/);
   assert.equal(slow.children[3].dataset.level, 'warning');
-  assert.match(fast.textContent, /^10 s · avg of 5 · −20%$/);
+  assert.match(fast.textContent, /^10\ss · avg\sof\s5 · −20%$/);
   assert.equal(fast.children[3].dataset.level, 'quiet', 'faster runs are not coloured as better');
-  assert.match(running.textContent, /^10 s · ends .* · avg of 5$/);
+  assert.match(running.textContent, /^10\ss · ends\s.* · avg\sof\s5$/);
   assert.equal(running.children[3].hidden, true);
+  assert.deepEqual(dom.historyBody.children.map(row => row.dataset.overrun), [undefined, undefined, undefined],
+    'an ended run and one within its estimate are not marked');
+  assert.equal(dom.historyBody.children[2].dataset.status, '2');
 });
 
 const clickNode=node=>node.dispatchEvent(new Event('click'));
@@ -366,7 +386,7 @@ test('history presets apply once, reset checkbox drafts, and leave estimates to 
     assert.equal(dom.calls.length,count+1);assert.equal(dom.calls.at(-1).params.status,status);
     assert.equal(preset(dom,key).getAttribute('aria-pressed'),'true');
     assert.deepEqual(choices.filter(input=>input.checked).map(input=>input.value),status.split(','));
-    if(key==='failed')assert.match(dom.historyBody.children[0].children[5].textContent,/^12 s · avg of 5 · [+−]?\d+%$/);
+    if(key==='failed')assert.match(dom.historyBody.children[0].children[5].textContent,/^12\ss · avg\sof\s5 · [+−]?\d+%$/);
     clickNode(preset(dom,key));await flush();assert.equal(dom.calls.length,count+1,'Reapplying the same preset adds no read');
   }
 });

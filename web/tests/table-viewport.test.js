@@ -57,6 +57,70 @@ test('header stickiness and clipping depend on a measured fit, never on width al
   await expectStyle(assert, sheet, '[data-sticky-table][data-fits] thead th', 'position', 'sticky', { width: 1400 });
 });
 
+// A 370 px region over an 800 px table whose last column is pinned at the region's right edge. The link starts at
+// 600 px in the table; both rectangles follow the scroll offset as in a browser.
+function pinnedTable({ sticky = true, link = {}, cell = {} } = {}) {
+  const window = Object.assign(new EventTarget(), { getComputedStyle: node => ({ position: node.position ?? 'static' }) });
+  const document = { defaultView: window, activeElement: null }, style = {};
+  const scroll = { clientWidth: 370, scrollLeft: 0, dataset: {}, style: { setProperty(key, value) { style[key] = value; },
+    removeProperty(key) { delete style[key]; } } };
+  const last = { width: 91, position: sticky ? 'sticky' : 'static',
+    getBoundingClientRect() { return { left: 370 - this.width, right: 370, width: this.width }; } };
+  const control = { left: 600, width: 8, closest: () => ({ nextElementSibling: {}, ...cell }), ...link,
+    getBoundingClientRect() { return { left: this.left - scroll.scrollLeft, right: this.left + this.width - scroll.scrollLeft }; } };
+  const table = { ownerDocument: document, tHead: { rows: [{ cells: [{}, last] }] }, contains: node => node === control,
+    getBoundingClientRect: () => ({ width: 800 }) };
+  document.activeElement = control;
+  const viewport = mountTableViewport(table, scroll, null);
+  return { window, document, scroll, style, last, viewport, update: () => viewport.update(null, { busy: false }) };
+}
+
+test('a pinned last column sets the scroll padding from its width and never stays over the focused control', () => {
+  const view = pinnedTable();
+  view.scroll.scrollLeft = 400;
+  view.update();
+  assert.equal(view.style['--sd-pinned-width'], '99px', 'the width and room for the outline');
+  assert.equal(view.scroll.scrollLeft, 400, 'a control in the clear keeps the position');
+  // The next refresh widens the column over the control at 200-208 px.
+  view.last.width = 171;
+  view.update();
+  assert.equal(view.style['--sd-pinned-width'], '179px');
+  assert.equal(view.scroll.scrollLeft, 417, 'it scrolls by what is covered');
+  view.update();
+  assert.equal(view.scroll.scrollLeft, 417);
+  // Scrolled out of the region by the user, the control is not brought back.
+  view.scroll.scrollLeft = 200;
+  view.update();
+  assert.equal(view.scroll.scrollLeft, 200);
+  // Without the focus in the table nothing moves; a resize measures again.
+  view.scroll.scrollLeft = 390;
+  view.document.activeElement = null;
+  view.last.width = 145;
+  view.window.dispatchEvent(new Event('resize'));
+  assert.equal(view.style['--sd-pinned-width'], '153px');
+  assert.equal(view.scroll.scrollLeft, 390);
+  view.viewport.dispose();
+  assert.equal(view.style['--sd-pinned-width'], undefined);
+});
+
+test('a table that fits, an unpinned column and a control in the pinned column need no room', () => {
+  const plain = pinnedTable({ sticky: false });
+  plain.scroll.scrollLeft = 330;
+  plain.update();
+  assert.equal(plain.style['--sd-pinned-width'], undefined);
+  assert.equal(plain.scroll.scrollLeft, 330);
+  const fitting = pinnedTable();
+  fitting.update();
+  assert.ok(fitting.style['--sd-pinned-width']);
+  fitting.scroll.clientWidth = 900;
+  fitting.update();
+  assert.equal(fitting.style['--sd-pinned-width'], undefined, 'removed once the table fits');
+  const own = pinnedTable({ cell: { nextElementSibling: null } });
+  own.scroll.scrollLeft = 330;
+  own.update();
+  assert.equal(own.scroll.scrollLeft, 330);
+});
+
 const page = () => ({ data: [], meta: { generated_at: wireTime } });
 
 test('viewport: a header below the viewport is revealed, and non-sticky headers visible at zero stay put', async () => {

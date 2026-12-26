@@ -274,7 +274,7 @@ test('keyed rendering reuses rows and links, patches values, removes/adds/reorde
   assert.equal(cells[6].className, 'number-cell count-cell');
   assert.equal(cells[7].textContent, '0');
   assert.equal(cells[7].className, 'number-cell count-cell');
-  assert.match(cells[5].textContent, /Elapsed:/);
+  assert.match(cells[5].textContent, /^1\.2 s(elapsed)$/);
   assert.equal(cells[8].firstChild.className, 'status-badge');
   assert.equal(cells[8].textContent, 'Running');
   assert.equal(oldRows[2].isConnected, false);
@@ -574,8 +574,11 @@ test('overview rows expose status for the failed-row marker and render breakable
 test('count links inherit level colour; failed rows have a non-colour-only edge; mid widths keep right columns', async () => {
   const sheet = await loadStylesheet();
   await expectStyle(assert, sheet, '.number-cell[data-level] a', 'color', 'inherit');
-  for (const status of [4, 6]) {
-    const edge = `[data-execution-table] tr[data-status="${status}"] > td:first-child`;
+  for (const table of ['execution', 'history']) {
+    await expectStyle(assert, sheet, `[data-${table}-table] tr[data-overrun] > td:first-child`, 'box-shadow', 'inset 3px 0 var(--sd-warning)');
+  }
+  for (const [table, status] of [['execution', 4], ['execution', 6], ['history', 4], ['history', 6]]) {
+    const edge = `[data-${table}-table] tr[data-status="${status}"] > td:first-child`;
     await expectStyle(assert, sheet, edge, 'box-shadow', 'inset 3px 0 var(--sd-status-failed)');
     await expectStyle(assert, sheet, edge, 'border-left', '3px solid CanvasText', { media: '(forced-colors: active)' });
     // At phone and wide widths too, no shorthand or longhand removes the edge in forced colours.
@@ -720,20 +723,68 @@ test('running rows compare elapsed with the typical duration, flag an overrun an
   t.after(() => view.dispose());
   await view.apply(defaultSelection(estimateSettings));
   const detail = index => dom.body.children[index].children[5].children.at(-1);
-  assert.equal(detail(0).textContent, nb('Elapsed: 10 min 00 s · typical 25 min 00 s'));
+  const lead = index => dom.body.children[index].children[5].children[0].textContent;
+  const marked = index => dom.body.children[index].dataset.overrun;
+  assert.equal(detail(0).textContent, nb('elapsed · typical 25 min 00 s'));
+  assert.deepEqual([0, 1, 2].map(lead), ['10 min 00 s', '30 min 00 s', '10 min 00 s'], 'the elapsed time leads');
+  assert.deepEqual([0, 1, 2].map(marked), [undefined, '', undefined], 'only the overrun row is marked');
   assert.equal(detail(0).dataset.estimate, 'within');
   assert.equal(detail(0).title, 'Typical: mean of 5 earlier successful runs · expected end 2026-10-17 17:25:00');
   assert.equal(detail(1).dataset.estimate, 'over');
-  assert.equal(detail(2).textContent, nb('Elapsed: 10 min 00 s'));
+  assert.equal(detail(2).textContent, 'elapsed');
   assert.equal(detail(2).dataset.estimate, undefined);
   for (const index of [0, 1, 2]) assert.doesNotMatch(dom.body.children[index].children[5].textContent, /%/);
   // A refresh that changes only the estimate redraws the cell; an ended row shows its duration without a comparison.
   rows = [estimateItem('3', { estimate: estimate({ duration_seconds: 300 }) }), estimateItem('2', { status: { code: 7, name: 'succeeded' },
     ended_at: wireTime, duration_seconds: 1800, elapsed_seconds: 1800, estimate: null }), estimateItem('1', { estimate: null })];
   await view.apply(defaultSelection(estimateSettings), { restore: true });
-  assert.equal(detail(0).textContent, nb('Elapsed: 10 min 00 s · typical 5 min 00 s'));
+  assert.equal(detail(0).textContent, nb('elapsed · typical 5 min 00 s'));
+  assert.deepEqual([0, 1, 2].map(marked), ['', undefined, undefined]);
   assert.equal(detail(0).dataset.estimate, 'over');
   assert.equal(dom.body.children[1].children[5].textContent, '30 min 00 s');
+  // Without a recorded end a run that is no longer in progress keeps the dash, also when only its status changes.
+  for (const [code, name] of [[4, 'failed'], [99, 'unknown']]) {
+    rows = [estimateItem('3', { estimate: estimate({ duration_seconds: 300 }), status: { code, name } }), rows[1], rows[2]];
+    await view.apply(defaultSelection(estimateSettings), { restore: true });
+    assert.equal(lead(0), '—');
+    assert.equal(detail(0).textContent, nb('elapsed 10 min 00 s · typical 5 min 00 s'));
+    assert.equal(marked(0), undefined);
+    assert.equal(detail(0).dataset.estimate, 'within', 'the second line loses its colour with the edge');
+  }
+});
+
+test('the Failed count is marked above zero only', async t => {
+  const dom = overviewDOM();
+  let failed = 1;
+  const view = mountOverview(dom.root, { metadata: failedSettings, appBase: '/app/', api: { get: async resource =>
+    resource === 'executions' ? failedPage([failedItem('1', 7, 'Probe.dtsx')])
+      : { ...failedSummary(), data: { total: failed + 1, by_status: failedSettings.execution_statuses
+        .map(({ code, name }) => ({ code, name, count: { 4: failed, 7: 1 }[code] ?? 0 })) } } } });
+  t.after(() => view.dispose());
+  const level = key => dom.root.querySelector(`[data-count="${key}"]`).getAttribute('data-level');
+  await view.apply(defaultSelection(failedSettings));
+  assert.deepEqual(['total', 'succeeded', 'failed'].map(level), [null, null, 'error']);
+  failed = 0;
+  await view.apply(defaultSelection(failedSettings), { restore: true });
+  assert.equal(level('failed'), null);
+});
+
+test('tables: statuses and results share one badge, a success included, and the result column stays in view while a wider table scrolls', async () => {
+  const sheet = await loadStylesheet();
+  for (const [badge, success, background] of [['.status-badge', '[data-status="7"]', 'var(--sd-tone-soft)'],
+    ['.result-badge', '[data-result="0"]', 'var(--sd-success-soft)']]) {
+    for (const [property, value] of [['font-size', 'var(--sd-font-xs)'], ['font-weight', '600'],
+      ['border-radius', 'var(--sd-radius-small)'], ['background', background]]) {
+      await expectStyle(assert, sheet, [badge, `${badge}${success}`, `td > ${badge}${success}`], property, value);
+    }
+  }
+  const pinned = sheet.setting('position', value => value === 'sticky').filter(({ selector }) => selector.includes(':last-child'));
+  assert.equal(pinned.length, 1);
+  assert.match(pinned[0].selector, /\.table-scroll:not\(\[data-fits\]\)/, 'only where the table does not fit');
+  for (const table of ['execution', 'history', 'executables']) assert.ok(pinned[0].selector.includes(`[data-${table}-table]`), table);
+  // table-viewport.js measures that width.
+  assert.equal(sheet.setting('scroll-padding-inline-end').length, 1);
+  assert.equal(sheet.setting('scroll-padding-inline-end', value => value === 'var(--sd-pinned-width)').length, 1);
 });
 
 const settle = async () => { for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setImmediate(resolve)); };

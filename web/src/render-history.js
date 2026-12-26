@@ -1,4 +1,4 @@
-import { formatCode } from './display.js';
+import { formatCode, inProgress, overrun } from './display.js';
 import { executionHref } from './detail-navigation.js';
 import { mountHistoryChart } from './render-history-chart.js';
 import { allHistoryStatuses, historySorts } from './history.js';
@@ -147,23 +147,26 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
         rows.set(id, row);
       }
       text(row.badge, formatCode(item.status));
-      row.badge.dataset.status = String(item.status.code);
+      row.node.dataset.status = row.badge.dataset.status = String(item.status.code);
+      if (overrun(item)) row.node.dataset.overrun = ''; else delete row.node.dataset.overrun;
       for (const key of ['created_at', 'started_at', 'ended_at']) time(row.times[key], item[key],
         key === 'created_at' ? null : item.created_at);
-      text(row.duration, display.duration(item.duration_seconds));
+      // A run in progress shows its elapsed time, named as such.
+      // No-break spaces keep each part whole, so a narrow column breaks only between them.
+      const active = inProgress(item), whole = part => part.replaceAll(' ', '\u00a0');
+      text(row.duration, whole(display.duration(active ? item.elapsed_seconds : item.duration_seconds)));
       row.elapsed.hidden = item.ended_at !== null || item.elapsed_seconds === null;
-      text(row.elapsed, row.elapsed.hidden ? '' : ` · elapsed ${display.duration(item.elapsed_seconds)}`);
-      // Running rows need the expected end; ended rows need how far the actual run was from the estimate.
-      const ended = item.ended_at !== null;
-      const change = ended && item.estimate !== null && item.duration_seconds !== null && item.estimate.duration_seconds > 0
+      text(row.elapsed, row.elapsed.hidden ? '' : active ? ' elapsed' : ` · ${whole(`elapsed ${display.duration(item.elapsed_seconds)}`)}`);
+      // Rows in progress need the expected end; the others need how far the actual run was from the estimate.
+      const change = !active && item.estimate !== null && item.duration_seconds !== null && item.estimate.duration_seconds > 0
         ? (item.duration_seconds - item.estimate.duration_seconds) / item.estimate.duration_seconds * 100 : null;
       text(row.estimate, item.estimate === null ? 'Unavailable'
-        : `${display.duration(item.estimate.duration_seconds)}${ended ? '' : ' · ends '}`);
+        : `${whole(display.duration(item.estimate.duration_seconds))}${active ? ' · ends\u00a0' : ''}`);
       row.samples.hidden = item.estimate === null;
-      row.end.hidden = item.estimate === null || ended;
-      if (ended) { row.end.replaceChildren(); row.end.removeAttribute('data-time'); }
+      row.end.hidden = item.estimate === null || !active;
+      if (!active) { row.end.replaceChildren(); row.end.removeAttribute('data-time'); }
       else time(row.end, item.estimate?.ended_at ?? null, item.created_at, false);
-      text(row.samples, item.estimate === null ? '' : ` · avg of ${display.count(item.estimate.sample_count)}`);
+      text(row.samples, item.estimate === null ? '' : ` · ${whole(`avg of ${display.count(item.estimate.sample_count)}`)}`);
       const rounded = change === null ? null : Math.round(change);
       text(row.deviation, rounded === null ? '' : ` · ${rounded > 0 ? '+' : rounded < 0 ? '−' : ''}${Math.abs(rounded)}%`);
       row.deviation.hidden = rounded === null;
@@ -171,7 +174,7 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       row.deviation.dataset.level = rounded !== null && rounded >= 50 ? 'warning' : 'quiet';
       const estimateCell = row.estimate.parentElement;
       const estimatedEnd = item.estimate && display.timestamp(item.estimate.ended_at);
-      if (estimatedEnd && (ended || row.end.textContent !== estimatedEnd)) {
+      if (estimatedEnd && (!active || row.end.textContent !== estimatedEnd)) {
         estimateCell.setAttribute('title', `Estimated end ${estimatedEnd}`);
       } else estimateCell.removeAttribute('title');
       return row;

@@ -184,7 +184,9 @@ th, td {
   vertical-align: middle;
 }
 
-td { color: var(--sd-text); }
+/* One text size and line height in every table; a second line in a cell is tighter. */
+td { color: var(--sd-text); font-size: var(--sd-font-s); line-height: 1.4; }
+td .cell-detail { line-height: 1.25; }
 
 th {
   background: var(--sd-subtle);
@@ -633,6 +635,8 @@ main {
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }
+/* The Failed count above zero. */
+.summary-card strong[data-level="error"] { color: var(--sd-error); }
 .summary-card strong[data-empty="true"] { position: relative; width: 1.2em; height: 1.25em; }
 .summary-card strong[data-empty="true"]::after {
   content: ""; position: absolute; inset-inline: 0; top: calc(50% - 1px); border-top: 2px solid var(--sd-secondary);
@@ -658,7 +662,6 @@ main {
 
 .id-cell, .time-cell, td.number-cell {
   font-variant-numeric: tabular-nums;
-  font-size: var(--sd-font-s);
   font-weight: 400;
 }
 .id-cell { font-weight: 500; }
@@ -678,19 +681,23 @@ main {
 .time-cell { min-width: 10rem; }
 .number-cell { text-align: right; }
 .number-cell[data-level="quiet"] { color: var(--sd-secondary); font-weight: 400; }
-.number-cell[data-level="warning"] { color: var(--sd-warning); font-weight: 600; }
+/* Only an error count is bold: warnings are common on runs that succeed. */
+.number-cell[data-level="warning"] { color: var(--sd-warning); }
 .number-cell[data-level="error"] { color: var(--sd-error); font-weight: 600; }
 /* Count links keep the level colour; underline on hover/focus still marks them as links. */
 .number-cell[data-level] a { color: inherit; }
-[data-execution-table] td { font-size: var(--sd-font-s); line-height: 1.4; }
-[data-execution-table] .cell-detail { font-size: var(--sd-font-2xs); line-height: 1.25; }
+[data-execution-table] .cell-detail { font-size: var(--sd-font-2xs); }
 [data-execution-table] .time-cell { white-space: nowrap; }
 [data-execution-table] .count-cell { width: 4.4rem; min-width: 4.4rem; max-width: 4.4rem; overflow-wrap: anywhere; }
-/* A running row that has passed its typical duration. */
-[data-execution-table] .cell-detail[data-estimate="over"] { color: var(--sd-warning); font-weight: 600; }
-/* A changed row flashes once; two identical animations let a second change restart it. */
-@keyframes sd-row-change-a { from { background: var(--sd-action-soft); } to { background: transparent; } }
-@keyframes sd-row-change-b { from { background: var(--sd-action-soft); } to { background: transparent; } }
+/* A running row past its typical duration: its elapsed time in the Duration column (the sixth here, the fifth in
+   History) and an edge marker. */
+[data-execution-table] tr[data-overrun] > td:nth-child(6), [data-history-table] tr[data-overrun] > td:nth-child(5) {
+  color: var(--sd-warning); font-weight: 600;
+}
+[data-execution-table] .cell-detail[data-estimate="over"] { color: var(--sd-warning); }
+/* A changed row flashes once and fades to its own background; two identical animations let a second change restart it. */
+@keyframes sd-row-change-a { from { background: var(--sd-action-soft); } }
+@keyframes sd-row-change-b { from { background: var(--sd-action-soft); } }
 [data-execution-table] tr[data-changed="0"] { animation: sd-row-change-a 2s ease-out; }
 [data-execution-table] tr[data-changed="1"] { animation: sd-row-change-b 2s ease-out; }
 @media (prefers-reduced-motion: reduce) {
@@ -698,9 +705,21 @@ main {
 }
 /* Failed rows carry an edge marker besides the status text. An inset shadow takes no table width;
    forced-colors mode drops shadows, so it gets a real border instead. */
-[data-execution-table] tr:is([data-status="4"], [data-status="6"]) > td:first-child { box-shadow: inset 3px 0 var(--sd-status-failed); }
+:is([data-execution-table], [data-history-table]) tr[data-overrun] > td:first-child { box-shadow: inset 3px 0 var(--sd-warning); }
+:is([data-execution-table], [data-history-table]) tr:is([data-status="4"], [data-status="6"]) > td:first-child { box-shadow: inset 3px 0 var(--sd-status-failed); }
 @media (forced-colors: active) {
-  [data-execution-table] tr:is([data-status="4"], [data-status="6"]) > td:first-child { border-left: 3px solid CanvasText; }
+  :is([data-execution-table], [data-history-table]) tr:is([data-status="4"], [data-status="6"]) > td:first-child { border-left: 3px solid CanvasText; }
+}
+/* The result, the last column, stays at the region's edge while a table wider than its region scrolls beneath it.
+   The cell takes its row's background, which :where() lets the hover, current and changed rows set. table-viewport.js
+   sets the pinned width, and the scroll padding keeps a focused link out from under it. */
+.table-scroll:not([data-fits]):has(> :is([data-execution-table], [data-history-table], [data-executables-table])) {
+  scroll-padding-inline-end: var(--sd-pinned-width);
+  & tr:not(:has(> .empty-state)) > :last-child { position: sticky; inset-inline-end: 0; box-shadow: inset 1px 0 var(--sd-border); }
+  & td:last-child:not(.empty-state) { background: inherit; }
+}
+:where(.table-scroll:not([data-fits])) > :where([data-execution-table], [data-history-table], [data-executables-table]) > :where(tbody) > :where(tr) {
+  background: var(--sd-surface);
 }
 
 /* Sortable column headers in the overview and detail tables. A sort button reaches into the cell's block padding, so
@@ -717,18 +736,17 @@ main {
   &[aria-sort] button:not(.info-trigger)::after { opacity: 1; }
 }
 
-.status-badge {
+/* One badge for the status of an execution and the result of a step. */
+.status-badge, .result-badge {
   display: inline-block;
   padding: 0.1333rem 0.4667rem;
   border-radius: var(--sd-radius-small);
   font-size: var(--sd-font-xs);
   font-weight: 600;
   white-space: nowrap;
-  background: var(--sd-tone-soft);
-  color: var(--sd-tone);
 }
-
-.result-badge { display: inline-block; padding: 0.2rem 0.45rem; border-radius: 0.2rem; background: var(--sd-border); white-space: nowrap; }
+.status-badge { background: var(--sd-tone-soft); color: var(--sd-tone); }
+.result-badge { background: var(--sd-border); }
 .result-badge[data-result="0"] { background: var(--sd-success-soft); color: var(--sd-success); }
 .result-badge[data-result="1"] { background: var(--sd-error-soft); color: var(--sd-error); }
 .result-badge[data-result="3"] { background: var(--sd-warning-soft); color: var(--sd-warning); }
@@ -766,6 +784,9 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 .detail-fields dt, .detail-note { color: var(--sd-secondary); font-size: var(--sd-font-xs); }
 .detail-fields dd { min-width: 0; overflow-wrap: anywhere; font-size: var(--sd-font-s); font-variant-numeric: tabular-nums; }
 .detail-fields time { white-space: nowrap; }
+/* A running execution shows how long it runs in place of an end and a duration, in amber past its typical duration. */
+[data-execution-detail][data-running] [data-ended-field] { display: none; }
+.detail-fields dd[data-level="warning"] { color: var(--sd-warning); font-weight: 600; }
 .event-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.8rem; margin-top: 0.5rem; font-size: var(--sd-font-xs); }
 .event-counts a[data-level="quiet"] { color: var(--sd-secondary); }
 .event-counts a[data-level="error"] { color: var(--sd-error); }
@@ -1157,18 +1178,24 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 
 /* ---- History ---- */
 
+/* Where the table is short of room, a start or end with a date, an elapsed time and the estimate break between their
+   parts onto a second line. */
 [data-history-table] {
-  min-width: 72rem; table-layout: auto;
-  & col:nth-child(1) { width: 17%; }
-  & col:nth-child(2) { width: 17%; }
-  & col:nth-child(3), & col:nth-child(4) { width: 12%; }
-  & col:nth-child(5) { width: 10%; }
-  & col:nth-child(6) { width: 20%; }
-  & col:nth-child(7) { width: 12%; }
+  min-width: 58rem; table-layout: auto;
+  /* The execution and the estimate take the spare width; the other columns are as wide as their content. */
+  & col:not(:nth-child(1), :nth-child(6)) { width: 1%; }
   & th, & td { white-space: nowrap; }
-  & .status-badge { font-size: var(--sd-font-2xs); }
+  & td:nth-child(n + 3):nth-child(-n + 6) { white-space: normal; }
+  & td:nth-child(6) { min-width: 11rem; }
   & tr[data-current="true"] { background: var(--sd-action-soft); }
   & tr[data-current="true"] td:first-child { box-shadow: inset 3px 0 var(--sd-action); }
+}
+/* With no rows to size them, they take their usual populated width instead of bunching. */
+[data-history-table]:has(> tbody > tr > .empty-state) > colgroup > col {
+  &:nth-child(2) { width: 10.3rem; }
+  &:is(:nth-child(3), :nth-child(4)) { width: 4.9rem; }
+  &:nth-child(5) { width: 5.7rem; }
+  &:nth-child(7) { width: 6rem; }
 }
 .current-execution { display: inline; font-size: 0.75rem; font-weight: 600; color: var(--sd-action); }
 /* Standalone History: scope form. */
@@ -1177,7 +1204,8 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 .history-field { position: relative; }
 .history-match-label { display: flex; align-items: center; gap: 0.2rem; }
 .history-scope input, .history-scope select { width: 100%; }
-.history-identity { display: block; font-size: var(--sd-font-2xs); overflow-wrap: anywhere; max-width: 24rem; }
+/* On one line up to 24rem, then wrapped inside it. */
+.history-identity { display: block; width: max-content; max-width: 24rem; font-size: var(--sd-font-2xs); overflow-wrap: break-word; white-space: normal; }
 /* History: deviation from the estimate, chart scope and mixed-package note. */
 .deviation[data-level="warning"] { color: var(--sd-warning); font-weight: 600; }
 .chart-mixed { display: block; margin: 0.3rem 0 0; white-space: normal; color: var(--sd-warning); }
@@ -1287,9 +1315,7 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   /* Auto-width name/estimate columns absorb the spare space; other columns keep their content width. */
   [data-execution-table] th:not(:nth-child(2), :nth-child(3), .count-cell) { width: 1%; }
   [data-execution-table] .time-cell { min-width: 0; max-width: 11.5rem; }
-  [data-execution-table] td.number-cell:not(.count-cell), [data-history-table] td:nth-child(5) { white-space: nowrap; }
-  [data-history-table] col:is(:nth-child(1), :nth-child(6)) { width: auto; }
-  [data-history-table] col:not(:nth-child(1), :nth-child(6)) { width: 1%; }
+  [data-execution-table] td.number-cell:not(.count-cell), [data-history-table] td:nth-child(n + 3):nth-child(-n + 5) { white-space: nowrap; }
   [data-history-table] :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(4)) { max-width: 11.5rem; }
   /* With no rows to size them, content-width columns take their usual populated width instead of bunching. */
   [data-execution-table]:has(> tbody > tr > .empty-state) > thead th {
@@ -1298,12 +1324,6 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
     &:nth-child(5) { width: 4.6rem; }
     &:nth-child(6) { width: 5.4rem; }
     &:nth-child(9) { width: 6.3rem; }
-  }
-  [data-history-table]:has(> tbody > tr > .empty-state) > colgroup > col {
-    &:nth-child(2) { width: 10.3rem; }
-    &:is(:nth-child(3), :nth-child(4)) { width: 4.9rem; }
-    &:nth-child(5) { width: 5.7rem; }
-    &:nth-child(7) { width: 6rem; }
   }
 }
 /* Up to wide screens. */

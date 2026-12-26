@@ -1,4 +1,4 @@
-import { createDisplay, errorLabel, formatCode, formatId, refreshStatus } from './display.js';
+import { createDisplay, errorLabel, formatCode, formatId, inProgress, overrun, refreshStatus } from './display.js';
 import { executionHref } from './detail-navigation.js';
 import { createOverview } from './overview.js';
 import { SelectionError, selectionSearch } from './selection.js';
@@ -189,18 +189,22 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
           cell.replaceChildren(time(item[key], key === 'started_at' ? item.created_at : null));
         }
       }
-      if (!previous || ['duration_seconds', 'elapsed_seconds', 'ended_at'].some((key) => previous[key] !== item[key])
+      if (overrun(item)) row.dataset.overrun = ''; else delete row.dataset.overrun;
+      if (!previous || previous.status?.code !== item.status?.code
+          || ['duration_seconds', 'elapsed_seconds', 'ended_at'].some((key) => previous[key] !== item[key])
           || JSON.stringify(previous.estimate) !== JSON.stringify(item.estimate)) {
-        duration.replaceChildren(document.createTextNode(display.duration(item.duration_seconds)));
+        const active = inProgress(item);
+        duration.replaceChildren(document.createTextNode(display.duration(active ? item.elapsed_seconds : item.duration_seconds)));
         if (item.ended_at === null && item.elapsed_seconds !== null) {
-          // Elapsed beside the typical duration of earlier successful runs, never a percentage.
+          // A run in progress leads with its elapsed time, named as such below beside the typical duration of
+          // earlier successful runs, never a percentage.
           // No-break spaces keep each part whole, so a narrow column wraps only between them.
           const estimate = item.estimate, whole = part => part.replaceAll(' ', '\u00a0');
-          const detail = element('span', [`Elapsed: ${display.duration(item.elapsed_seconds)}`,
+          const detail = element('span', [active ? 'elapsed' : `elapsed ${display.duration(item.elapsed_seconds)}`,
             ...(estimate ? [`typical ${display.duration(estimate.duration_seconds)}`] : [])].map(whole).join(' · '),
           'cell-detail');
           if (estimate) {
-            detail.dataset.estimate = item.elapsed_seconds > estimate.duration_seconds ? 'over' : 'within';
+            detail.dataset.estimate = overrun(item) ? 'over' : 'within';
             detail.title = `Typical: mean of ${display.count(estimate.sample_count)} earlier successful runs`
               + ` · expected end ${display.timestamp(estimate.ended_at)}`;
           }
@@ -311,6 +315,7 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
       if (values) node.textContent = display.count(values[key]);
       else if (node.getAttribute('data-empty') !== 'true') node.replaceChildren(element('span', 'Not loaded', 'visually-hidden'));
       node.setAttribute('data-empty', String(!values));
+      if (key === 'failed' && values?.failed > 0) node.setAttribute('data-level', 'error'); else node.removeAttribute('data-level');
       const link = cardLinks[key];
       const available = summaryAvailable && (key === 'total' || statusSets[key].length > 0);
       link.setAttribute('aria-disabled', String(!available));

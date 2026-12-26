@@ -124,7 +124,7 @@ test('settings failure leaves detail unfetched; keyboard retry loads it after su
   dispose();
 });
 
-test('safe detail failure and retry expose only validated correlation; active timing is labeled separately', async t => {
+test('safe detail failure and retry expose only validated correlation; an unknown status without an end is not running', async t => {
   const dom = detailDOM();
   let attempts = 0;
   const response = detailResponse();
@@ -149,8 +149,11 @@ test('safe detail failure and retry expose only validated correlation; active ti
   await settle();
   assert.equal(attempts, 2);
   assert.equal(dom.get('execution-detail').hidden, false);
-  assert.equal(dom.get('active-elapsed').hidden, false);
+  // Running for and Typical run belong to a run in progress; an unknown status is not taken for one.
+  assert.equal(dom.get('active-elapsed').hidden, true);
   assert.equal(dom.field('duration').textContent, '—');
+  assert.equal(dom.field('ended').textContent, '—');
+  assert.equal(dom.get('execution-detail').dataset.running, undefined);
   assert.equal(dom.field('status').dataset.status, 'unknown');
   assert.ok(!dom.get('detail-status').title.includes(requestId));
   dispose();
@@ -522,15 +525,37 @@ test('the summary shows Typical run only while active with an estimate, and hide
   await settle();
   assert.equal(dom.get('active-elapsed').hidden, false);
   assert.equal(dom.get('active-estimate').hidden, false);
+  assert.equal(dom.get('execution-detail').dataset.running, '', 'Ended and Duration give way to the running time');
+  assert.equal(dom.field('elapsed').dataset.level, undefined, 'within the typical duration');
   assert.equal(dom.field('estimate').textContent, nb('25 min 00 s') + ' · ' + nb('ends 17:25:00') + ' · ' + nb('avg of 5'));
   assert.equal(dom.field('estimate').title, 'Mean of 5 earlier successful runs · expected end 2026-10-17T16:25:00.0000000Z');
   assert.doesNotMatch(dom.field('estimate').textContent, /%/);
+  const late = running(estimate({ duration_seconds: 1 }));
+  late.data.elapsed_seconds = 2;
+  current = late;
+  dom.get('detail-refresh').dispatchEvent(new Event('click'));
+  await settle(); await settle();
+  assert.equal(dom.field('elapsed').dataset.level, 'warning', 'past the typical duration');
+  // Only the status changes: every sign of a running execution goes, and comes back with a status in progress.
+  for (const [code, name, shown] of [[4, 'failed', false], [8, 'stopping', true], [6, 'halted', false], [7, 'succeeded', false],
+    [2, 'running', true], [99, 'unknown', false]]) {
+    current = structuredClone(late);
+    current.data.status = { code, name };
+    dom.get('detail-refresh').dispatchEvent(new Event('click'));
+    await settle(); await settle();
+    assert.equal(dom.get('active-elapsed').hidden, !shown, name);
+    assert.equal(dom.get('active-estimate').hidden, !shown, name);
+    assert.equal(dom.get('execution-detail').dataset.running, shown ? '' : undefined, name);
+    assert.equal(dom.field('elapsed').dataset.level, shown ? 'warning' : undefined, name);
+  }
   for (const [response, elapsedHidden] of [[responses[1], false], [responses[2], true]]) {
     current = response;
     dom.get('detail-refresh').dispatchEvent(new Event('click'));
     await settle(); await settle();
     assert.equal(dom.get('active-elapsed').hidden, elapsedHidden);
     assert.equal(dom.get('active-estimate').hidden, true);
+    assert.equal(dom.get('execution-detail').dataset.running, elapsedHidden ? undefined : '');
+    assert.equal(dom.field('elapsed').dataset.level, undefined);
     assert.equal(dom.field('estimate').title, '');
   }
 });

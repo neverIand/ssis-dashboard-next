@@ -1,4 +1,5 @@
-// Fit sticky headers to the viewport; reveal a new page only after an explicit paging action.
+// Fit sticky headers to the viewport, keep a focused control clear of a pinned last column, and reveal a new page only
+// after an explicit paging action.
 export function mountTableViewport(table, scroll, toolbar) {
   const window = table.ownerDocument.defaultView;
   let page = null, pending = null, revealPage = null;
@@ -8,6 +9,21 @@ export function mountTableViewport(table, scroll, toolbar) {
     const fits = table.getBoundingClientRect().width <= scroll.clientWidth + 0.5;
     if (fits) scroll.dataset.fits = ''; else delete scroll.dataset.fits;
     if (toolbar) scroll.style.setProperty?.('--sd-list-toolbar-height', `${toolbar.getBoundingClientRect().height}px`);
+    clearPinned(fits);
+  }
+  // The stylesheet pins the last column of some tables that do not fit. Its width goes to the scroll padding, with
+  // room for a focus outline, so that moving the focus scrolls clear of it. A refresh can widen the column over the
+  // control that has the focus: then the region scrolls by what is covered, and otherwise stays where it is.
+  function clearPinned(fits) {
+    const last = fits ? null : [...(table.tHead?.rows?.[0]?.cells ?? [])].at(-1);
+    const pinned = last && window.getComputedStyle(last).position === 'sticky' ? last.getBoundingClientRect() : null;
+    if (!pinned) { scroll.style.removeProperty?.('--sd-pinned-width'); return; }
+    const gap = 8;
+    scroll.style.setProperty?.('--sd-pinned-width', `${pinned.width + gap}px`);
+    const focused = table.ownerDocument.activeElement;
+    if (!table.contains(focused) || focused.closest('th, td')?.nextElementSibling === null) return;
+    const box = focused.getBoundingClientRect(), covered = box.right + gap - pinned.left;
+    if (covered > 0 && box.left < pinned.right) scroll.scrollLeft += covered;
   }
   function reveal() {
     const header = table.querySelector('thead')?.getBoundingClientRect();
@@ -49,7 +65,7 @@ export function mountTableViewport(table, scroll, toolbar) {
       delete scroll.dataset.stickyTable;
       delete scroll.dataset.fits;
       if (toolbar) delete toolbar.dataset.stickyToolbar;
-      scroll.style.removeProperty?.('--sd-list-toolbar-height');
+      for (const name of ['--sd-list-toolbar-height', '--sd-pinned-width']) scroll.style.removeProperty?.(name);
       page = pending = revealPage = null;
     },
   };

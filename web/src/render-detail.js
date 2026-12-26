@@ -1,4 +1,4 @@
-import { createDisplay, errorLabel, observationTitle, refreshStatus } from './display.js';
+import { createDisplay, errorLabel, inProgress, observationTitle, overrun, refreshStatus } from './display.js';
 import { transient } from './api.js';
 import { createDetailLoader, detailFields } from './detail.js';
 import { readOverviewReturn, readDetailFragment, detailFragment, detailTabs } from './detail-navigation.js';
@@ -222,6 +222,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
           else { field.removeAttribute('datetime'); field.removeAttribute('title'); }
           if (key === 'estimate') field.title = data.estimate === null ? '' : `Mean of ${display.count(
             data.estimate.sample_count)} earlier successful runs · expected end ${data.estimate.ended_at}`;
+          if (key === 'elapsed') { if (overrun(data)) field.dataset.level = 'warning'; else delete field.dataset.level; }
           if (key === 'status') field.dataset.status = data.status.name === 'unknown' ? 'unknown' : String(data.status.code);
           if (key in data.event_counts) field.dataset.level =
             data.event_counts[key] === 0 ? 'quiet' : key === 'errors' ? 'error' : key === 'all' ? 'normal' : 'warning';
@@ -233,9 +234,11 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
         badge.hidden = titleId.hidden = false;
         // Tabs name the package, run and status, and follow status changes on refresh.
         document.title = `${data.package_name} #${executionId} · ${values.status} · SSIS Dashboard`;
-        elapsed.hidden = data.started_at === null || data.ended_at !== null;
-        // The typical duration and expected end of an active run; never a completion percentage.
+        // The running time, typical duration and expected end of a run in progress; never a completion percentage.
+        // Any other run without a recorded end shows Ended and Duration as missing.
+        elapsed.hidden = !inProgress(data);
         estimate.hidden = elapsed.hidden || data.estimate === null;
+        if (elapsed.hidden) delete content.dataset.running; else content.dataset.running = '';
         content.hidden = false;
       }
       rendered = state.response;

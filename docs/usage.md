@@ -45,7 +45,8 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 ### Table
 
 - Folder and project links in a row apply that row's exact scope.
-- `—` means missing, while 0 is a real zero. Elapsed time for a running execution is labelled separately from an actual duration.
+- `—` means missing, while 0 is a real zero. A running execution shows its elapsed time in the Duration column, labelled "elapsed", with the typical duration beside it when there is one. Past the typical duration the time is amber and the row has an amber edge; a failed row has a red one.
+- Where the table is wider than the page, the status stays in view at the right while the rest scrolls. The History table and the Executables tab do the same.
 - Column headers order the whole result on the server, not just the page. A faint ↕ marks a column that sorts; the sorted one shows ↑ or ↓. There is no page count. A page link that has expired starts again at page one, with a notice.
 - If the counts fail but the list does not, the rows stay. Denied access clears both.
 
@@ -143,7 +144,7 @@ The Tree tab draws the recorded executables of the execution as a diagram.
 ### History tab
 
 - The History tab shows every creation date for the execution's exact folder, project and entry package, independently of the Overview's dates. All known statuses are selected. **Custom…** applies when you press Done, click outside or tab out; Escape cancels, and an empty status choice is refused. **Reset** appears when the applied statuses match none of the presets; it selects all statuses.
-- An estimate is the mean duration of up to five visible successful runs of that package, the latest to end among those that ended no later than this one started; "avg of N" is their number, and an ended row shows how far its duration is from it when both are known. There is none without a start or an earlier run to use, when the mean is zero, or when the estimated end is out of range. It can change as visibility or retention changes, and active elapsed time is never shown as a duration.
+- An estimate is the mean duration of up to five visible successful runs of that package, the latest to end among those that ended no later than this one started; "avg of N" is their number, and an ended row shows how far its duration is from it when both are known. There is none without a start or an earlier run to use, when the mean is zero, or when the estimated end is out of range. It can change as visibility or retention changes, and active elapsed time is always labelled "elapsed". A running row past its estimate is marked in amber, as in the Overview.
 - History opens newest first by execution ID. Every column header except **Estimate** orders by its column (**Status** by its code); the first press puts the newest, latest or longest first (**Status** the lowest code) and a second press reverses it. Missing starts, ends and durations come last in either direction, and rows that tie go by execution ID. The History page orders the same way, and its links keep the order.
 
 ### Return to the Overview

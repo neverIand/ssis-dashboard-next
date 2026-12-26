@@ -1,6 +1,12 @@
 import { repeatedTimeOffset } from './time-range.js';
 
 const missing = '—';
+
+// Running or stopping, with a start and no end. A run with another status and no recorded end is not "in progress",
+// however long ago it started.
+export const inProgress = item => item.ended_at === null && item.elapsed_seconds !== null && [2, 8].includes(item.status?.code);
+// Past the typical duration of earlier successful runs.
+export const overrun = item => inProgress(item) && Boolean(item.estimate) && item.elapsed_seconds > item.estimate.duration_seconds;
 const timestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}Z$/;
 
 export function formatId(value) {

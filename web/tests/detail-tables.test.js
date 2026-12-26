@@ -349,16 +349,17 @@ test('table cells share one padding, the tables keep their column widths, and Hi
     events: [[34, 'rem'], '15%', '22%', '63%'],
     parameters: [[42, 'rem'], '22%', '12%', '14%', '30%', '22%'],
     overrides: [[28, 'rem'], '43%', '43%', '14%'],
-    history: [[72, 'rem'], '17%', '17%', '12%', '12%', '10%', '20%', '12%'],
+    history: [[58, 'rem'], undefined, '1%', '1%', '1%', '1%', undefined, '1%'],
   };
   for (const width of [420, 900, 1400]) {
     for (const [table, [[minimum, unit], ...widths]] of Object.entries(columns)) {
       await expectStyle(assert, sheet, `[data-${table}-table]`, 'min-width', `${minimum}${unit}`, { width });
       for (const [index, expected] of widths.entries()) {
-        const wide = table === 'history' && width >= 1066.72 ? ([0, 5].includes(index) ? 'auto' : '1%') : expected;
-        // History's wide query sizes every column but 1 and 6 through one :not() rule; name it for those columns.
-        const spare = table === 'history' && ![0, 5].includes(index) ? ['[data-history-table] col:not(:nth-child(1), :nth-child(6))'] : [];
-        await expectStyle(assert, sheet, [`[data-${table}-table] col:nth-child(${index + 1})`, ...spare], 'width', wide, { width });
+        // One :not() rule sizes every History column but the first and sixth, which take the spare width.
+        const spare = table === 'history' ? ['[data-history-table] col:not(:nth-child(1), :nth-child(6))'] : [];
+        const selector = `[data-${table}-table] col:nth-child(${index + 1})`;
+        if (expected === undefined) assert.equal(await sheet.get(selector, 'width', { width }), undefined, selector);
+        else await expectStyle(assert, sheet, [selector, ...spare], 'width', expected, { width });
       }
     }
   }
@@ -394,7 +395,18 @@ test('table cells share one padding, the tables keep their column widths, and Hi
     await expectStyle(assert, sheet, ['.chart-mixed', '.inline-notice'], 'white-space', 'normal', { width });
     await expectStyle(assert, sheet, '.inline-notice', 'white-space', 'nowrap', { width });
   }
-  await expectStyle(assert, sheet, '[data-history-table] .status-badge', 'font-size', 'var(--sd-font-2xs)');
+  // Every table has the same text size and line height; an estimate may take a second line.
+  for (const table of ['execution', 'events', 'executables', 'children', 'parameters', 'overrides', 'history']) {
+    const cells = [`[data-${table}-table] td`, ...(table === 'execution' ? [] : ['.detail-table td']), 'td'];
+    await expectStyle(assert, sheet, cells, 'font-size', 'var(--sd-font-s)');
+    await expectStyle(assert, sheet, cells, 'line-height', '1.4');
+  }
+  // Below 1067 px a dated start or end, an elapsed time and an estimate wrap; above, only the estimate does.
+  const td = '[data-history-table] td', wraps = `${td}:nth-child(n + 3):nth-child(-n + 6)`;
+  await expectStyle(assert, sheet, [td, wraps], 'white-space', 'normal', { width: 900 });
+  await expectStyle(assert, sheet, [td, wraps, `${td}:nth-child(n + 3):nth-child(-n + 5)`], 'white-space', 'nowrap', { width: 1400 });
+  await expectStyle(assert, sheet, [td, wraps], 'white-space', 'normal', { width: 1400 });
+  await expectStyle(assert, sheet, '[data-history-table] td:nth-child(6)', 'min-width', '11rem');
   await expectStyle(assert, sheet, '[data-history-table] tr[data-current="true"]', 'background', 'var(--sd-action-soft)');
   await expectStyle(assert, sheet, '[data-history-table] tr[data-current="true"] td:first-child', 'box-shadow', 'inset 3px 0 var(--sd-action)');
 });
