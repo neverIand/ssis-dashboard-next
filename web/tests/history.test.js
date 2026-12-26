@@ -219,7 +219,7 @@ test('history UI keeps actual and estimated timing separate, preserves lexical i
   assert.equal(first.children[3].textContent,'—');assert.match(first.children[5].textContent,/ends .* · avg of 5$/);
   assert.equal(first.children[5].children[1].children[0].getAttribute('datetime'),wireTime);assert.equal(first.children[0].children[0].href,'/ops/app/executions/3');
   assert.equal(dom.historyBody.children[1].children[5].children[0].textContent,'Unavailable');assert.equal(dom.get('history-custom').getAttribute('aria-pressed'),'false');
-  assert.match(dom.get('history-status').textContent,/3 executions on this page/);
+  assert.equal(dom.get('history-status').textContent,'Page 1 · 3 executions');
 });
 
 test('history estimate titles contain the additional estimated end and disappear when it is visible or unavailable', async t => {

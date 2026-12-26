@@ -219,6 +219,15 @@ test('event category applies immediately without committing search drafts; Enter
   assert.equal(dom.get('events-q').value, ''); assert.ok(run.calls.length > count);
 });
 
+test('an empty event table says when matching events were recorded without an event ID', async t => {
+  let meta = { has_unidentified_events: true, availability: 'unknown' };
+  const run = mounted(t, resource => Promise.resolve(resource.endsWith('/events') ? eventPage([], meta) : response(resource)));
+  await flush(); run.action('toggle'); await flush();
+  assert.equal(run.dom.eventBody.textContent, 'Matching events were recorded, but none has an event ID, so none can be listed.');
+  meta = { availability: 'unknown' }; run.dom.get('detail-refresh').dispatchEvent(new Event('click')); await flush();
+  assert.equal(run.dom.eventBody.textContent, 'No matching events. Some may not be recorded.');
+});
+
 test('keyed event rows keep literal text, expanded source/message and current focus/scroll across refresh', async t => {
   const pending = deferred(); let count = 0;
   const run = mounted(t, resource => resource.endsWith('/events') ? ++count === 1
@@ -226,7 +235,8 @@ test('keyed event rows keep literal text, expanded source/message and current fo
       { has_unidentified_events: true, availability: 'unknown' })) : pending.promise : Promise.resolve(response(resource)));
   await flush(); run.action('toggle'); await flush();
   const row = run.dom.eventBody.firstChild, message = row.children[2].children[1], source = row.children[1].children[1];
-  assert.match(row.textContent, /The server returned the first 16384 characters\./); assert.match(run.dom.get('events-status').textContent, /no public numeric ID/);
+  assert.match(row.textContent, /The server returned the first 16384 characters\./); assert.equal(run.dom.get('events-status').dataset.missing, '');
+  assert.match(run.dom.get('events-status').textContent, /^Page 1 · 2 events · Some matching events have no event ID and are not listed · /);
   assert.match(run.dom.eventBody.children[1].textContent, /\(empty\)/);
   message.open = source.open = true; source.firstChild.focus();
   run.dom.get('detail-refresh').dispatchEvent(new Event('click')); await flush();

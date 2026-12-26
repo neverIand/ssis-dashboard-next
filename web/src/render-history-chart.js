@@ -19,9 +19,9 @@ function buildHistoryChart(root, { metadata, remember = false, openExecution = n
   const document = root.ownerDocument, get = (key) => root.querySelector(`[data-history-chart-${key}]`);
   const toggle = get('toggle'), panel = get('panel'), svg = get('plot'), selectedText = get('selected'), scale = get('scale'),
     empty = get('empty');
-  const xAxis = get('x-axis'), yAxis = get('y-axis'), count = get('count'), mixed = get('mixed');
+  const xAxis = get('x-axis'), yAxis = get('y-axis'), mixed = get('mixed');
   // Checked before anything is mounted, so markup without one of them leaves no listener behind.
-  requireNodes('History chart', toggle, panel, svg, selectedText, scale, empty, xAxis, yAxis, count, mixed);
+  requireNodes('History chart', toggle, panel, svg, selectedText, scale, empty, xAxis, yAxis, mixed);
   const window = document.defaultView;
   const display = createDisplay({ timeZone: metadata.display_timezone }), rows = new Map();
   const reserveSpace = reserveLoadingSpace(panel);
@@ -40,7 +40,7 @@ function buildHistoryChart(root, { metadata, remember = false, openExecution = n
     svg.replaceChildren();
     xAxis.replaceChildren();
     yAxis.replaceChildren();
-    selectedText.textContent = selectedText.title = scale.textContent = count.textContent = '';
+    selectedText.textContent = selectedText.title = scale.textContent = '';
     empty.hidden = mixed.hidden = true;
     rendered = null;
   }
@@ -145,7 +145,6 @@ function buildHistoryChart(root, { metadata, remember = false, openExecution = n
       rows.delete(id);
     }
     scale.textContent = available ? 'Duration' : '';
-    count.textContent = `${display.count(data.length)} ${data.length === 1 ? 'run' : 'runs'} on this page`;
     // Bars from different packages are not comparable; say so instead of implying one trend.
     const identities = new Set(data.map(item => JSON.stringify([item.folder_name, item.project_name, item.package_name])));
     mixed.hidden = identities.size < 2;

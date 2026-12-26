@@ -105,6 +105,8 @@ function mountValueTable(root, { metadata, actions }, resource) {
       ['value_set', 'Value set'],
       ['runtime_override', 'Runtime override']
     ];
+    // Not shown for system parameters, which are set by the server, or beside Runtime override, which says more.
+    const flagged = (item, key) => item[key] && !(key === 'value_set' && (item.runtime_override || item.object_type.name === 'system'));
     function paintRow(item, row) {
       const id = item[identity];
       if (!row) {
@@ -118,12 +120,14 @@ function mountValueTable(root, { metadata, actions }, resource) {
         if (parameter) cells[2].append(type);
         cells[0].append(name);
         if (!parameter) cells[0].append(identityLabel);
+        const shown = element('span'), told = element('span', undefined, 'visually-hidden');
         const preview = element('p', undefined, 'value-preview'), truncated = element('p', undefined, 'cell-detail');
         const value = element('details', undefined, 'row-disclosure'), valueSummary = element('summary'), full = element('p', undefined,
           'value-body bounded-detail');
         full.tabIndex = 0;
         full.setAttribute('role', 'region');
         full.setAttribute('aria-label', 'Full value');
+        preview.append(shown, told);
         valueSummary.append(element('span', 'View value', 'visually-hidden'));
         value.append(valueSummary, full);
         cells[valueColumn].append(preview, value, truncated);
@@ -156,6 +160,8 @@ function mountValueTable(root, { metadata, actions }, resource) {
           type,
           identity: identityLabel,
           preview,
+          shown,
+          told,
           truncated,
           value,
           full,
@@ -173,10 +179,10 @@ function mountValueTable(root, { metadata, actions }, resource) {
         text(row.type, item.sql_type === '' ? '(empty)' : item.sql_type);
         row.type.dataset.family = parameterTypeFamily(item.sql_type);
         for (const [key, label] of flags) {
-          text(row.values[key], item[key] ? label : '');
-          row.values[key].hidden = !item[key];
+          text(row.values[key], flagged(item, key) ? label : '');
+          row.values[key].hidden = !flagged(item, key);
         }
-        row.noFlags.hidden = flags.some(([key]) => item[key]);
+        row.noFlags.hidden = flags.some(([key]) => flagged(item, key));
         text(row.noFlags, row.noFlags.hidden ? '' : '—');
       } else {
         text(row.identity, `ID: ${formatId(id)}`);
@@ -184,12 +190,14 @@ function mountValueTable(root, { metadata, actions }, resource) {
         text(row.fullPath, item.property_path);
         text(row.cells[2], formatBoolean(item.sensitive));
       }
-      const value = item.redacted ? `Redacted (${item.redaction_reason})` : item.value === null ? 'NULL (unredacted)' : item.value === ''
+      const value = item.redacted ? `Redacted (${item.redaction_reason})` : item.value === null ? 'NULL' : item.value === ''
         ? '(empty)' : item.value;
       const clipped = clippedText(value, 160);
       const kind = item.redacted || item.value === null || item.value === '' ? 'marker' : 'raw';
       row.preview.dataset.valueKind = row.full.dataset.valueKind = kind;
-      text(row.preview, clipped ?? value);
+      text(row.shown, clipped ?? value);
+      // A stored text can read like a marker; its font and colour tell them apart on screen, these words to a screen reader.
+      text(row.told, item.redacted ? '' : item.value === null ? ' database null' : item.value === '' ? ' text of no characters' : '');
       // Clear old text when a value becomes redacted; hidden content is not a redaction boundary.
       text(row.full, item.redacted ? '' : item.value ?? '');
       row.value.hidden = item.redacted || item.value === null || clipped === null && !item.truncated;

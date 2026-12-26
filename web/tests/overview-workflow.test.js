@@ -103,7 +103,7 @@ test('Today longer than the maximum is not read: on a restored link and on a ref
   const late = rolling(t, { metadata: short, serverTime: '2026-10-17T13:00:00.1234567Z' });
   await late.owner.apply(parseSelection('?created=today', short));
   assert.equal(late.calls.length, 0);
-  assert.equal(late.state.error.message, 'Today is now longer than the 12-hour maximum. Choose another creation window.');
+  assert.equal(late.state.error.message, 'Today is now longer than the 12-hour maximum. Choose another period.');
 
   const run = rolling(t, { metadata: short, serverTime: '2026-10-17T11:59:00.1234567Z' });
   await run.owner.apply(parseSelection('?created=today', short));
@@ -149,7 +149,7 @@ test('a Today past the maximum offers no Retry or Refresh advice, only its way o
   await view.apply(parseSelection('?created=today', short));
   const status = dom.root.querySelector('[data-poll-status]');
   assert.equal(dom.root.querySelector('[data-list-retry]').hidden, true);
-  assert.match(status.title, /Today is now longer than the 12-hour maximum\. Choose another creation window\./);
+  assert.match(status.title, /Today is now longer than the 12-hour maximum\. Choose another period\./);
   assert.doesNotMatch(status.title, /Refresh/);
 });
 

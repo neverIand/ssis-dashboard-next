@@ -401,11 +401,23 @@ test('parameter UI renders literal types/flags and distinct redacted, NULL, empt
   const dom = screen(t, async resource => resource.endsWith('/values') ? parameterPage(rows) : response(resource));
   await flush(); assert.equal(dom.get('parameters-panel').hidden, true);
   dom.get('parameters-toggle').dispatchEvent(new Event('click')); await flush(); const text = dom.parameterBody.textContent;
-  for (const value of ['Decimal(18,4)', 'NULL (unredacted)', '(empty)', 'Redacted (sensitive)', 'Redacted (policy)', 'Unknown (32767)', 'Truncated to 16384 characters.']) assert.ok(text.includes(value));
+  for (const value of ['Decimal(18,4)', 'NULL', '(empty)', 'Redacted (sensitive)', 'Redacted (policy)', 'Unknown (32767)', 'Truncated to 16384 characters.']) assert.ok(text.includes(value));
   const first = dom.parameterBody.children[0]; assert.equal(first.children[0].children[0].textContent, rows[0].name);
   assert.equal(first.children[3].children[1].children[1].textContent, rows[0].value);
   assert.deepEqual(first.children[4].children[0].children.filter(node => !node.hidden).map(node => node.textContent), ['Required', 'Value set']);
   assert.equal(first.title, 'Parameter ID: 1'); assert.equal(first.children[0].children.length, 1);
+});
+
+test('Value set shows as the catalog reports it, except in the System scope and beside a runtime override', async t => {
+  const scope = (code, name) => ({ object_type: { code, name }, required: false });
+  const rows = [parameterRow('3', { ...scope(20, 'project'), runtime_override: true }), parameterRow('1', scope(30, 'package')),
+    parameterRow('2', { ...scope(30, 'package'), value_set: false }), parameterRow('4', scope(50, 'system')),
+    parameterRow('5', { ...scope(50, 'system'), runtime_override: true }), parameterRow('6', scope(32767, 'unknown'))];
+  const dom = screen(t, async resource => resource.endsWith('/values') ? parameterPage(rows) : response(resource));
+  await flush(); dom.get('parameters-toggle').dispatchEvent(new Event('click')); await flush();
+  const byId = new Map(dom.parameterBody.children.map(row => [row.dataset.parameterId,
+    row.children[4].firstChild.children.filter(node => !node.hidden).map(node => node.textContent)]));
+  assert.deepEqual(rows.map(row => byId.get(row.execution_parameter_id)), [['Runtime override'], ['Value set'], ['—'], ['—'], ['Runtime override'], ['Value set']]);
 });
 
 test('parameter type families retain exact known, unknown and empty labels in chips', async t => {
@@ -428,13 +440,16 @@ test('parameter type families retain exact known, unknown and empty labels in ch
 
 test('parameter rows expose scope hooks and mark values by state even when raw text resembles a marker', async t => {
   const rows = [parameterRow('6', { object_type: { code: 20, name: 'project' }, value: 'Redacted (sensitive)' }),
-    parameterRow('1', { value: 'NULL (unredacted)' }), parameterRow('2', { value: '(empty)' }),
+    parameterRow('1', { value: 'NULL' }), parameterRow('2', { value: '(empty)' }),
     parameterRow('3', { value: null }), parameterRow('4', { value: '' }),
     parameterRow('5', { value: null, sensitive: true, redacted: true, redaction_reason: 'sensitive' }),
     parameterRow('7', { object_type: { code: 50, name: 'system' }, value: null, redacted: true, redaction_reason: 'policy' }),
     parameterRow('8', { object_type: { code: 32767, name: 'unknown' }, value: '0' })];
   const dom = screen(t, async resource => resource.endsWith('/values') ? parameterPage(rows) : response(resource));
   await flush(); dom.get('parameters-toggle').dispatchEvent(new Event('click')); await flush();
+  // What is on view, and the words for a screen reader.
+  const shown = [['Redacted (sensitive)', ''], ['NULL', ''], ['(empty)', ''], ['NULL', ' database null'], ['(empty)', ' text of no characters'],
+    ['Redacted (sensitive)', ''], ['Redacted (policy)', ''], ['0', '']];
   rows.forEach((item, index) => {
     const row = dom.parameterBody.children[index], cell = row.children[3];
     assert.equal(row.dataset.scope, item.object_type.name);
@@ -443,6 +458,9 @@ test('parameter rows expose scope hooks and mark values by state even when raw t
     assert.equal(cell.children[0].dataset.valueKind, kind);
     assert.equal(cell.children[1].children[1].dataset.valueKind, kind);
     if (kind === 'marker') assert.equal(cell.children[1].children[1].textContent, '');
+    const told = cell.children[0].children[1];
+    assert.deepEqual(cell.children[0].children.map(node => node.textContent), shown[index]);
+    assert.deepEqual([told.className, Boolean(told.hidden), told.getAttribute('aria-hidden')], ['visually-hidden', false, null]);
   });
 });
 

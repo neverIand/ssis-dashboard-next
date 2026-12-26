@@ -123,9 +123,9 @@ export function refreshStatus(poll, ended = false) {
 }
 
 const streamReasons = { timeout: 'Live updates did not answer within 10 s', closed: 'Live updates closed',
-  stale: 'Change detection is starting or stale', invalid: 'Live updates sent an unexpected message',
+  stale: 'Live updates are not ready', invalid: 'Live updates sent an unexpected message',
   forbidden: 'Live updates are not permitted',
-  unsupported: 'Live updates need HTTPS or localhost and a browser with Web Locks and BroadcastChannel' };
+  unsupported: 'Live updates are unavailable in this browser or connection' };
 
 // The change stream's state for a status line (P5.3e), or null without a stream to show.
 export function streamStatus(stream) {

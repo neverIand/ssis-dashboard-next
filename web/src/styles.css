@@ -443,8 +443,8 @@ main {
 .table-toolbar > label, .table-toolbar > button, .pagination { flex: 0 0 auto; }
 .toolbar-meta { display: flex; align-items: center; flex: 1 1 12rem; gap: 0.4rem; min-width: 5rem; overflow: hidden; }
 .toolbar-meta > .inline-status { flex: 0 1 auto; margin: 0; }
-/* What is said of a package file is read in full. */
-.toolbar-meta > [data-file-status] { white-space: normal; overflow-wrap: anywhere; }
+/* What is said of a package file, and that recorded rows are missing, is read in full. */
+.toolbar-meta > :is([data-file-status], [data-missing]) { white-space: normal; overflow-wrap: anywhere; }
 /* A failed read gets its own full-width line under the controls instead of squeezing them. */
 .table-toolbar:has(> .toolbar-meta > .inline-status[data-error]) { flex-wrap: wrap; }
 .toolbar-meta:has(> .inline-status[data-error]) { order: 1; flex-basis: 100%; overflow: visible; }
@@ -758,8 +758,6 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 [data-events-table] tr[data-severity="warning"] .event-name { color: var(--sd-warning); font-weight: 600; }
 /* The title wraps anywhere, so beside a long state (an error before any data) it keeps at least 6rem. */
 .detail-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.5rem; min-inline-size: 6rem; }
-/* The ID and status badge sit on the heading's baseline, below its line-box centre; the tip follows them. */
-.detail-title .info-tip { align-self: center; translate: 0 0.36rem; }
 .detail-title h1 { min-width: 0; overflow-wrap: anywhere; }
 .detail-title > span { white-space: nowrap; }
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
@@ -800,6 +798,7 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 .event-search { flex: 1; min-width: 7rem; }
 [data-events-q] { width: 12rem; }
 .value-preview, .value-body { margin: 0; }
+.value-preview { position: relative; }
 :is(.value-preview, .value-body)[data-value-kind="raw"] { font-family: var(--sd-font-mono); }
 :is(.value-preview, .value-body)[data-value-kind="marker"] { color: var(--sd-secondary); }
 .type-chip {
@@ -1181,15 +1180,14 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 .history-identity { display: block; font-size: var(--sd-font-2xs); overflow-wrap: anywhere; max-width: 24rem; }
 /* History: deviation from the estimate, chart scope and mixed-package note. */
 .deviation[data-level="warning"] { color: var(--sd-warning); font-weight: 600; }
-.chart-count { margin-inline-start: auto; color: var(--sd-secondary); font-size: var(--sd-font-xs); text-align: end; }
 .chart-mixed { display: block; margin: 0.3rem 0 0; white-space: normal; color: var(--sd-warning); }
 [data-history-results][data-idle] :is(.table-toolbar, [data-history-chart-panel], [data-history-status-options]) { display: none; }
 
 /* ---- Charts ---- */
 
 .history-duration-chart, .timeline-panel { padding: 0.6rem; border-bottom: 1px solid var(--sd-border); }
-/* Where the legend does not fit on one row beside the count, it takes its own rows and the count moves below. */
-.chart-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
+/* The legend and its info tip. */
+.chart-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
 /* History plot series. They come before the chart frame rules: a zero-duration dot is also an actual-series
    element, and the frame's [data-zero] fill must win the equal-specificity tie. */
 .history-duration-plot [data-series="actual"] { fill: var(--sd-tone); }
@@ -1349,7 +1347,6 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   .scope-trigger { max-width: 100%; }
   [data-status-choices] { grid-template-columns: minmax(0, 1fr); }
   .detail-title h1 { flex-basis: 100%; }
-  .detail-title .info-tip { translate: none; }
   .history-choices { grid-template-columns: minmax(0, 1fr); }
   .parameter-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   main { padding: 1rem; }

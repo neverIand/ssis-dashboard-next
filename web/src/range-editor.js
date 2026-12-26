@@ -23,6 +23,7 @@ export function mountRangeEditor(form, { metadata, listen, onChoose }) {
   const exact = new Set();
   const parses = value => { try { timestampTicks(value); return true; } catch { return false; } };
   const zone = metadata.display_timezone, maxHours = metadata.limits.max_range_hours;
+  const span = metadata.limits.default_range_hours, hours = `${span} ${span === 1 ? 'hour' : 'hours'}`;
   // Today runs from local midnight to the server's time now, so whether it fits the maximum changes through the day.
   const todayProblem = (now = serverTime()) => {
     if (now === null) return '';
@@ -47,9 +48,8 @@ export function mountRangeEditor(form, { metadata, listen, onChoose }) {
     use.hidden = mode !== 'custom';
     for (const button of presets) button.setAttribute('aria-pressed', String(button.dataset.createdPreset === mode));
     get('[data-time-fields]').hidden = !include.checked;
-    get('[data-time-help]').textContent = include.checked
-      ? 'Start included; end excluded. A blank date uses the server default.'
-      : 'Start and end dates included. A blank date uses the server default.';
+    get('[data-time-help]').textContent = (include.checked ? '' : 'Start and end dates included. ')
+      + `A blank start means ${hours} before the end.`;
     for (const [key, field] of Object.entries(fields)) {
       field.time.disabled = !field.date.value;
       field.occurrenceLabel.hidden = true;

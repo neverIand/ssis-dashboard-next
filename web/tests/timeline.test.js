@@ -201,7 +201,7 @@ test('a window longer than the hour-bucket cap disables Hour and reads Day inste
   for(const [max,disabled] of [[18,true],[19,false]]){
     const dom=screen(t,undefined,{metadata:capped(max)});await dom.view.apply(selection());click(dom,'timeline-toggle');await flush();
     const hour=dom.get('timeline-bucket').querySelector('option[value="hour"]');assert.equal(hour.disabled,disabled);
-    assert.equal(hour.title,disabled ? 'Hour needs a creation range of 18 hours or less.' : '');
+    assert.equal(hour.title,disabled ? 'Hour needs a period of 18 hours or less.' : '');
   }
 });
 
@@ -425,6 +425,7 @@ test('timeline shows succeeded/failed/other stacks, chronological labels and the
   assert.match(dom.get('timeline-x-axis').textContent,/2026-10-14.*2026-10-17/s);
   assert.equal(dom.get('timeline-x-axis').firstChild.title, '2026-10-14 01:00:00');
   assert.equal(dom.get('timeline-status').title, 'Observed 2026-10-17 17:00:00');
+  assert.equal(dom.get('timeline-status').textContent, '', 'a loaded timeline needs no words');
   assert.equal(dom.get('timeline-selected').textContent, '2026-10-16 01:00:00 → 2026-10-17 01:00:00 · 3 created: 2 succeeded, 1 failed');
   assert.equal(groups[2].firstChild.textContent, dom.get('timeline-selected').textContent);
   assert.equal(groups[2].getAttribute('aria-label'), groups[2].firstChild.textContent);

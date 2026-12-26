@@ -60,12 +60,12 @@ test('the refresh state names the stream state, with its reason in the detail', 
   assert.deepEqual(at('updating', { phase: 'reconnecting', covered: true }),
     { word: 'Reconnecting', tone: 'waiting', detail: 'Live updates connecting' });
   assert.deepEqual(at('scheduled', { phase: 'polling', reason: 'stale', stopped: false }), { word: 'Polling', tone: 'waiting',
-    detail: 'Change detection is starting or stale; refreshing on a timer, trying live updates again later' });
+    detail: 'Live updates are not ready; refreshing on a timer, trying live updates again later' });
   assert.deepEqual(at('scheduled', { phase: 'polling', reason: 'forbidden', stopped: true }),
     { word: 'Polling', tone: 'waiting', detail: 'Live updates are not permitted; refreshing on a timer' });
   assert.deepEqual(at('scheduled', { phase: 'polling', reason: 'unsupported', stopped: true }),
-    { word: 'Polling', tone: 'waiting', detail: 'Live updates need HTTPS or localhost and a browser with Web Locks and '
-      + 'BroadcastChannel; refreshing on a timer' });
+    { word: 'Polling', tone: 'waiting', detail: 'Live updates are unavailable in this browser or connection; '
+      + 'refreshing on a timer' });
   assert.deepEqual(at('scheduled', { phase: 'polling', reason: 'timeout', stopped: false }, 1),
     { word: 'Retrying', tone: 'waiting', detail: 'Refresh failed; retry scheduled' }, 'a failed refresh comes first');
   for (const mode of ['paused', 'hidden', 'blocked']) {

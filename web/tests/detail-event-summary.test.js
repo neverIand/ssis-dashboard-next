@@ -128,7 +128,7 @@ test('errors without a public ID hide the earliest-error summary, also after a c
   assert.equal(dom.get('first-error-link').textContent, '');
   assert.equal(dom.get('first-error-message').textContent, '');
   assert.equal(dom.get('first-error-link').getAttribute('href'), null);
-  assert.match(dom.get('events-status').textContent, /no public numeric ID/);
+  assert.match(dom.get('events-status').textContent, /have no event ID and are not listed/);
 });
 
 test('from page two, the header link returns to page one with one cursorless request', async t => {

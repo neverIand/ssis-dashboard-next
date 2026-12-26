@@ -7,7 +7,7 @@
         <div class="page-heading">
             <div class="detail-heading">
                 <nav class="detail-breadcrumb" aria-label="Execution context"><a data-history-return hidden aria-label="Back to History" title="Back to History"><span aria-hidden="true">← </span>History</a><ol><li><a href="{{ app_config.app_base }}" data-overview-link>Overview</a></li><li hidden><a data-detail-breadcrumb="folder"></a></li><li hidden><a data-detail-breadcrumb="project"></a></li></ol></nav>
-                <div class="detail-title"><h1 data-detail-field="package">Execution {{ app_config.execution_id }}</h1><span data-detail-id hidden>#{{ app_config.execution_id }}</span><span class="status-badge" data-detail-field="status" hidden></span>{{ tip('entry-package-tip', 'About entry package', 'Entry package: the package used to start this execution. Recorded package calls appear in their own tab.') }}</div>
+                <div class="detail-title"><h1 data-detail-field="package">Execution {{ app_config.execution_id }}</h1><span data-detail-id hidden>#{{ app_config.execution_id }}</span><span class="status-badge" data-detail-field="status" hidden></span></div>
             </div>
             <div class="section-actions">
                 <p class="resource-status refresh-status" data-detail-poll-status data-detail-status role="status">Waiting for settings.</p>
@@ -25,7 +25,7 @@
                     <div><dt>Ended</dt><dd><time data-detail-field="ended">—</time></dd></div>
                     <div><dt>Duration</dt><dd data-detail-field="duration">—</dd></div>
                     <div data-active-elapsed hidden><dt title="Time since start, as of the last update">Running for</dt><dd data-detail-field="elapsed">—</dd></div>
-                    <div data-active-estimate hidden><dt title="Mean duration of up to five earlier successful runs of this package that ended before this run started">Typical run</dt><dd data-detail-field="estimate">—</dd></div>
+                    <div data-active-estimate hidden><dt title="Mean duration of up to five visible successful runs of this package that ended at or before the start of this one">Typical run</dt><dd data-detail-field="estimate">—</dd></div>
                     <div><dt>Logging</dt><dd data-detail-field="logging">—</dd></div>
                     <div><dt>Environment</dt><dd data-detail-field="environment">—</dd></div>
                     <div><dt>Project version</dt><dd data-detail-field="lsn">—</dd></div>
@@ -80,15 +80,14 @@
                 <div id="executable-observations" data-executables-panel hidden>
                     <div class="table-toolbar">
                         <div class="toolbar-meta"><span class="inline-notice" data-executables-notice role="status"></span><p class="inline-status" data-executables-status role="status"></p><button type="button" class="button-quiet" data-executables-retry hidden>Retry</button></div>
-                        {{ tip('observations-tip', 'About executable observations', 'Each row is a recorded invocation. Repeated executable IDs remain separate.') }}
                         {{ pager('executables', 'Executable') }}
                     </div>
-                    <div class="table-scroll" data-executables-scroll role="region" aria-label="Executable observations table" tabindex="0">
+                    <div class="table-scroll" data-executables-scroll role="region" aria-label="Executables table" tabindex="0">
                         <table class="detail-table" data-executables-table>
-                            <caption class="visually-hidden">Observed executable invocations, sortable by column header</caption>
+                            <caption class="visually-hidden">Recorded executables, sortable by column header</caption>
                             <colgroup><col><col><col><col><col><col></colgroup>
                             <thead><tr><th scope="col"><button type="button" data-executables-header-statistics_id>Statistics ID</button></th><th scope="col"><button type="button" data-executables-header-name>Executable</button> / paths</th><th scope="col"><button type="button" data-executables-header-started_at>Started</button></th><th scope="col"><button type="button" data-executables-header-ended_at>Ended</button></th><th scope="col" class="number-cell"><button type="button" data-executables-header-duration_seconds>Duration</button></th><th scope="col"><button type="button" data-executables-header-result>Result</button></th></tr></thead>
-                            <tbody><tr><td colspan="6">Open this section to load observations.</td></tr></tbody>
+                            <tbody><tr><td colspan="6">Open this section to load executables.</td></tr></tbody>
                         </table>
                     </div>
                 </div>
@@ -103,11 +102,8 @@
                         <button type="button" data-tree-expand hidden>Expand view</button>
                         {% call tip('tree-tip', 'About the tree', '') %}<span class="tip-list">
                             <span>Each box is a package. A line joins it to the step that calls it.</span>
-                            <span>Select a step for its times, result and path.</span>
-                            <span>Drag with the mouse to move the diagram.</span>
-                            <span>A step without a recorded row of its own shows no time or result, whatever is recorded beneath it.</span>
-                            <span>Steps are ordered by the earliest start recorded at or beneath them.</span>
-                            <span>Counts cover the loaded observations. Rows can be added or removed during a read.</span>
+                            <span>A step without a recorded row of its own shows no time or result.</span>
+                            <span>Steps are ordered by the earliest start at or below them.</span>
                         </span>{% endcall %}
                     </div>
                     <p class="policy-notice" id="tree-partial" data-tree-partial hidden></p>
@@ -126,16 +122,12 @@
                         <div class="toolbar-meta"><p class="inline-status" data-file-status role="status"></p></div>
                         <button type="button" data-file-expand hidden>Expand view</button>
                         {% call tip('file-tip', 'About the package file', '') %}<span class="tip-list">
-                            <span>The steps stand where the designer put them. An open container moves the others apart.</span>
-                            <span>A line joins a step to the one that waits for it: for its success, unless the line names something else.</span>
-                            <span>fx is an expression: alone, together with an outcome (Failure · fx) or instead of it (Failure or fx).</span>
-                            <span>A step with dashed lines starts after any one of them, other steps after all of theirs.</span>
-                            <span>A step with a dashed border is disabled, or in a disabled container.</span>
-                            <span>Results and times are those recorded in this execution for a package of the same file name. Lines say nothing about them.</span>
-                            <span>Not recorded: the execution has no row for the step. It may not have run, or not have ended. Not loaded: only part of the rows was read.</span>
-                            <span>Select a step for its details.</span>
-                            <span>Drag with the mouse to move the diagram.</span>
-                            <span>The file is read in this browser. It is not sent, and is gone when the page closes.</span>
+                            <span>A line leads to the step that waits: for success, unless the line names something else. fx is an expression.</span>
+                            <span>Dashed lines: any one of them is enough. Other lines: all are needed.</span>
+                            <span>Dashed border: the step is disabled.</span>
+                            <span>Results and times come from this execution, for a package of the same file name.</span>
+                            <span>Not recorded: no row for the step. Not loaded: only part of the rows was read.</span>
+                            <span>The file is read in this browser and not sent or stored.</span>
                         </span>{% endcall %}
                     </div>
                     <div class="tree-details" data-file-current role="group" aria-label="Selected step" hidden></div>
@@ -154,8 +146,8 @@
                         <table class="detail-table" data-children-table>
                             <caption class="visually-hidden">Recorded package calls, sortable by column header</caption>
                             <colgroup><col><col><col><col><col></colgroup>
-                            <thead><tr><th scope="col"><button type="button" data-children-header-package_name>Package</button> / call path</th><th scope="col"><button type="button" data-children-header-started_at>Started</button></th><th scope="col"><button type="button" data-children-header-ended_at>Ended</button></th><th scope="col" class="number-cell"><button type="button" data-children-header-duration_seconds>Duration</button></th><th scope="col"><span class="info-label"><button type="button" data-children-header-state>Recording</button> {{ tip('recording-tip', 'About recording', 'Start/end recording is not a package result.') }}</span></th></tr></thead>
-                            <tbody><tr><td colspan="5">Open this section to load observations.</td></tr></tbody>
+                            <thead><tr><th scope="col"><button type="button" data-children-header-package_name>Package</button> / call path</th><th scope="col"><button type="button" data-children-header-started_at>Started</button></th><th scope="col"><button type="button" data-children-header-ended_at>Ended</button></th><th scope="col" class="number-cell"><button type="button" data-children-header-duration_seconds>Duration</button></th><th scope="col"><span class="info-label"><button type="button" data-children-header-state>Recording</button> {{ tip('recording-tip', 'About recording', 'End unconfirmed: no end could be matched to the start for certain. This is not the result of the package.') }}</span></th></tr></thead>
+                            <tbody><tr><td colspan="5">Open this section to load package calls.</td></tr></tbody>
                         </table>
                     </div>
                 </div>

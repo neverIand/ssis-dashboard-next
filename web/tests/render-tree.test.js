@@ -90,17 +90,17 @@ test('the tab reads one page by statistics ID and shows recorded rows, loops col
   const read = run.calls[1]; assert.equal(read.params.cursor, undefined);
   assert.deepEqual([read.params.sort, read.params.direction, read.params.limit], ['statistics_id', 'asc', 200]);
   assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop']);
-  assert.deepEqual([run.holds('Loop'), run.detail('Loop')], ['3 iterations · 1 failed', 'No observation loaded']);
+  assert.deepEqual([run.holds('Loop'), run.detail('Loop')], ['3 iterations · 1 failed', 'No row loaded']);
   assert.deepEqual([part(run.find('Loop'), 'tree-toggle').children[1].textContent, run.holds('Prepare'), run.holds('Package')], [' · 1 failed', null, '']);
   assert.deepEqual(run.figures('Prepare'), ['0 ms', 'Success']);
-  assert.equal(run.dom.get('tree-status').textContent, '4 observations');
+  assert.equal(run.dom.get('tree-status').textContent, '4 rows');
 });
 
 test('an ancestor without its own row says so and shows no time, result or running state, in a running execution too', async t => {
   const run = await mount(t, undefined, { base: () => runningDetailResponse('17') });
   for (const label of ['Package', 'Loop']) {
     assert.deepEqual(run.figures(label), [null, null], label);
-    assert.match(run.detail(label), /No observation loaded$/);
+    assert.match(run.detail(label), /No row loaded$/);
   }
   run.dom.get('tree-failed').dispatchEvent(new Event('click'));
   assert.deepEqual(run.figures('Iteration 2'), [null, null]);
@@ -113,7 +113,7 @@ test('partial data is stated above the tree, apart from the status line, and bes
   const state = { open: true, phase: 'ready', page: treePage(loop, { has_more: true }), error: null, notice: '' };
   tab.render(state, false, detailResponse('17').data); await settle();
   assert.equal(dom.get('tree-partial').hidden, false);
-  assert.equal(dom.get('tree-partial').textContent, 'Partial data: 4 observations loaded in statistics-ID order; more were found during this read.');
+  assert.equal(dom.get('tree-partial').textContent, 'Partial data: only the first 4 executables are loaded.');
   assert.match(dom.treeDiagram.textContent, /3 iterations · 1 failedpartial data/);
   tab.render({ ...state, page: treePage(loop) }, false, detailResponse('17').data);
   assert.deepEqual([dom.get('tree-partial').hidden, dom.get('tree-partial').textContent], [true, '']);
@@ -194,7 +194,7 @@ test('a step that calls a package has nothing to close: its box stays beside it 
   assert.deepEqual([boxesOf(run.dom).length, run.names().slice(-2)], [2, ['Run', 'A.dtsx']]);
   // With rows of its own, the step closes those; its package stays.
   run.serve([...calling().rows, row('7', '\\Main\\Run', { package_path: '\\Package\\Run', package_name: 'Main.dtsx' })]); await run.refresh();
-  assert.equal(run.holds('Run'), '2 observations');
+  assert.equal(run.holds('Run'), '2 rows');
   run.find('Run').dispatchEvent(new Event('click'));
   assert.deepEqual(run.names().slice(-2), ['Run', 'A.dtsx']);
   run.serve([calling().rows[3]]); await run.refresh();
@@ -224,7 +224,7 @@ test('Failed iterations only is offered once a failed iteration is loaded, and s
   // Once on, it stays until it is off, whatever a refresh brings; a loop without a failure has nothing to open there.
   button.dispatchEvent(new Event('click')); rows = [loop[1]]; await run.refresh();
   assert.deepEqual([button.hidden, run.names(), run.holds('Loop'), run.detail('Loop')],
-    [false, ['Package', 'Loop'], null, '1 iteration · No observation loaded']);
+    [false, ['Package', 'Loop'], null, '1 iteration · No row loaded']);
   assert.equal(run.find('Loop').getAttribute('aria-expanded'), null);
   button.focus(); button.dispatchEvent(new Event('click'));
   assert.deepEqual([button.hidden, run.dom.document.activeElement === run.dom.get('tree-scroll')], [true, true]);
@@ -404,10 +404,10 @@ test('a refresh keeps rows, choices and focus; focus from a row that is gone goe
 
 test('several rows of one path and rows without a usable path are listed with their IDs', async t => {
   const run = await mount(t, async () => treePage([row('1', '\\Package\\T'), row('2', '\\Package\\T', { result: failure }), row('3', null), row('4', 'broken')]));
-  assert.deepEqual([run.holds('T'), run.detail('T')], ['2 observations', '']);
+  assert.deepEqual([run.holds('T'), run.detail('T')], ['2 rows', '']);
   assert.deepEqual(run.figures('T'), [null, null]);
-  assert.equal(run.detail('Unplaced observations'), '2 observations without a usable execution path');
-  run.find('Unplaced observations').dispatchEvent(new Event('click'));
+  assert.equal(run.detail('Unplaced rows'), '2 rows without a usable execution path');
+  run.find('Unplaced rows').dispatchEvent(new Event('click'));
   assert.deepEqual(run.rows().slice(-2).map(detailOf),
     ['Statistics ID 3 · no execution path', 'Statistics ID 4 · path broken']);
 });
@@ -416,13 +416,13 @@ test('a package goes by its file and has an icon, which no step and no other box
   const run = await mount(t, async () => treePage([row('1', '\\Package', { package_path: '\\Package' }),
     row('2', '\\Package\\Run\\Child', { package_path: '\\Package', package_name: 'Child.dtsx' }), row('3', null)]));
   const icons = () => run.rows().filter(node => part(node, 'tree-icon')).map(run.name);
-  assert.deepEqual(run.names(), ['Main.dtsx', 'Run', 'Child.dtsx', 'Unplaced observations']);
+  assert.deepEqual(run.names(), ['Main.dtsx', 'Run', 'Child.dtsx', 'Unplaced rows']);
   assert.deepEqual([icons(), run.detail('Main.dtsx')], [['Main.dtsx', 'Child.dtsx'], '']);
   assert.equal(part(run.find('Main.dtsx'), 'tree-icon').getAttribute('aria-hidden'), 'true');
   // Rows that name two files: the name in the path, and both files beside it. A step that is no package any more loses its icon.
   run.serve([row('2', '\\Package\\Run\\Child', childOf('A')), row('3', '\\Package\\Run\\Child\\Work', { package_path: '\\Package\\Work', package_name: 'B.dtsx' })]);
   await run.refresh();
-  assert.deepEqual([run.names().slice(0, 3), run.detail('Child')], [['Package', 'Run', 'Child'], 'A.dtsx · B.dtsx · 1 observation']);
+  assert.deepEqual([run.names().slice(0, 3), run.detail('Child')], [['Package', 'Run', 'Child'], 'A.dtsx · B.dtsx · 1 row']);
   run.serve([row('2', '\\Package\\Run\\Child')]); await run.refresh();
   assert.deepEqual([run.names(), icons()], [['Package', 'Run', 'Child'], ['Package']]);
 });
@@ -501,7 +501,7 @@ test('packages of one file are told apart by their names in the path, for themse
   run.serve([row('1', '\\One', childOf('Main')), row('2', '\\One\\Run\\B', childOf('B')),
     row('3', '\\One\\C', childOf('C')), row('4', null)]); await run.refresh();
   assert.deepEqual(labels(), ['Package Main.dtsx (One)', 'Package C.dtsx, called by Main.dtsx (One)', 'Package B.dtsx, called by Run',
-    'Unplaced observations']);
+    'Unplaced rows']);
 });
 
 test('several rows at one place each name another package than their box; a package never shows the result of another', async t => {
@@ -512,7 +512,7 @@ test('several rows at one place each name another package than their box; a pack
   const details = run.rows().map(detailOf);
   assert.deepEqual(details.filter(text => text.startsWith('Statistics')),
     ['Statistics ID 2 · recorded in A.dtsx', 'Statistics ID 3', 'Statistics ID 4 · recorded in A.dtsx']);
-  assert.deepEqual([run.detail('B.dtsx'), part(run.find('B.dtsx'), 'tree-result').hidden], ['1 observation', true]);
+  assert.deepEqual([run.detail('B.dtsx'), part(run.find('B.dtsx'), 'tree-result').hidden], ['1 row', true]);
   assert.deepEqual([boxesOf(run.dom)[1].dataset.result, linesOf(run.dom)[0].dataset.result], ['', '']);
 });
 
@@ -578,11 +578,11 @@ test('details too long for their strip scroll in it, with a focus stop of their 
   run.serve([]); await run.refresh(); assert.ok(run.dom.document.activeElement === run.dom.get('tree-scroll'));
 });
 
-test('a selected package start shows its recording state and its observation ID', async t => {
+test('a selected package start shows its recording state and its event ID', async t => {
   const run = await mount(t, async () => treePage([]), { base: () => runningDetailResponse('17'), starts: [child('5', { execution_path: '\\Package\\Run\\Child' })] });
   select(run, 'Child.dtsx');
   const shown = detailsOf(run.dom);
-  assert.deepEqual([shown.Step, shown.Result, shown['Observation ID'], shown.Path], ['Child.dtsx', 'End unconfirmed', '5', '\\Package\\Run\\Child']);
+  assert.deepEqual([shown.Step, shown.Result, shown['Event ID'], shown.Path], ['Child.dtsx', 'End unconfirmed', '5', '\\Package\\Run\\Child']);
   assert.equal(part(run.find('Child.dtsx'), 'tree-result').title, 'End unconfirmed');
 });
 
@@ -1415,7 +1415,7 @@ test('a package that started without a confirmed end is a box of its own that ne
   assert.deepEqual(run.figures('Child.dtsx'), ['—', 'End unconfirmed']);
   assert.equal(run.find('Child.dtsx').parentElement.dataset.result, 'incomplete');
   assert.doesNotMatch(run.dom.treeDiagram.textContent, /Running/);
-  assert.equal(run.dom.get('tree-status').textContent, '1 observation');
+  assert.equal(run.dom.get('tree-status').textContent, '1 row');
 });
 
 test('a recording state gives no colour of a result; the executable that follows shows its own', async t => {
@@ -1437,8 +1437,8 @@ test('several starts of one package are listed beneath it, each with its own sta
   const run = await mount(t, async () => treePage([loop[0]]), { base: () => runningDetailResponse('17'), starts: [child('6', at),
     child('5', { ...at, ended_at: wireTime, duration_seconds: 0, state: 'complete' })] });
   assert.deepEqual(run.rows().slice(-3).map(node => [run.name(node), detailOf(node), part(node, 'tree-result').textContent]),
-    [['Child.dtsx', '2 observations', ''], ['Child', 'Observation ID 5', 'Start/end recorded'], ['Child', 'Observation ID 6', 'End unconfirmed']]);
-  assert.equal(run.detail('Package'), 'No observation loaded');
+    [['Child.dtsx', '2 rows', ''], ['Child', 'Event ID 5', 'Start/end recorded'], ['Child', 'Event ID 6', 'End unconfirmed']]);
+  assert.equal(run.detail('Package'), 'No row loaded');
 });
 
 test('a loop counts the packages without a confirmed end; a full page of them says that more may be', async t => {
@@ -1453,7 +1453,8 @@ test('the first package start shows before any step has a row; a recorded end is
   const run = await mount(t, async () => treePage([]), { base: () => runningDetailResponse('17'), starts: [start],
     coverage: { has_unidentified_starts: true, availability: 'unknown' } });
   assert.deepEqual(run.figures('Child.dtsx'), ['0 ms', 'Start/end recorded']);
-  assert.match(run.dom.get('tree-status').textContent, /Some package starts have no ID and are not shown/);
+  assert.match(run.dom.get('tree-status').textContent, /Some package starts have no event ID and are not shown/);
+  assert.equal(run.dom.get('tree-status').dataset.missing, '');
 });
 
 test('empty, failed and denied reads say what happened; a failed refresh keeps the previous tree', async t => {
@@ -1520,13 +1521,13 @@ test('package calls that cannot be read leave the tree in place, say so and offe
   const start = child('5', { execution_path: '\\Package\\Run\\Child' });
   const run = await mount(t, async () => treePage(loop), { base: () => runningDetailResponse('17'), starts: () => { if (failure) throw failure; return [start]; } });
   assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop']);
-  assert.equal(run.dom.get('tree-status').textContent, '4 observations · Package starts unavailable');
+  assert.equal(run.dom.get('tree-status').textContent, '4 rows · Package starts unavailable');
   assert.equal(run.dom.get('tree-retry').hidden, false);
   failure = null; run.dom.get('tree-retry').dispatchEvent(new Event('click')); await settle();
-  assert.deepEqual([run.names().at(-1), run.dom.get('tree-retry').hidden, run.dom.get('tree-status').textContent], ['Child.dtsx', true, '4 observations']);
+  assert.deepEqual([run.names().at(-1), run.dom.get('tree-retry').hidden, run.dom.get('tree-status').textContent], ['Child.dtsx', true, '4 rows']);
   failure = new ApiError('timeout'); await run.refresh();
   assert.deepEqual([run.names().at(-1), run.dom.get('tree-status').textContent],
-    ['Child.dtsx', '4 observations · Package starts unavailable. Previous ones shown']);
+    ['Child.dtsx', '4 rows · Package starts unavailable. Previous ones shown']);
 });
 
 test('a denied read of the package calls leaves nothing of them in the page', async t => {
@@ -1536,7 +1537,7 @@ test('a denied read of the package calls leaves nothing of them in the page', as
     { base: () => runningDetailResponse('17'), starts: () => { if (failure) throw failure; return [start]; } });
   assert.equal(run.figures('Child.dtsx')[1], 'End unconfirmed');
   failure = new ApiError('http', { status: 403 }); await run.refresh();
-  assert.equal(run.detail('Child.dtsx'), 'No observation loaded');
+  assert.equal(run.detail('Child.dtsx'), 'No row loaded');
   assert.deepEqual([part(run.find('Child.dtsx'), 'tree-result').textContent, part(run.find('Child.dtsx'), 'tree-result').dataset.result], ['', '']);
   assert.doesNotMatch(run.dom.treeDiagram.textContent, /unconfirmed/);
 });
@@ -1546,18 +1547,22 @@ test('a refresh is under way until the package calls are read, and drops what th
   const ended = () => { const response = detailResponse('17'); response.data.status = { code: 4, name: 'failed' }; return response; };
   const run = await mount(t, async () => treePage(loop), { base: ended, starts: () => answer() }), { dom } = run;
   const look = () => [dom.get('tree-status').textContent, dom.get('detail-status').textContent, dom.get('tree-scroll').getAttribute('aria-busy')];
-  assert.deepEqual(look(), ['4 observations · Package starts unavailable', 'Failed', 'false']);
+  assert.deepEqual(look(), ['4 rows · Package starts unavailable', 'Failed', 'false']);
   const late = deferred(); answer = () => late.promise; await run.refresh();
-  assert.deepEqual(look(), ['4 observations', 'Ended', 'true']);
+  assert.deepEqual(look(), ['4 rows', 'Ended', 'true']);
   assert.equal(dom.get('tree-retry').hidden, false, 'Retry keeps its place');
   late.reject(new ApiError('timeout')); await settle();
-  assert.deepEqual(look(), ['4 observations · Package starts unavailable', 'Failed', 'false']);
+  assert.deepEqual(look(), ['4 rows · Package starts unavailable', 'Failed', 'false']);
 });
 
-test('a cut page of package starts that all ended says so too', async t => {
+test('a cut page of package starts that all ended says so too, after a note that some are missing', async t => {
   const starts = Array.from({ length: 200 }, (_, n) => child(String(200 - n), { ended_at: wireTime, duration_seconds: 0, state: 'complete' }));
   const run = await mount(t, async () => treePage(loop), { base: () => runningDetailResponse('17'), starts, coverage: { has_more: true, next_cursor: 'x' } });
-  assert.equal(run.dom.get('tree-status').textContent, '4 observations · More package starts are recorded');
+  assert.equal(run.dom.get('tree-status').textContent, '4 rows · More package starts are recorded');
+  const missing = await mount(t, async () => treePage(loop), { base: () => runningDetailResponse('17'), starts,
+    coverage: { has_more: true, next_cursor: 'x', has_unidentified_starts: true, availability: 'unknown' } });
+  assert.equal(missing.dom.get('tree-status').textContent,
+    '4 rows · Some package starts have no event ID and are not shown · More package starts are recorded');
 });
 
 test('on an ended execution a refresh without its package calls says Failed; their Retry alone does not', async t => {

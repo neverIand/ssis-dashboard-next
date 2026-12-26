@@ -162,6 +162,9 @@ export function mountSectionTable(root, { metadata, actions }, {
         if (!busy || state.query !== retryQuery) retrying = false;
         // A full error wraps instead of truncating, so the request ID stays readable and selectable.
         if (error && !rows && !panel.hidden) status.dataset.error = ''; else delete status.dataset.error;
+        // Nothing else on the page says that recorded rows are missing, so this note wraps too.
+        if (page?.meta.has_unidentified_events || page?.meta.has_unidentified_starts) status.dataset.missing = '';
+        else delete status.dataset.missing;
         view.afterStatus?.();
         if (panel.hidden && panelFocused && permitted) toggle.focus({ preventScroll: true });
         else if (focused === retry && retry.hidden) (toggle.hidden ? scroll : toggle).focus({ preventScroll: true });

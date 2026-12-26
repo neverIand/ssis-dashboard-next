@@ -38,11 +38,11 @@ test('a running detail keeps its refresh state during refresh, with its observat
   dom.get('detail-refresh').dispatchEvent(new Event('click'));
   assert.equal(dom.get('detail-refresh').getAttribute('data-refreshing'), 'true');
   assert.equal(status.textContent, 'Polling');
-  assert.equal(status.title, 'Observed 2026-10-17 17:00:00 · Previous observation shown. · Auto refresh on');
+  assert.equal(status.title, 'Observed 2026-10-17 17:00:00 · Previous data shown. · Auto refresh on');
   pending.reject(new ApiError('http', { status: 503, requestId })); await settle();
   assert.equal(dom.get('detail-refresh').getAttribute('data-refreshing'), 'false');
   assert.equal(status.textContent, 'Retrying');
-  assert.match(status.title, /Previous observation shown/);
+  assert.match(status.title, /Previous data shown/);
   assert.ok(status.title.includes(requestId));
 });
 
@@ -202,7 +202,7 @@ test('transient refresh is labeled with its old observation time; denial clears 
   assert.equal(dom.get('execution-detail').hidden, false);
   assert.equal(dom.get('detail-status').textContent, 'Failed');
   assert.equal(dom.get('detail-status').dataset.tone, 'stopped');
-  assert.match(dom.get('detail-status').title, /Previous observation shown/);
+  assert.match(dom.get('detail-status').title, /Previous data shown/);
   assert.match(dom.get('detail-status').title, /Refresh failed · Execution ended$/);
   assert.match(dom.get('detail-poll-status').title, /^Observed 2026-10-17 17:00:00 ·/);
   assert.ok(dom.get('detail-poll-status').title.includes(requestId));
@@ -310,7 +310,6 @@ test('detail return filters are validated after metadata and never sent to its A
   await settle();
   assert.equal(dom.get('overview-link').href, '/ops/app/?folder=Fold%2B+%2F&limit=5');
   assert.equal(dom.get('overview-return-notice').hidden, true);
-  assert.match(dom.get('overview-link').title, /page one/);
   assert.deepEqual(Object.keys(calls[0].options), ['signal']);
   screen.dispose();
   assert.equal(dom.get('detail-refresh').disabled, true);

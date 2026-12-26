@@ -294,10 +294,14 @@ class FrontendShellTests(unittest.TestCase):
                                    'aria-label="Override pages"', '<button type="button" data-overrides-header-property_path>Property</button> / ID',
                                    'data-history-toggle role="tab"', 'data-history-panel hidden', 'data-history-table',
                                    'Duration comparison', 'data-history-chart-panel aria-label="Duration comparison" hidden', 'data-history-chart-plot',
-                                   'Selected execution values', 'Plots the loaded page only.', 'Circle: actual zero.',
-                                   'Estimates are not actual timings.', 'About estimates',
+                                   'Selected execution values', 'Shows this page of the table.', 'Circle: zero duration. No bar or circle: no actual duration.',
+                                   # The same sentence in two places: the Typical run title and the History tip.
+                                   'title="Mean duration of up to five visible successful runs of this package '
+                                   'that ended at or before the start of this one">Typical run</dt>',
+                                   'id="estimate-tip" role="tooltip">Mean duration of up to five visible successful runs '
+                                   'of this package that ended at or before the start of this one;', 'About estimates',
                                    'History statuses', 'data-history-custom', 'aria-label="History pages"', 'Duration', 'Estimate',
-                                   'Start/end recording is not a package result.', 'aria-label="Executable pages"']:
+                                   'End unconfirmed: no end could be matched to the start for certain.', 'aria-label="Executable pages"']:
                         self.assertIn(markup, html)
                     for markup in ['overview-filters', 'data-status-choices', 'data-execution-table', '>Sort<', '-sort>']:
                         self.assertNotIn(markup, html)

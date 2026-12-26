@@ -218,25 +218,31 @@ test('override UI shows only property, value and sensitivity with exact path exp
   assert.equal(first.children[0].children[0].textContent, [...path].slice(0,160).join('') + '…');
   assert.equal(first.children[0].children[1].children[1].textContent, path);
   assert.equal(first.children[1].children[1].children[1].textContent, rows[0].value);
-  for (const value of ['NULL (unredacted)', '(empty)', 'Redacted (sensitive)', 'Redacted (policy)', 'Truncated to 16384 characters.']) assert.ok(dom.overrideBody.textContent.includes(value));
+  for (const value of ['NULL', '(empty)', 'Redacted (sensitive)', 'Redacted (policy)', 'Truncated to 16384 characters.']) assert.ok(dom.overrideBody.textContent.includes(value));
   assert.equal(dom.get('overrides-policy').hidden, true);
   for (const index of [1,2,3,4]) assert.equal(dom.overrideBody.children[index].children[1].children[1].hidden, true);
 });
 
 test('override previews and full values use state hooks for raw text and all marker states', async t => {
-  const rows = [overrideRow('1', { value: 'Redacted (policy)' }), overrideRow('2', { value: 'NULL (unredacted)' }),
+  const rows = [overrideRow('1', { value: 'Redacted (policy)' }), overrideRow('2', { value: 'NULL' }),
     overrideRow('3', { value: '(empty)' }), overrideRow('4', { value: null }), overrideRow('5', { value: '' }),
     overrideRow('6', { value: null, sensitive: true, redacted: true, redaction_reason: 'sensitive' }),
     overrideRow('7', { value: null, redacted: true, redaction_reason: 'policy' })];
   const dom = screen(t, async (resource, options) => options.params?.section === 'overrides'
     ? overridePage(rows) : response(resource, options));
   await flush(); click(dom, 'overrides-toggle'); await flush();
+  // What is on view, and the words for a screen reader.
+  const shown = [['Redacted (policy)', ''], ['NULL', ''], ['(empty)', ''], ['NULL', ' database null'], ['(empty)', ' text of no characters'],
+    ['Redacted (sensitive)', ''], ['Redacted (policy)', '']];
   rows.forEach((item, index) => {
     const row = dom.overrideBody.children[index], cell = row.children[1], kind = index < 3 ? 'raw' : 'marker';
     assert.equal(row.dataset.propertyId, item.property_id); assert.equal(row.dataset.scope, undefined);
     assert.equal(cell.children[0].dataset.valueKind, kind);
     assert.equal(cell.children[1].children[1].dataset.valueKind, kind);
     assert.equal(cell.children[1].children[1].textContent, kind === 'raw' ? item.value : '');
+    const told = cell.children[0].children[1];
+    assert.deepEqual(cell.children[0].children.map(node => node.textContent), shown[index]);
+    assert.deepEqual([told.className, Boolean(told.hidden), told.getAttribute('aria-hidden')], ['visually-hidden', false, null]);
   });
 });
 

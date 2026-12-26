@@ -75,7 +75,7 @@ export function validateSelection(value, metadata) {
     const hours = presetHours[result.created] ?? 0;
     if (!Object.hasOwn(createdPresets, result.created) || hours > metadata.limits.max_range_hours
         || result.from !== null || result.to !== null) {
-      invalid('Choose a supported relative creation window or explicit bounds, not both.');
+      invalid('Choose a supported relative period or explicit times, not both.');
     }
   }
   const from = result.from === null ? null : timestampTicks(result.from);
@@ -83,7 +83,7 @@ export function validateSelection(value, metadata) {
   if (from !== null && to !== null) {
     const span = to - from;
     if (span <= 0n || span > BigInt(metadata.limits.max_range_hours) * 3600n * ticksPerSecond) {
-      invalid(`The creation range must be positive and no longer than ${metadata.limits.max_range_hours} hours.`);
+      invalid(`The period must be positive and no longer than ${metadata.limits.max_range_hours} hours.`);
     }
   }
   // Preserve the supplied offset and all fractional digits; ticks are for validation only.

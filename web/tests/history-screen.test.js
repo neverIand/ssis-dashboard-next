@@ -486,13 +486,13 @@ test('switching to Exact clears pure wildcards and explains literal * and %', as
   assert.equal(dom.history().length, 1, 'switching mode sends nothing');
 });
 
-test('the page states how many packages it mixes and how many runs the chart plots', async t => {
+test('the page states how many packages it mixes, and the chart plots each execution on it', async t => {
   const dom = rowsScreen(t, '?match=like&folder=*&project=*&package=Main%25', () => [historyRow('6'),
     historyRow('5', { folder_name: 'Other folder' })]);
   await settleOnce();
-  assert.match(dom.get('history-status').textContent, /2 executions on this page · 2 packages$/);
+  assert.match(dom.get('history-status').textContent, /2 executions · 2 packages$/);
   assert.equal(dom.get('history-chart-panel').hidden, false, 'the chart is open by default on standalone History');
-  assert.equal(dom.get('history-chart-count').textContent, '2 runs on this page');
+  assert.equal(dom.get('history-chart-plot').children.length, 2);
   assert.equal(dom.get('history-chart-mixed').hidden, false);
   assert.match(dom.get('history-chart-mixed').textContent, /^2 packages on this page/);
   const single = rowsScreen(t, scoped);

@@ -252,7 +252,7 @@ function buildTimeline(root, { metadata, actions }, own) {
       toggle.setAttribute('aria-expanded', String(!panel.hidden));
       const hourFits = !page || hourBucketsFit(page, metadata);
       hour.disabled = !hourFits;
-      hour.title = hourFits ? '' : `Hour needs a creation range of ${display.count(metadata.limits.max_timeline_buckets)} hours or less.`;
+      hour.title = hourFits ? '' : `Hour needs a period of ${display.count(metadata.limits.max_timeline_buckets)} hours or less.`;
       bucket.value = state.bucket;
       bucket.disabled = retry.disabled = panel.hidden;
       bucket.setAttribute('aria-disabled', String(busy));
@@ -269,15 +269,14 @@ function buildTimeline(root, { metadata, actions }, own) {
         rendered = response;
       }
       const error = state.error;
-      const errorText = errorLabel(error) + (error?.status === 400 ? ' Choose Day or adjust the creation range.' : '');
+      const errorText = errorLabel(error) + (error?.status === 400 ? ' Choose Day or a shorter period.' : '');
       status.title = panel.hidden ? ''
         : [observationTitle(display, response?.meta.generated_at), errorText].filter(Boolean).join(' · ');
       status.textContent = panel.hidden ? '' : state.error
         ? errorText + (state.stale ? ' Previous timeline shown.' : '')
         : retrying ? `Retrying…${state.stale ? ' Previous timeline shown.' : ''}`
         : state.stale && !busy ? 'Previous timeline shown.'
-          : response ? `${display.count(response.data.length)} calendar ${response.data.length === 1 ? 'bucket' : 'buckets'}`
-            : 'Loading timeline…';
+          : response ? '' : 'Loading timeline…';
       scope.title = panel.hidden || !page ? ''
         : `Created ${display.timestamp(page.meta.from)} → ${display.timestamp(page.meta.to)} (exclusive)`;
       scope.textContent = panel.hidden ? '' : `Counts by creation time · ${selection.status.length

@@ -41,7 +41,7 @@
                         <button class="button-quiet" type="button" data-reset-filters disabled>Reset</button>
                         <div class="filter-meta">
                             <span class="inline-notice" data-filter-notice role="status"></span>
-                            {% call tip('cohort-tip', 'About summary counts', 'All-status counts in this creation window; the list uses the selected statuses.') %}<span data-summary-other-note hidden></span><span data-cohort-tip-window></span>{% endcall %}
+                            {% call tip('cohort-tip', 'About summary counts', 'Counts include every status in the selected period.') %}<span data-summary-other-note hidden></span><span data-cohort-tip-window></span>{% endcall %}
                         </div>
                     </div>
                 </fieldset>
@@ -87,7 +87,7 @@
                 </div>
                 <div id="created-picker" class="filter-popover created-popover" data-filter-panel="created" role="dialog" aria-labelledby="created-heading" popover="auto" tabindex="-1">
                     <div class="popover-heading"><h2 id="created-heading">Created</h2></div>
-                    <div class="creation-presets" role="group" aria-label="Creation window">
+                    <div class="creation-presets" role="group" aria-label="Created period">
                         {% for value, label in [('today', 'Today'), ('24h', 'Last 24 hours'), ('7d', 'Last 7 days'), ('30d', 'Last 30 days'), ('180d', 'Last 180 days'), ('custom', 'Custom range')] %}
                         <button type="button" class="catalog-choice" data-created-preset="{{ value }}" aria-pressed="false"{% if loop.first %} autofocus{% endif %}>{{ label }}</button>
                         {% endfor %}
@@ -108,7 +108,7 @@
                             <label data-occurrence-label="{{ bound }}" hidden>{{ label }} time occurs twice<select id="{{ bound }}-occurrence"><option value="">Choose occurrence</option><option value="0">First occurrence</option><option value="1">Second occurrence</option></select></label>
                             {% endfor %}
                         </div>
-                        <p class="resource-status" data-time-help>Start and end dates included. A blank date uses the server default.</p>
+                        <p class="resource-status" data-time-help>Start and end dates included.</p>
                         <details class="exact-times"><summary>Advanced: exact timestamps</summary><p class="resource-status">Optional: paste a timestamp with Z or an offset. Up to 7 fractional digits are preserved.</p>
                             <div class="date-fields"><div><label for="from">From (inclusive)</label><span class="clear-field"><input id="from" type="text" maxlength="33" spellcheck="false"><button type="button" data-clear-exact="from" aria-label="Clear From timestamp" hidden>×</button></span></div><div><label for="to">To (exclusive)</label><span class="clear-field"><input id="to" type="text" maxlength="33" spellcheck="false"><button type="button" data-clear-exact="to" aria-label="Clear To timestamp" hidden>×</button></span></div></div>
                         </details>
@@ -161,7 +161,7 @@
                 <div class="chart-selection-row"><p class="inline-status chart-selection" data-timeline-selected role="status" tabindex="0" aria-label="Selected bucket values"></p><button type="button" class="button-quiet" data-timeline-drill data-selection-action hidden>Show this bucket</button></div>
                 <details data-timeline-values><summary>Data table</summary>
                     <div class="table-scroll timeline-scroll" data-timeline-scroll role="region" aria-label="Timeline values" tabindex="0">
-                        <table data-timeline-table><caption class="visually-hidden">Creation-cohort counts per calendar interval</caption>
+                        <table data-timeline-table><caption class="visually-hidden">Executions created in each interval</caption>
                             <thead><tr><th scope="col">Bucket start (inclusive)</th><th scope="col">Bucket end (exclusive)</th><th scope="col">Created</th><th scope="col">With an actual start</th><th scope="col">Currently succeeded</th><th scope="col">Currently failed</th><th scope="col">Other</th></tr></thead><tbody></tbody>
                         </table>
                     </div>
@@ -169,7 +169,7 @@
             </section>
             <div class="table-scroll" data-execution-scroll data-loading role="region" aria-labelledby="executions-heading" tabindex="0">
                 <table data-execution-table>
-                    <caption class="visually-hidden">Executions in the selected creation window, sortable by column header</caption>
+                    <caption class="visually-hidden">Executions created in the selected period, sortable by column header</caption>
                     <thead><tr>
                         {% for key, label in [('execution_id','ID'),('project_name','Project'),('package_name','Entry package'),('created_at','Created'),('started_at','Started'),('duration_seconds','Duration'),('warning_count','Warn'),('error_count','Err'),('status','Status')] %}
                         <th scope="col"{% if key in ('warning_count', 'error_count') %} class="number-cell count-cell"{% elif key == 'duration_seconds' %} class="number-cell"{% endif %}>{% if key == 'project_name' %}Folder / {% endif %}<button type="button" data-sort="{{ key }}" disabled>{{ label }}</button></th>

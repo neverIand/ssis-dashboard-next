@@ -524,7 +524,6 @@ for (const appBase of ['/app/', '/ops/monitor/app/']) {
     assert.equal(detailCalls[0].resource, `executions/${id}`);
     assert.equal(detailCalls[0].options.params, undefined, 'Overview filters must not constrain the detail read');
     assert.equal(detail.get('overview-return-notice').hidden, true);
-    assert.match(detail.get('overview-link').title, /page one/);
     const destination = new URL(detail.get('overview-link').href, dom.window.location.origin);
     assert.equal(destination.pathname, appBase);
     assert.deepEqual(parseSelection(destination.search, settings), selection);

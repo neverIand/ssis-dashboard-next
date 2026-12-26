@@ -165,12 +165,13 @@ test('keyed child rendering updates incomplete pairs without result links, retai
   assert.equal(dom.childBody.children.length, 2); assert.match(row.textContent, /End unconfirmed/);
   assert.equal(row.children.length, 5);
   assert.equal(row.children[0].firstChild.textContent, 'Child.dtsx');
-  assert.equal(row.children[0].children[2].textContent, 'Call path: Parent › Run[1] ');
+  assert.equal(row.children[0].children[2].textContent, 'Parent › Run[1] ');
   assert.equal(paths.children[1].children.at(-1).textContent, '\\Parent\\Run[1] ');
   assert.match(paths.textContent, /<b>Child 影狼<\/b>\r\nLine/);
   assert.equal(row.children[0].children[2].children.length, 0);
-  assert.match(dom.get('children-status').textContent, /no public numeric ID/);
-  assert.match(dom.get('children-status').textContent, /2 calls on this page/);
+  assert.match(dom.get('children-status').textContent, /Some calls have no event ID and are not listed/);
+  assert.match(dom.get('children-status').textContent, /^Page 1 · 2 calls · Some calls have no event ID and are not listed · Some may not be recorded$/);
+  assert.equal(dom.get('children-status').dataset.missing, '', 'the note wraps');
   // Started and Ended are separate one-line cells.
   assert.equal(row.children[1].children.length, 1);
   assert.equal(row.children[2].textContent, '—');
@@ -179,7 +180,7 @@ test('keyed child rendering updates incomplete pairs without result links, retai
   pending.resolve(childPage([child('1', { ended_at: wireTime, duration_seconds: 0, state: 'complete' }), child('3')])); await flush();
   assert.equal(dom.childBody.firstChild, row); assert.equal(paths.open, true);
   assert.equal(dom.document.activeElement, dom.get('legacy-detail-link')); assert.equal(dom.get('children-scroll').scrollLeft, 180);
-  assert.match(row.textContent, /Start\/end recorded/); assert.doesNotMatch(row.textContent, /Success|Succeeded|Executable ID/);
+  assert.equal(row.children[4].textContent, '', 'a matched start and end is the normal state'); assert.doesNotMatch(row.textContent, /Success|Succeeded|Executable ID/);
   assert.equal(row.children[4].firstChild.dataset.result, undefined);
   assert.equal(row.children[3].textContent, display.duration(0));
   assert.equal(row.children[2].firstChild.getAttribute('datetime'), wireTime);
@@ -200,15 +201,16 @@ test('visible call paths distinguish loops and tasks without merging repeated ca
   assert.deepEqual(calls, ['executions/17', 'executions/17/executables', 'executions/17/children']);
   assert.equal(dom.childBody.children.length, 4);
   assert.deepEqual(dom.childBody.children.map(row => row.children[0].children[2].textContent), [
-    'Call path: Root › Loop[1] › Run › Child', 'Call path: Root › Loop[2] › Run › Child',
-    'Call path: Root › ParallelB › Child', 'Call path: Root › ParallelB › Child']);
+    'Root › Loop[1] › Run › Child', 'Root › Loop[2] › Run › Child',
+    'Root › ParallelB › Child', 'Root › ParallelB › Child']);
   const missing = dom.childBody.children[3].children[0];
   assert.equal(missing.firstChild.textContent, '—');
   const details = missing.children[1].children[1];
   assert.equal(details.children[1].textContent, '4');
   assert.equal(details.children[3].textContent, '(empty)');
   assert.equal(details.children[5].textContent, '0');
-  assert.match(dom.get('children-status').textContent, /4 calls on this page/);
+  assert.equal(dom.get('children-status').textContent, 'Page 1 · 4 calls');
+  assert.equal(dom.get('children-status').dataset.missing, undefined);
   assert.equal(dom.get('children-next').getAttribute('aria-disabled'), 'false');
 });
 
@@ -220,7 +222,7 @@ test('disposing a detail view clears child rows and coverage', async t => {
   const screen = mountDetail(dom.root, { executionId: '17', appBase: '/app/', metadata: metadata(), api: { get } });
   t.after(screen.dispose);
   await flush();
-  assert.match(dom.get('children-status').textContent, /no public numeric ID/);
+  assert.match(dom.get('children-status').textContent, /Some calls have no event ID and are not listed/);
   assert.equal(dom.childBody.children.length, 1);
   screen.dispose();
   assert.equal(dom.childBody.children.length, 0);
@@ -269,8 +271,8 @@ test('an empty child page still reports unidentified coverage and offers a focus
       return childPage([], { availability: 'unknown', has_unidentified_starts: true });
     } } });
   t.after(() => screen.dispose()); await flush(); dom.get('children-toggle').dispatchEvent(new Event('click')); await flush();
-  assert.match(dom.childBody.textContent, /coverage is unknown/);
-  assert.match(dom.get('children-status').textContent, /no public numeric ID/);
+  assert.equal(dom.childBody.textContent, 'Package calls were recorded, but none has an event ID, so none can be listed.');
+  assert.match(dom.get('children-status').textContent, /Some calls have no event ID and are not listed/);
   failure = true; dom.get('detail-refresh').dispatchEvent(new Event('click')); await flush();
   assert.equal(dom.get('execution-detail').hidden, false); assert.doesNotMatch(dom.childBody.textContent, /Child.dtsx/);
 });

@@ -176,12 +176,12 @@ export function presetRange(preset, serverTime, timeZone, maxHours = null) {
     } catch { throw new SelectionError('The start of today is unavailable. Choose a custom range.'); }
     if (now <= timestampTicks(from)) throw new SelectionError('Today has only just begun. Try again in a moment.');
     if (maxHours !== null && now - timestampTicks(from) > BigInt(maxHours) * 36000000000n) {
-      throw new SelectionError(`Today is now longer than the ${maxHours}-hour maximum. Choose another creation window.`);
+      throw new SelectionError(`Today is now longer than the ${maxHours}-hour maximum. Choose another period.`);
     }
     return { from, to: serverTime };
   }
   const hours = presetHours[preset];
-  if (!hours) throw new SelectionError('Choose a creation window.');
+  if (!hours) throw new SelectionError('Choose a period.');
   const from = now - BigInt(hours) * 36000000000n;
   const fraction = from % 10000000n;
   const seconds = (from - epochTicks - fraction) / 10000000n;

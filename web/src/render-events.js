@@ -187,8 +187,9 @@ export function mountEvents(root, { metadata, actions }) {
       notLoaded: 'No events loaded.',
       previousPage: 'Previous event page shown.',
       emptyMessage: (page, number) => number > 1 ? 'No events remain on this page. Use Previous or First page.'
+        : page.meta.has_unidentified_events ? 'Matching events were recorded, but none has an event ID, so none can be listed.'
         : page.meta.availability === 'not-recorded' ? 'No events recorded. Logging was disabled.'
-          : page.meta.availability === 'unknown' ? 'No matching events. Recording coverage is unknown.' : 'No matching events.',
+          : page.meta.availability === 'unknown' ? 'No matching events. Some may not be recorded.' : 'No matching events.',
       filters(state) {
         kind.value = state.query.kind;
         if (!applied || applied.q !== state.query.q) q.value = state.query.q ?? '';
@@ -198,9 +199,9 @@ export function mountEvents(root, { metadata, actions }) {
       },
       pageInfo(page, state) {
         const coverage = page.meta.availability === 'available' ? '' : page.meta.availability === 'not-recorded' ? ' · Not recorded'
-          : ' · Recording coverage unknown';
-        return `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} events${coverage}`
-          + (page.meta.has_unidentified_events ? ' · Some matching events have no public numeric ID and cannot be paged.' : '');
+          : ' · Some may not be recorded';
+        return `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} events`
+          + (page.meta.has_unidentified_events ? ' · Some matching events have no event ID and are not listed' : '') + coverage;
       },
       clearStatus() {
         status.textContent = notice.textContent = q.value = status.title = '';

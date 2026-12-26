@@ -325,7 +325,7 @@ test('package starts that were not all read are no proof that the package was no
   const down = { message: 'Down', requestId: null };
   assert.equal(says({ calls: childPage([]) }), none);
   assert.equal(says({ calls: childPage([child('1')], { has_more: true, next_cursor: 'c' }) }), `${part} · more package starts are recorded`);
-  assert.equal(says({ calls: childPage([], { has_unidentified_starts: true }) }), `${part} · some package starts have no ID`);
+  assert.equal(says({ calls: childPage([], { has_unidentified_starts: true }) }), `${part} · some package starts have no event ID`);
   assert.equal(says({ callsError: down }), `${part} · package starts unavailable`);
   assert.equal(says({ calls: childPage([]), callsError: down }), `${part} · package starts not refreshed`);
   run.tab.render({ ...run.state, page: pageOf(elsewhere) }, true, { ...run.data, status: { code: 2, name: 'running' } });
@@ -356,7 +356,7 @@ test('a package whose paths place none of its steps is not said to be missing', 
   run.refresh(loose, { error: down }); assert.equal(run.get('status').textContent, `${text} · ${others} · the last refresh failed`);
   run.refresh(loose, { callsError: down }); assert.equal(run.get('status').textContent, `${text} · package starts unavailable · ${others}`);
   run.tab.render({ ...run.state, page: pageOf(loose, { has_more: true, next_cursor: 'c' }) }, false, run.data);
-  assert.equal(run.get('status').textContent, `${text} · partial data: 1 observation loaded · ${others}`);
+  assert.equal(run.get('status').textContent, `${text} · partial data: 1 row loaded · ${others}`);
   // Two files at one place: neither is said to be called there, nor to be missing.
   run.refresh([row('', { package_path: '\\Package' }), row('', { package_path: '\\Package', package_name: 'Other.dtsx' })]);
   assert.equal(run.get('status').textContent, text);
@@ -393,13 +393,13 @@ test('another version of the file, partial data, a failed read and another execu
   const run = await mount(t, { rows: [...loaded, row('\\Loop[1]\\Gone'), row('\\Loop[2]\\Gone'), row('\\Old')], meta: { has_more: true } });
   await run.open(packageText(steps));
   assert.equal(run.get('status').textContent, 'Load.dtsx · 5 steps · Failure, 0 ms · 2 recorded steps are not in this file, which may be another version'
-    + ' · partial data: 10 observations loaded · other calls of this package may be missing');
+    + ' · partial data: 10 rows loaded · other calls of this package may be missing');
   assert.deepEqual([run.says('Finish'), run.says('Notify')], [['Not loaded', null], ['Not loaded', null]], 'a disabled step too');
   const twice = [row('\\Prepare'), row('\\Prepare'), row('\\Finish', { ended_at: null, duration_seconds: null, result: null })];
   run.refresh(twice, { error: { message: 'Down', requestId: null } });
-  assert.deepEqual([run.says('Prepare'), run.says('Finish')], [['2 observations', null], ['—', 'No result recorded']]);
+  assert.deepEqual([run.says('Prepare'), run.says('Finish')], [['2 rows', null], ['—', 'No result recorded']]);
   assert.match(run.get('status').textContent, /previous results shown$/);
-  run.focus('Prepare'); assert.equal(run.details()[2], '2 observations, see Recorded');
+  run.focus('Prepare'); assert.equal(run.details()[2], '2 rows, see Recorded');
   run.tab.render({ ...run.state, page: null, error: { message: 'Down', requestId: null } }, false, run.data);
   assert.deepEqual([run.get('status').textContent, run.says('Prepare')], ['Load.dtsx · 5 steps · results unavailable, see Recorded', [null, null]]);
   run.tab.render({ ...run.state, page: pageOf(loaded) }, false, { ...run.data, execution_id: '18' });
@@ -416,7 +416,7 @@ test('rows of another package at the same path are not taken for a step, and tho
   const run = await mount(t, { rows: [row('', { package_path: '\\Package' }), row('\\Prepare', { package_name: 'Other.dtsx', package_path: '\\Package\\Else' }),
     row('\\Finish', { package_path: null, result: failure }), row('\\Loop'), row('\\Loop', { package_path: null }), row('.EventHandlers[OnError]\\Mail')] });
   await run.open(packageText(steps));
-  assert.deepEqual(['Prepare', 'Finish', 'Loop'].map(name => run.says(name)), [['Not recorded', null], ['1 observation', null], ['2 observations', null]]);
-  assert.equal(run.get('status').textContent, 'Load.dtsx · 5 steps · Success, 0 ms · 2 observations of this package not matched to its steps, see Recorded');
-  run.focus('Finish'); assert.deepEqual(run.details().slice(2, 6), ['1 observation, see Recorded', '—', '—', '—']);
+  assert.deepEqual(['Prepare', 'Finish', 'Loop'].map(name => run.says(name)), [['Not recorded', null], ['1 row', null], ['2 rows', null]]);
+  assert.equal(run.get('status').textContent, 'Load.dtsx · 5 steps · Success, 0 ms · 2 rows of this package not matched to its steps, see Recorded');
+  run.focus('Finish'); assert.deepEqual(run.details().slice(2, 6), ['1 row, see Recorded', '—', '—', '—']);
 });

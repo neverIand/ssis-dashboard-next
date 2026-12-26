@@ -276,6 +276,7 @@ test('reopening an applied one-sided range keeps its blank bound blank, though t
 test('an applied range of whole dates reopens as those dates; a range with times keeps them', t => {
   const dom = setup(t); dom.open('created'); dom.click('[data-created-preset="custom"]');
   assert.equal(dom.get('#include-time').checked, false);
+  assert.equal(dom.get('[data-time-help]').textContent, 'Start and end dates included. A blank start means 360 hours before the end.');
   dom.edit('#from-date', '2026-10-15'); dom.edit('#to-date', '2026-10-16'); dom.click('[data-use-range]'); dom.submit();
   assert.deepEqual([dom.applied.at(-1).from, dom.applied.at(-1).to], ['2026-10-14T23:00:00Z', '2026-10-16T23:00:00Z']);
   assert.equal(dom.get('[data-filter-label="created"]').textContent, '2026-10-15 → 2026-10-16');
@@ -476,11 +477,11 @@ test('Today is hidden while it is longer than the maximum and refused once it gr
   const before = applied.length;
   now = '2026-10-17T12:00:01Z';
   today.click();
-  assert.equal(notice.textContent, 'Today is now longer than the 12-hour maximum. Choose another creation window.');
+  assert.equal(notice.textContent, 'Today is now longer than the 12-hour maximum. Choose another period.');
   assert.equal(applied.length, before, 'nothing applied');
   dom.close(); dom.open('created');
   // The applied Today has now grown too long: hidden, and the panel says why.
-  assert.deepEqual([today.hidden, notice.textContent], [true, 'Today is now longer than the 12-hour maximum. Choose another creation window.']);
+  assert.deepEqual([today.hidden, notice.textContent], [true, 'Today is now longer than the 12-hour maximum. Choose another period.']);
   // The panel's autofocus moves to the first preset it shows (here Custom: the rolling presets exceed 12 hours).
   const shown = dom.form.querySelectorAll('[data-created-preset]').filter(button => !button.hidden);
   assert.deepEqual(shown.map(button => button.dataset.createdPreset), ['custom']);

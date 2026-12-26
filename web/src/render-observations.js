@@ -66,7 +66,7 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
         pathFields.setAttribute('aria-label', child ? 'Package call details' : 'Executable paths');
         const packagePath = element('dd'), executionPath = element('dd');
         const executableId = child ? null : element('dd'), packageField = child ? null : element('dd');
-        if (child) pathFields.append(element('dt', 'Observation ID'), id, element('dt', 'Event source'), source,
+        if (child) pathFields.append(element('dt', 'Event ID'), id, element('dt', 'Event source'), source,
           element('dt', 'Source type'), sourceType);
         else pathFields.append(element('dt', 'Package'), packageField, element('dt', 'Executable ID'), executableId);
         pathFields.append(element('dt', 'Package path'), packagePath, element('dt', 'Execution path'), executionPath);
@@ -99,7 +99,7 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
       if (child) {
         // A readable path projection, not a reconstructed package graph. Keep the raw path below.
         const path = item.execution_path.startsWith('\\') ? item.execution_path.slice(1) : item.execution_path;
-        text(record.callPath, `Call path: ${path.replaceAll('\\', ' › ')}`);
+        text(record.callPath, path.replaceAll('\\', ' › '));
         text(record.id, formatId(item.observation_id));
         text(record.source, literal(item.source_name));
         text(record.sourceType, item.source_type === null ? '—' : String(item.source_type));
@@ -128,7 +128,7 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
         }
       }
       text(record.cells[columns.duration], display.duration(item.duration_seconds));
-      if (child) text(record.cells[columns.state].firstChild, item.state === 'complete' ? 'Start/end recorded' : 'End unconfirmed');
+      if (child) text(record.cells[columns.state].firstChild, item.state === 'complete' ? '' : 'End unconfirmed');
       record.item = item;
       if (!child) paintResult(record);
       record.executionStart = executionStart;
@@ -136,21 +136,21 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
     }
     return {
       paintRow,
-      loading: `Loading ${singular} observations…`,
-      notLoaded: 'No observations loaded.',
-      previousPage: 'Previous observation page shown.',
-      emptyMessage: (page, number) => number > 1 ? 'No observations remain on this page. Use Previous or First page.'
-        : page.meta.availability === 'not-recorded' ? `No ${singular} observations recorded. Logging was disabled.`
-          : page.meta.availability === 'unknown' ? `No ${singular} observations. Recording coverage is unknown.`
-            : `No ${singular} observations.`,
+      loading: `Loading ${singular}s…`,
+      notLoaded: `No ${singular}s loaded.`,
+      previousPage: `Previous ${singular} page shown.`,
+      emptyMessage: (page, number) => number > 1 ? `No ${singular}s remain on this page. Use Previous or First page.`
+        : child && page.meta.has_unidentified_starts ? 'Package calls were recorded, but none has an event ID, so none can be listed.'
+        : page.meta.availability === 'not-recorded' ? `No ${singular}s recorded. Logging was disabled.`
+          : page.meta.availability === 'unknown' ? `No ${singular}s. Some may not be recorded.`
+            : `No ${singular}s.`,
       pageInfo(page, state) {
         // Normal coverage needs no note; only incomplete or unknown recording is called out.
         const coverage = page.meta.availability === 'available' ? ''
-          : page.meta.availability === 'not-recorded' ? ' · Not recorded' : ' · Recording coverage unknown';
+          : page.meta.availability === 'not-recorded' ? ' · Not recorded' : ' · Some may not be recorded';
         return `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} `
-          + `${child ? 'calls on this page' : 'executables'}${coverage}`
-          + (child && page.meta.has_unidentified_starts
-            ? ' · Some starts have no public numeric ID and cannot be paged. Coverage is unknown.' : '');
+          + (child ? 'calls' : 'executables')
+          + (child && page.meta.has_unidentified_starts ? ' · Some calls have no event ID and are not listed' : '') + coverage;
       }
     };
   });

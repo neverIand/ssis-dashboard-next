@@ -322,7 +322,7 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       beforePaint: (page, _state, busy) => chart.render({ page, busy, visible: !panel.hidden }),
       pageInfo: (page, state) => {
         const identities = new Set(page.data.map(item => JSON.stringify([item.folder_name, item.project_name, item.package_name]))).size;
-        return `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} executions on this page`
+        return `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} executions`
           + (identities > 1 ? ` · ${display.count(identities)} packages` : '');
       },
       afterStatus: positionStatuses,

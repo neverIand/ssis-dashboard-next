@@ -55,7 +55,7 @@ test('empty availability is explicit and invalid page size sends no request', as
   const run = mount(t, async (resource, { params }) => !resource.endsWith('/executables') ? detailResponse('17')
     : executablePage([], { ...params, availability }));
   await settle(); run.click('toggle'); await settle();
-  assert.match(run.dom.body.textContent, /coverage is unknown/);
+  assert.match(run.dom.body.textContent, /Some may not be recorded/);
   availability = 'not-recorded';
   run.dom.get('detail-refresh').dispatchEvent(new Event('click')); await settle();
   assert.match(run.dom.body.textContent, /Logging was disabled/);
@@ -126,11 +126,11 @@ function mountWithSettings(dom, settings, get) {
 const reply = resource => resource.endsWith('/executables') ? executablePage()
   : resource.endsWith('/children') ? childPage() : detailResponse('17');
 
-test('a first page without observations has a compact message without "on this page"', async t => {
+test('a first page without executables has a compact message without "on this page"', async t => {
   const dom = detailDOM(), view = mountWithSettings(dom, metadata(), async resource =>
     resource.endsWith('/executables') ? executablePage([], { availability: 'available' }) : reply(resource));
   t.after(view.dispose); await flush();
-  assert.equal(dom.body.textContent, 'No executable observations.');
+  assert.equal(dom.body.textContent, 'No executables.');
 });
 
 const badge = row => row.children[5].firstChild;

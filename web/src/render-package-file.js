@@ -15,7 +15,7 @@ const dialWidth = 300;   // px: the least width of a loop with a dial
 // px between two steps, one below the other, tried in turn where the words of the lines do not fit; not with more than
 // `mostRetried` constraints on view, where each try takes long.
 const rowGaps = [48, 72, 96], mostRetried = 400;
-const intro = 'Open a package file (.dtsx) to see its steps as they are designed. The file is read in this browser and not sent or stored.';
+const intro = 'Open a package file (.dtsx) to see its steps as they are designed.';
 const icons = {
   sql: ['M3 4c0-2.4 10-2.4 10 0v8c0 2.4-10 2.4-10 0zM3 4c0 2.4 10 2.4 10 0M3 8c0 2.4 10 2.4 10 0'],
   flow: ['M2 2.5h5v3.5H2zM9 10h5v3.5H9zM4.5 6v5.75H9'],
@@ -113,7 +113,7 @@ export function mountPackageFile(root, { metadata }) {
         fields.Result.value.replaceChildren(badge);
       } else {
         text(fields.Result.value, !step || !call ? ''
-          : total ? `${count(total, 'observation', 'observations')}, see Recorded` : missing());
+          : total ? `${count(total, 'row', 'rows')}, see Recorded` : missing());
       }
       text(fields.Started.value, seen ? display.tableTimestamp(seen.started_at, data.execution.started_at) : dash);
       text(fields.Ended.value, seen ? display.tableTimestamp(seen.ended_at, data.execution.started_at) : dash);
@@ -125,7 +125,7 @@ export function mountPackageFile(root, { metadata }) {
     function noteOf(step) {
       const { place } = results.get(step), { seen, total } = recordedFor(step);
       const own = seen ? display.duration(seen.duration_seconds)
-        : total ? count(total, 'observation', 'observations') : place?.iterations ? '' : missing();
+        : total ? count(total, 'row', 'rows') : place?.iterations ? '' : missing();
       return [own, place?.iterations && count(place.iterations, 'iteration', 'iterations'),
         place?.failedIterations && `${display.count(place.failedIterations)} failed`].filter(Boolean).join(' · ');
     }
@@ -453,10 +453,11 @@ export function mountPackageFile(root, { metadata }) {
       // Package starts that were not read, and what came since a refresh failed, can hide a call of this package.
       const starts = [callsError && `package starts ${calls ? 'not refreshed' : 'unavailable'}`,
         calls?.meta.has_more && 'more package starts are recorded',
-        calls?.meta.has_unidentified_starts && 'some package starts have no ID'].filter(Boolean), gaps = more || error || starts.length > 0;
+        calls?.meta.has_unidentified_starts && 'some package starts have no event ID'].filter(Boolean);
+      const gaps = more || error || starts.length > 0;
       if (!page) return [error ? 'results unavailable, see Recorded' : 'reading the results…'];
       if (!call && unread) return ['reading the results…'];
-      const limits = [more && `partial data: ${count(page.data.length, 'observation', 'observations')} loaded`, ...starts,
+      const limits = [more && `partial data: ${count(page.data.length, 'row', 'rows')} loaded`, ...starts,
         gaps && 'other calls of this package may be missing'];
       if (!call && loose.size) {
         return ['recorded where its paths do not tell its steps apart, see Recorded; shown as designed', ...limits,
@@ -468,7 +469,7 @@ export function mountPackageFile(root, { metadata }) {
       const row = rows.length === 1 ? rows[0] : null, time = row?.duration_seconds ?? null;
       return [row && `${resultText(tree, row)}${time === null ? '' : `, ${display.duration(time)}`}`,
         missed && `${count(missed, 'recorded step is', 'recorded steps are')} not in this file, which may be another version`,
-        loose.size && `${count(loose.size, 'observation', 'observations')} of this package not matched to its steps, see Recorded`,
+        loose.size && `${count(loose.size, 'row', 'rows')} of this package not matched to its steps, see Recorded`,
         ...limits, error && 'previous results shown'];
     }
     async function read(file) {

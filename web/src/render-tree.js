@@ -162,7 +162,7 @@ export function mountTree(root, { metadata, actions }) {
         text(fields[label].value, seen === null ? dash : display.tableTimestamp(seen[key], execution.started_at));
       }
       text(fields.Duration.value, seen === null ? dash : display.duration(seen.duration_seconds));
-      text(fields.ID.term, start ? 'Observation ID' : 'Statistics ID');
+      text(fields.ID.term, start ? 'Event ID' : 'Statistics ID');
       text(fields.ID.value, seen === null ? dash : start ? seen.observation_id : seen.statistics_id);
       text(fields.Path.value, row ? (seen === null ? row.node?.key : seen.execution_path) ?? '—' : 'Select a step to see its details.');
     }
@@ -246,7 +246,7 @@ export function mountTree(root, { metadata, actions }) {
     }
 
     function rowName({ node: place, unplaced, observation, leaf }) {
-      if (unplaced) return 'Unplaced observations';
+      if (unplaced) return 'Unplaced rows';
       if (leaf) return (tree.isStart(observation) ? observation.source_name : observation.name) || '(no name)';
       // A package goes by its file, as far as the rows agree on one: its own name is often left at Package1.
       const [file] = place.packages.size === 1 ? place.packages : [];
@@ -276,14 +276,14 @@ export function mountTree(root, { metadata, actions }) {
       if (!place || leaf) return [];
       const seen = observation ? 0 : recorded(place).length;
       return [[place.iterations, 'iteration', 'iterations'], [place.failedIterations, 'failed', 'failed'],
-        [seen, 'observation', 'observations'], [isHead ? 0 : steps, 'step', 'steps'], [isHead ? 0 : place.inside, 'package', 'packages']]
+        [seen, 'row', 'rows'], [isHead ? 0 : steps, 'step', 'steps'], [isHead ? 0 : place.inside, 'package', 'packages']]
         .filter(([value]) => value).map(([value, one, many]) => count(value, one, many));
     }
     function rowDetail(row, held) {
       const { node: place, unplaced, observation, leaf, box } = row;
-      if (unplaced) return `${count(unplaced.length, 'observation', 'observations')} without a usable execution path`;
+      if (unplaced) return `${count(unplaced.length, 'row', 'rows')} without a usable execution path`;
       if (leaf) {
-        const id = tree.isStart(observation) ? `Observation ID ${observation.observation_id}`
+        const id = tree.isStart(observation) ? `Event ID ${observation.observation_id}`
           : `Statistics ID ${observation.statistics_id}`;
         return [id, ...(place ? recordedIn(observation, box)
           : [observation.execution_path === null ? 'no execution path' : `path ${observation.execution_path}`])].join(' · ');
@@ -302,7 +302,7 @@ export function mountTree(root, { metadata, actions }) {
         parts.push(`${count(place.unconfirmed, 'package start', 'package starts')} without a confirmed end`);
       }
       // An ancestor without a recorded row of its own may well have ended.
-      if (place.kind === 'step' && !recorded(place).length) parts.push('No observation loaded');
+      if (place.kind === 'step' && !recorded(place).length) parts.push('No row loaded');
       return parts;
     }
     // Another iteration leaves most rows of a large diagram as they are.
@@ -458,7 +458,7 @@ export function mountTree(root, { metadata, actions }) {
       };
       for (const box of drawn) {
         const record = boxes.get(box.key) ?? createBox(box.key), [head] = box.rows;
-        attribute(record.box, 'aria-label', head.unplaced ? 'Unplaced observations'
+        attribute(record.box, 'aria-label', head.unplaced ? 'Unplaced rows'
           : `Package ${fullName(head)}${box.from === null ? '' : `, called by ${callerName(head)}`}`);
         if (box.from !== null) called.set(box.from, [...called.get(box.from) ?? [], fullName(head)]);
         record.box.dataset.result = tree.isStart(head.observation) ? head.observation.state : resultOf(head);
@@ -629,8 +629,8 @@ export function mountTree(root, { metadata, actions }) {
       if (focused && execution !== null) toggle.focus({ preventScroll: true });
     }
     const emptyMessage = () => page.meta.availability === 'not-recorded'
-      ? 'No executable observations recorded. Logging was disabled.'
-      : `No executable observations. Recording coverage is unknown.${metadata.capabilities.events
+      ? 'No executables recorded. Logging was disabled.'
+      : `No executables. Some may not be recorded.${metadata.capabilities.events
         ? ' The Events tab may show why.' : ''}`;
 
     // Offered once a failed iteration is loaded, and until it is off again.
@@ -703,19 +703,21 @@ export function mountTree(root, { metadata, actions }) {
         if (!tree) hide(collapse, true);
         hide(expand, !tree);
         hide(details, !tree);
-        const info = page?.data.length ? count(page.data.length, 'observation', 'observations') : '';
-        text(partial, page?.meta.has_more ? `Partial data: ${info} loaded in statistics-ID order; more were found during this read.` : '');
+        const info = page?.data.length ? count(page.data.length, 'row', 'rows') : '';
+        text(partial, page?.meta.has_more
+          ? `Partial data: only the first ${count(page.data.length, 'executable', 'executables')} are loaded.` : '');
         partial.hidden = !page?.meta.has_more;
         // The page starts with those without a confirmed end, so only a page full of them can leave some out.
         const more = calls?.meta.has_more && `More package starts are recorded${calls.data.at(-1).state === 'incomplete'
           ? ', perhaps some without a confirmed end' : ''}`;
-        const notes = [info, callsError && `Package starts unavailable${calls ? '. Previous ones shown' : ''}`, more,
-          calls?.meta.has_unidentified_starts && 'Some package starts have no ID and are not shown'].filter(Boolean).join(' · ');
+        const notes = [info, calls?.meta.has_unidentified_starts && 'Some package starts have no event ID and are not shown',
+          callsError && `Package starts unavailable${calls ? '. Previous ones shown' : ''}`, more].filter(Boolean).join(' · ');
         text(status, hidden ? '' : error && page ? `⚠ Request failed. Previous tree shown. ${notes}`
           : problem || (page ? notes : 'Loading the tree…'));
         const observed = page && `First page observed ${display.timestamp(page.meta.generated_at)}`;
         status.title = hidden ? '' : [observed, problem || errorLabel(callsError)].filter(Boolean).join(' · ');
         if (error && !page) status.dataset.error = ''; else delete status.dataset.error;
+        if (!hidden && calls?.meta.has_unidentified_starts) status.dataset.missing = ''; else delete status.dataset.missing;
         fit();
       },
       dispose() {
