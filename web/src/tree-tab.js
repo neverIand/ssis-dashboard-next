@@ -1,67 +1,106 @@
-import { requireNodes } from './mount-parts.js';
+import { mountParts, requireNodes } from './mount-parts.js';
 
-// The Tree tab's own part of the page: it loads the view when the tab first opens and passes the section on to it.
-// The import is not retried: after a new build the page itself is old, so only a reload helps.
-export function mountTreeTab(root, { metadata, actions, load = () => import('./render-tree.js') }) {
-  const get = key => root.querySelector(`[data-tree-${key}]`);
-  const toggle = get('toggle'), panel = get('panel'), status = get('status'), retry = get('retry'), canvas = get('diagram');
-  const notice = get('notice'), partial = get('partial'), current = get('current'), scroll = get('scroll');
-  requireNodes('tree', toggle, panel, status, retry, canvas, notice, partial, current, scroll,
-    ...['failed', 'collapse', 'expand'].map(get));
-  let view = null, phase = 'idle', disposed = false, last = null;
-  const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };
-  function message(value) {
-    const note = root.ownerDocument.createElement('p');
-    note.className = 'empty-state';
-    note.textContent = value;
-    canvas.replaceChildren(note);
-  }
-  const select = () => actions.toggle();
-  toggle.addEventListener('click', select);
-  async function start() {
-    phase = 'loading';
-    try {
-      const module = await load();
-      if (disposed) return;
-      view = module.mountTree(root, { metadata, actions });
-      phase = 'ready';
-    } catch {
-      if (disposed) return;
-      phase = 'failed';
+const recordedNodes = ['toggle', 'panel', 'status', 'retry', 'diagram', 'notice', 'partial', 'current', 'scroll', 'failed', 'collapse',
+  'expand', 'source', 'to-file'];
+const fileNodes = ['panel', 'status', 'diagram', 'current', 'scroll', 'open', 'input', 'collapse', 'expand', 'source', 'to-recorded'];
+
+// The Tree tab's own part of the page: it loads the view of the recorded tree when the tab first opens, that of a package
+// file when the user first asks for it, and passes the section on to them. One of the two is on view.
+// An import is not retried: after a new build the page itself is old, so only a reload helps.
+export function mountTreeTab(root, { metadata, actions, load = () => import('./render-tree.js'),
+  loadFile = () => import('./render-package-file.js') }) {
+  return mountParts((own, disposeParts) => {
+    const find = (part, keys) => {
+      const nodes = Object.fromEntries(keys.map(key => [key, root.querySelector(`[data-${part}-${key}]`)]));
+      requireNodes(part, ...Object.values(nodes));
+      return nodes;
+    };
+    const recorded = find('tree', recordedNodes), file = find('file', fileNodes);
+    const { toggle } = recorded;
+    let source = recorded, disposed = false, last = null;
+    const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+    const listen = (node, handler) => {
+      node.addEventListener('click', handler);
+      own(() => node.removeEventListener('click', handler));
+    };
+    // A view and how far its loading is; `waiting` stands in its place meanwhile.
+    function part({ status, diagram, scroll }, load, mount, waiting) {
+      let phase = 'idle';
+      const message = value => {
+        const note = root.ownerDocument.createElement('p');
+        note.className = 'empty-state';
+        note.textContent = value;
+        diagram.replaceChildren(note);
+      };
+      const own = { view: null, wait() {
+        if (phase === 'idle') { message(waiting); void start(); }
+        scroll.setAttribute('aria-busy', String(phase !== 'failed'));
+        if (phase === 'failed') {
+          const failure = 'This part could not load. Reload the page.';
+          if (status.textContent !== failure) message(failure);
+          status.dataset.error = '';
+          text(status, failure);
+        } else text(status, waiting);
+      } };
+      async function start() {
+        phase = 'loading';
+        try {
+          const module = await load();
+          if (disposed) return;
+          own.view = mount(module);
+          phase = 'ready';
+          scroll.setAttribute('aria-busy', 'false');
+        } catch {
+          if (disposed) return;
+          phase = 'failed';
+        }
+        render(...last);
+      }
+      return own;
     }
-    render(...last);
-  }
-  function render(state, busy, execution) {
-    last = [state, busy, execution];
-    const hidden = !state.open || execution === null, focused = root.ownerDocument.activeElement;
-    const inside = panel.contains(focused);
-    if (panel.hidden !== hidden) panel.hidden = hidden;
-    if (view) view.render(state, busy, execution);
-    else renderEmpty(hidden);
-    // Focus in a panel that is now hidden goes to the tab, as in the other sections.
-    if (inside && execution !== null && hidden) toggle.focus({ preventScroll: true });
-  }
-  function renderEmpty(hidden) {
-    if (hidden) { status.textContent = ''; return; }
-    if (phase === 'idle') { message('Loading the tree…'); void start(); }
-    scroll.setAttribute('aria-busy', String(phase !== 'failed'));
-    if (phase === 'failed') {
-      const failure = 'This part could not load. Reload the page.';
-      if (status.textContent !== failure) message(failure);
-      status.dataset.error = '';
-      text(status, failure);
-    } else text(status, 'Loading the tree…');
-  }
-  return {
-    render,
-    dispose() {
-      disposed = true;
-      toggle.removeEventListener('click', select);
-      view?.dispose();
-      view = last = null;
-      canvas.replaceChildren();
-      status.textContent = notice.textContent = '';
-      panel.hidden = toggle.disabled = true;
-    },
-  };
+    const tree = part(recorded, load, module => module.mountTree(root, { metadata, actions }), 'Loading the tree…');
+    const files = part(file, loadFile, module => module.mountPackageFile(root, { metadata }), 'Loading this view…');
+    function render(state, busy, execution) {
+      last = [state, busy, execution];
+      const closed = !state.open || execution === null, focused = root.ownerDocument.activeElement;
+      const inside = [recorded, file].some(({ panel }) => panel.contains(focused));
+      for (const nodes of [recorded, file]) {
+        const hidden = closed || nodes !== source;
+        if (nodes.panel.hidden !== hidden) nodes.panel.hidden = hidden;
+      }
+      if (tree.view) tree.view.render(state, busy, execution);
+      else if (recorded.panel.hidden) recorded.status.textContent = '';
+      else tree.wait();
+      if (files.view) files.view.render();
+      else if (!file.panel.hidden) files.wait();
+      // Focus in a panel that is now hidden goes to the tab, as in the other sections.
+      if (inside && execution !== null && closed) toggle.focus({ preventScroll: true });
+    }
+    // Each view has the two buttons in its own toolbar, so the focus goes to the like of the one pressed.
+    function show(next) {
+      if (last === null) return;
+      source = next;
+      render(...last);
+      next.source.focus({ preventScroll: true });
+    }
+    listen(toggle, () => actions.toggle());
+    listen(recorded['to-file'], () => show(file));
+    listen(file['to-recorded'], () => show(recorded));
+    return {
+      render,
+      dispose() {
+        disposed = true;
+        disposeParts();
+        for (const { view } of [tree, files]) view?.dispose();
+        tree.view = files.view = last = null;
+        for (const { panel, status, diagram } of [recorded, file]) {
+          diagram.replaceChildren();
+          status.textContent = '';
+          panel.hidden = true;
+        }
+        recorded.notice.textContent = '';
+        toggle.disabled = true;
+      },
+    };
+  });
 }

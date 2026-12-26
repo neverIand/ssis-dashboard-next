@@ -200,7 +200,7 @@ test('the selection rule applies to buttons and leaves text inputs, links, cells
   // The unprefixed property and Chromium's -webkit- alias, with or without !important.
   const none = value => /^none( |$)/.test(value);
   assert.deepEqual([...new Set([...sheet.setting('user-select', none), ...sheet.setting('-webkit-user-select', none)]
-    .map(rule => rule.selector))], ['button', '.dial-face', '.dial-strip', '.dial-controls']);
+    .map(rule => rule.selector))], ['button', '.dial-face', '.dial-strip', '.dial-controls', '[data-file-diagram]']);
 });
 
 const popovers = { 'execution.html': ['parameters-filter-picker'], 'history-panel.html': ['history-status-picker'],
@@ -494,6 +494,17 @@ test('the diagram fills the window in the expanded view, and its results differ 
   assert.match(readTemplate('execution.html'), /data-tree-scroll[^>]* tabindex="-1"/);
 });
 
+test('the package file view fills the window too, and shows a disabled step and an any-of line by more than colour', async () => {
+  const sheet = await loadStylesheet(), panel = ':is([data-tree-panel], [data-file-panel])[data-expanded]';
+  for (const [selector, property, value] of [[panel, 'position', 'fixed'], ['.package-step', 'position', 'absolute'],
+    ['.package-step[data-off]', 'border-style', 'dashed'], ['.tree-lines path[data-any]', 'stroke-dasharray', '5 4'],
+    ['.package-label', 'pointer-events', 'none'], ['.tree-canvas[data-pannable][data-dragging]', 'cursor', 'grabbing'],
+    ['.package-step:focus-visible', 'outline', '2px solid var(--sd-action)']]) {
+    await expectStyle(assert, sheet, selector, property, value);
+  }
+  assert.match(readTemplate('execution.html'), /<input type="file" accept="\.dtsx" data-file-input aria-label="Package file" hidden>/);
+});
+
 test('a package start without a confirmed end has a dashed border, in no colour of a result', async () => {
   const sheet = await loadStylesheet(), box = ['.tree-box', '.tree-box[data-result="incomplete"]'];
   await expectStyle(assert, sheet, box, 'border-left-style', 'dashed');
@@ -520,7 +531,7 @@ test('a zero-duration History dot keeps the surface fill: the [data-zero] rule f
   assert.deepEqual([...new Set(sheet.setting('fill').map(rule => `${rule.media} ${rule.selector}`.trim()))]
     .filter(selector => !selector.startsWith('.dial-')).sort(), [
     '.chart-frame [data-chart-hit]', '.chart-frame [data-zero]', '.history-duration-plot [data-series="actual"]',
-    '.tree-result[data-result="1"] path:first-child', '[data-chart-status]']);
+    '.tree-lines path[data-heads]', '.tree-result[data-result="1"] path:first-child', '[data-chart-status]']);
   // The dot matches both rules: at every width the surface fill wins.
   for (const width of [420, 900, 1400]) {
     await expectStyle(assert, sheet, ['.history-duration-plot [data-series="actual"]', '.chart-frame [data-zero]'], 'fill',

@@ -380,6 +380,8 @@ main {
 .table-toolbar > label, .table-toolbar > button, .pagination { flex: 0 0 auto; }
 .toolbar-meta { display: flex; align-items: center; flex: 1 1 12rem; gap: 0.4rem; min-width: 5rem; overflow: hidden; }
 .toolbar-meta > .inline-status { flex: 0 1 auto; margin: 0; }
+/* What is said of a package file is read in full. */
+.toolbar-meta > [data-file-status] { white-space: normal; overflow-wrap: anywhere; }
 /* A failed read gets its own full-width line under the controls instead of squeezing them. */
 .table-toolbar:has(> .toolbar-meta > .inline-status[data-error]) { flex-wrap: wrap; }
 .toolbar-meta:has(> .inline-status[data-error]) { order: 1; flex-basis: 100%; overflow: visible; }
@@ -753,9 +755,9 @@ tbody tr:hover { background: var(--sd-subtle); }
 /* render-tree.js sets the greatest height of the frame. Its dots scroll with the diagram. */
 .tree-canvas { overflow: auto; background: radial-gradient(var(--sd-tree-dot) 1px, transparent 1.5px) 0 0 / 1.4rem 1.4rem local var(--sd-tree-canvas); border-radius: 0 0 var(--sd-radius) var(--sd-radius); }
 /* The panel fills the window (Expand view). */
-[data-tree-panel][data-expanded] { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--sd-surface); }
-[data-tree-panel][data-expanded] > .tree-canvas { flex: 1; min-height: 0; border-radius: 0; }
-:root:has([data-tree-panel][data-expanded]) { overflow: hidden; scrollbar-gutter: auto; }
+:is([data-tree-panel], [data-file-panel])[data-expanded] { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--sd-surface); }
+:is([data-tree-panel], [data-file-panel])[data-expanded] > .tree-canvas { flex: 1; min-height: 0; border-radius: 0; }
+:root:has(:is([data-tree-panel], [data-file-panel])[data-expanded]) { overflow: hidden; scrollbar-gutter: auto; }
 /* The selected step, in the colour of the diagram's headers to set it apart from the toolbar. */
 .tree-details { flex: none; background: var(--sd-tree-frame-head); max-height: min(12rem, 40vh); overflow: auto; padding: 0.4rem 0.8rem 0.5rem; border-bottom: 1px solid var(--sd-border); font-size: var(--sd-font-s); }
 .tree-details > dl { display: grid; grid-template-columns: minmax(10rem, 24rem) repeat(5, minmax(6.5rem, max-content)); gap: 0.1rem 1.6rem; }
@@ -767,7 +769,7 @@ tbody tr:hover { background: var(--sd-subtle); }
 .tree-path > dd { font-size: var(--sd-font-xs); white-space: pre-wrap; color: var(--sd-secondary); }
 .tree-details[data-selected] > dl > .tree-path > dd { font-family: var(--sd-font-mono); }
 .tree-canvas[data-pannable] { cursor: grab; }
-.tree-canvas[data-dragging] { cursor: grabbing; }
+.tree-canvas[data-pannable][data-dragging] { cursor: grabbing; }
 .tree-diagram { position: relative; width: max-content; min-width: 100%; }
 .tree-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .tree-lines path { stroke: var(--sd-tree-line); stroke-width: 1.5; }
@@ -893,6 +895,29 @@ tbody tr:hover { background: var(--sd-subtle); }
   .tree-row[aria-selected="true"]:not(:focus-visible) { outline: 2px dotted Highlight; outline-offset: -2px; }
   .tree-result[data-result="1"] path + path { stroke: Canvas; }
 }
+/* A package file in the Tree tab: render-package-file.js gives each step its place, and the lines of its level lie under it.
+   A name is copied from the details of the selected step. */
+[data-file-diagram] { user-select: none; }
+.package-step { position: absolute; border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius); background: var(--sd-tree-box); font-size: var(--sd-font-s); }
+.package-step[data-off] { border-style: dashed; }
+.package-step[data-off] .package-name { color: var(--sd-secondary); }
+.package-step[data-open] { background: color-mix(in srgb, var(--sd-tree-box) 72%, transparent); }
+.package-head { display: flex; align-items: center; gap: 0.45rem; min-height: 40px; padding: 0.2rem 0.6rem; border-radius: calc(var(--sd-radius) - 1px); line-height: 1.2; }
+.package-step[data-container] > .package-head { background: var(--sd-tree-head); font-weight: 600; }
+.package-step[data-open] > .package-head { border-bottom: 1px solid var(--sd-tree-edge); border-radius: calc(var(--sd-radius) - 1px) calc(var(--sd-radius) - 1px) 0 0; }
+.package-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.package-step[aria-selected="true"] { border-color: var(--sd-action); box-shadow: 0 0 0 1px var(--sd-action); }
+.package-step:focus-visible { outline: 2px solid var(--sd-action); outline-offset: 2px; }
+.package-toggle { display: grid; flex: none; place-items: center; width: 1.6rem; height: 1.6rem; border: 1px solid var(--sd-control-border); border-radius: 50%; background: var(--sd-surface); cursor: pointer; }
+.package-toggle:hover { border-color: var(--sd-action); color: var(--sd-action); }
+.package-toggle::before { content: ''; width: 0.4rem; height: 0.4rem; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: translateY(-0.1rem) rotate(135deg); }
+.package-step[data-open] > .package-head > .package-toggle::before { transform: translateY(0.1rem) rotate(-45deg); }
+.package-tag, .package-label { position: absolute; padding: 0 0.3rem; border: 1px solid var(--sd-tree-edge); border-radius: 3px; background: var(--sd-surface); font-size: var(--sd-font-2xs); white-space: nowrap; }
+.package-tag { top: -0.7rem; right: 0.4rem; color: var(--sd-secondary); }
+.package-label { z-index: 1; translate: -50% -50%; pointer-events: none; }
+.tree-lines path[data-any] { stroke-dasharray: 5 4; }
+.tree-lines path[data-heads] { fill: var(--sd-tree-line); stroke: none; }
+.tree-details > .package-fields { grid-template-columns: minmax(10rem, 24rem) minmax(8rem, 20rem) minmax(10rem, 1fr); }
 [data-parameters-table] {
   min-width: 42rem;
   & col:nth-child(1) { width: 22%; }
@@ -1120,7 +1145,7 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   .table-toolbar, .toolbar-filters, .filter-bar { flex-wrap: wrap; }
   .toolbar-meta { flex-basis: 12rem; }
   /* The step on a line of its own above its figures. */
-  .tree-details > dl { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
+  .tree-details > :is(dl, .package-fields) { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
   .tree-details > dl > :first-child { grid-column: 1 / -1; }
   /* Beside status or scope presets the page count wraps in its own space instead of being cut short. */
   .filter-presets + .toolbar-meta > .inline-status { white-space: normal; text-wrap: balance; }

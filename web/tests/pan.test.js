@@ -105,10 +105,12 @@ test('a cancelled drag, and the end of one, leave a click without a pointer alon
   assert.equal(send('click', { detail: 0 }), false);
 });
 
-test('content that fits is not dragged and its text can be selected', t => {
-  const { node, send } = region(t, { scrollWidth: 400 });
-  send('pointerdown'); assert.equal(send('selectstart'), false);
-  send('pointermove', { clientX: 100 }); assert.equal('dragging' in node.dataset, false);
+test('a drag over content that fits selects no text either', t => {
+  const { node, send, at } = region(t, { scrollWidth: 400, scrollLeft: 0, scrollTop: 0 });
+  Object.defineProperties(node, { scrollLeft: { get: () => 0, set() {} }, scrollTop: { get: () => 0, set() {} } });
+  send('pointerdown'); assert.equal(send('selectstart'), true);
+  send('pointermove', { clientX: 100 }); assert.equal(send('selectstart'), true);
+  send('pointerup'); assert.deepEqual([at(), send('selectstart')], [[0, 0], false]);
 });
 
 test('disposal ends a drag, releases the pointer and removes every listener', t => {

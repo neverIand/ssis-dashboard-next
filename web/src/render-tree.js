@@ -1,15 +1,14 @@
+import { drawIcon, mountFrame } from './diagram-frame.js';
 import { createDisplay, errorLabel, formatCode } from './display.js';
 import { mountDial } from './iteration-dial.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { mountParts } from './mount-parts.js';
-import { mountPan } from './pan.js';
 import { buildTree, choose, diagram, leafKey, leastDial, recorded, stateKey } from './tree.js';
 
 const pageRows = 10;
 const laneWidth = 8, lanesWidth = 320;   // px between two lines side by side, while all of them fit in this width
 const uncertain = 'Package start uncertain', failureRecorded = 'Failure recorded';
 const colourWidth = 3;   // px between two lines below which one would cover the colour of the other
-const leastHeight = 300, belowFrame = 24;   // px: the frame's least height, and what the page keeps below it
 const ring = 'M8 1.5a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13';
 // Each result has a shape of its own, so that none is told by its colour alone. A missing one is an empty ring.
 const marks = { 0: 'M5 8.3l2.2 2.2 4-4.8', 1: 'M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8', 2: 'M8 8h.01', 3: 'M5.7 10.3l4.6-4.6',
@@ -26,7 +25,8 @@ export function mountTree(root, { metadata, actions }) {
     const details = get('current'), collapse = get('collapse'), expand = get('expand');
     const display = createDisplay({ timeZone: metadata.display_timezone });
     const reserveSpace = reserveLoadingSpace(scroll);
-    own(mountPan(scroll));
+    const { fit, fill, toggleFill, position, reveal, ...region } = own(
+      mountFrame({ panel, scroll, details, expand, onFill: () => letGo() }));
     const element = (tag, className) => {
       const node = document.createElement(tag);
       if (className) node.className = className;
@@ -49,8 +49,6 @@ export function mountTree(root, { metadata, actions }) {
     // The row that takes the focus on entry, and its ancestors, nearest first: they stand in for it once it is gone. The
     // user has selected it (`selected`) by a press or the keyboard; its details stay above the diagram.
     let current = null, trail = [], selected = false;
-    // What gives the rest of the page its focus and presses back, while the panel fills the window.
-    let outside = null;
     const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };
     const attribute = (node, name, value) => {
       if (value === null) node.removeAttribute(name);
@@ -215,7 +213,7 @@ export function mountTree(root, { metadata, actions }) {
       record.toggle.append(record.holds, record.failures, record.others);
       record.duration = element('span', 'tree-duration');
       record.badge = element('span', 'tree-result');
-      record.mark = icon('', ring, '');
+      record.mark = drawIcon(document, '', ring, '');
       record.result = element('span', 'visually-hidden');
       record.badge.append(record.mark, record.result);
       record.detail = element('span', 'cell-detail');
@@ -234,19 +232,8 @@ export function mountTree(root, { metadata, actions }) {
       records.set(key, record);
       return record;
     }
-    function icon(className, ...shapes) {
-      const [node, ...paths] = ['svg', ...shapes].map((_, index) =>
-        document.createElementNS('http://www.w3.org/2000/svg', index ? 'path' : 'svg'));
-      for (const [name, value] of [['class', className], ['viewBox', '0 0 16 16'], ['fill', 'none'], ['stroke', 'currentColor'],
-        ['stroke-width', '1.3'], ['stroke-linejoin', 'round'], ['stroke-linecap', 'round'], ['aria-hidden', 'true']]) {
-        node.setAttribute(name, value);
-      }
-      paths.forEach((path, index) => path.setAttribute('d', shapes[index]));
-      node.append(...paths);
-      return node;
-    }
     // A parcel, so that a package is not taken for a container.
-    const packageIcon = () => icon('tree-icon', 'M8 1.5l6 3v7l-6 3-6-3v-7zM2 4.5l6 3 6-3M8 7.5v7M5 3l6 3');
+    const packageIcon = () => drawIcon(document, 'tree-icon', 'M8 1.5l6 3v7l-6 3-6-3v-7zM2 4.5l6 3 6-3M8 7.5v7M5 3l6 3');
     function createBox(key) {
       const node = element('div', 'tree-branch'), box = element('div', 'tree-box'), calls = element('div', 'tree-calls');
       box.setAttribute('role', 'tree');
@@ -535,50 +522,6 @@ export function mountTree(root, { metadata, actions }) {
       if (value && document.activeElement === button) scroll.focus({ preventScroll: true });
       button.hidden = value;
     }
-    function position(node) {
-      const frame = scroll.getBoundingClientRect(), row = node.getBoundingClientRect();
-      const left = row.left - frame.left, top = row.top - frame.top;
-      return { left, top, seen: left < scroll.clientWidth && left + row.width > 0 && top < scroll.clientHeight && top + row.height > 0 };
-    }
-    function reveal(node) {
-      const frame = scroll.getBoundingClientRect(), row = node.getBoundingClientRect();
-      const shift = (start, size, room) => start < 0 ? start : Math.min(start, Math.max(0, start + size - room));
-      scroll.scrollLeft += shift(row.left - frame.left, row.width, scroll.clientWidth);
-      scroll.scrollTop += shift(row.top - frame.top, row.height, scroll.clientHeight);
-    }
-    // The frame takes what the window has left below its top, so that both ends of it are on view on a page not scrolled.
-    // A path too long for the strip above it scrolls there, by the keyboard as well.
-    function fit() {
-      if (panel.hidden) return;
-      const room = window.innerHeight - scroll.getBoundingClientRect().top - window.scrollY - belowFrame;
-      const stop = details.scrollHeight > details.clientHeight || document.activeElement === details;
-      scroll.style.maxHeight = outside ? '' : `${Math.max(leastHeight, Math.floor(room))}px`;
-      attribute(details, 'tabindex', stop ? 0 : null);
-    }
-    // Lets the panel fill the browser window; the rest of the page takes no focus and no press meanwhile.
-    function fill(value) {
-      if (value === (outside !== null)) return;
-      panel.toggleAttribute('data-expanded', value);
-      letGo();
-      text(expand, value ? 'Restore view' : 'Expand view');
-      if (value) {
-        outside = [];
-        for (let node = panel; node !== document.body && node.parentElement; node = node.parentElement) {
-          const holder = node.parentElement, stop = holder.getAttribute('tabindex');
-          for (const other of holder.children) if (other !== node && !other.inert) {
-            other.inert = true;
-            outside.push(() => { other.inert = false; });
-          }
-          // The tab panel around it is a focus stop of its own.
-          if (stop !== null) { holder.removeAttribute('tabindex'); outside.push(() => holder.setAttribute('tabindex', stop)); }
-        }
-        if (!panel.contains(document.activeElement)) expand.focus({ preventScroll: true });
-      } else {
-        for (const giveBack of outside) giveBack();
-        outside = null;
-      }
-      fit();
-    }
     // Puts every called box beside its row, or below the one before it, and joins the two with a line. As no line runs
     // upwards, lines that overlap or nearly touch keep apart when the upper one turns further right, each in a lane of its own.
     function draw() {
@@ -648,11 +591,7 @@ export function mountTree(root, { metadata, actions }) {
       }
       markPannable();
     }
-    // Something to drag: the diagram is larger than its frame.
-    function markPannable() {
-      const pannable = drawn.length > 0 && (scroll.scrollWidth > scroll.clientWidth || scroll.scrollHeight > scroll.clientHeight);
-      scroll.toggleAttribute('data-pannable', pannable);
-    }
+    const markPannable = () => region.markPannable(drawn.length > 0);
     // What stands above the frame moves it without changing its size, so the page around it is watched as well, and the
     // details for a path that outgrows their strip. The lines are drawn again once a box has another size than they were
     // drawn for, as with another size of the text.
@@ -678,8 +617,6 @@ export function mountTree(root, { metadata, actions }) {
       for (const node of [scroll, root, list]) observer.observe(node);
       own(() => { observer.disconnect(); if (frame !== null) window.cancelAnimationFrame(frame); });
     }
-    listen(window, 'resize', fit);
-    listen(details, 'blur', fit);
     function dropDial(key) {
       const record = dials.get(key);
       record.dial.dispose();
@@ -716,12 +653,7 @@ export function mountTree(root, { metadata, actions }) {
     // Offered once a failed iteration is loaded, and until it is off again.
     const offerFailed = () => hide(failedOnly, !tree?.failedIterations && !before);
     listen(retry, 'click', () => { if (!busy) actions.retry(); });
-    listen(expand, 'click', () => { if (tree) fill(outside === null); });
-    listen(document, 'keydown', event => {
-      if (event.key !== 'Escape' || outside === null || event.defaultPrevented) return;
-      event.preventDefault();
-      fill(false);
-    });
+    listen(expand, 'click', () => { if (tree) toggleFill(); });
     listen(failedOnly, 'click', () => {
       if (before) {
         [view, before] = [before, null];
@@ -805,7 +737,6 @@ export function mountTree(root, { metadata, actions }) {
       },
       dispose() {
         reserveSpace(false);
-        fill(false);
         disposeParts();
         dropDials();
         records.clear();

@@ -96,6 +96,7 @@
             <section class="panel detail-panel observation-section" id="detail-panel-tree" data-detail-tab-panel="tree" role="tabpanel" aria-labelledby="detail-tab-tree" tabindex="0" hidden>
                 <div id="execution-tree" data-tree-panel hidden>
                     <div class="table-toolbar">
+                        <div class="toolbar-filters filter-presets" role="group" aria-label="Diagram"><button type="button" data-tree-source aria-pressed="true">Recorded</button><button type="button" data-tree-to-file aria-pressed="false">Package file</button></div>
                         <button type="button" data-tree-failed aria-pressed="false" hidden>Failed iterations only</button>
                         <button type="button" data-tree-collapse hidden>Collapse all</button>
                         <div class="toolbar-meta"><span class="inline-notice" data-tree-notice role="status"></span><p class="inline-status" data-tree-status role="status"></p><button type="button" class="button-quiet" data-tree-retry hidden>Retry</button></div>
@@ -113,6 +114,30 @@
                     <div class="tree-details" data-tree-current role="group" aria-label="Selected step" hidden></div>
                     <div class="tree-canvas" data-tree-scroll role="region" aria-label="Execution tree diagram" aria-describedby="tree-partial" tabindex="-1">
                         <div class="tree-diagram" data-tree-diagram><p class="empty-state">Open this section to load the tree.</p></div>
+                    </div>
+                </div>
+                <div id="package-file" data-file-panel hidden>
+                    <div class="table-toolbar">
+                        <div class="toolbar-filters filter-presets" role="group" aria-label="Diagram"><button type="button" data-file-to-recorded aria-pressed="false">Recorded</button><button type="button" data-file-source aria-pressed="true">Package file</button></div>
+                        <button type="button" data-file-open>Open file…</button>
+                        <input type="file" accept=".dtsx" data-file-input aria-label="Package file" hidden>
+                        <button type="button" data-file-collapse hidden>Collapse all</button>
+                        <div class="toolbar-meta"><p class="inline-status" data-file-status role="status"></p></div>
+                        <button type="button" data-file-expand hidden>Expand view</button>
+                        {% call tip('file-tip', 'About the package file', '') %}<span class="tip-list">
+                            <span>The steps stand where the designer put them. An open container moves the others apart.</span>
+                            <span>A line joins a step to the one that waits for it: for its success, unless the line names something else.</span>
+                            <span>fx is an expression: alone, together with an outcome (Failure · fx) or instead of it (Failure or fx).</span>
+                            <span>A step with dashed lines starts after any one of them, other steps after all of theirs.</span>
+                            <span>A step with a dashed border is disabled, or in a disabled container.</span>
+                            <span>Select a step for its type, what it runs after and its path.</span>
+                            <span>Drag with the mouse to move the diagram.</span>
+                            <span>The file is read in this browser. It is not sent, and is gone when the page closes.</span>
+                        </span>{% endcall %}
+                    </div>
+                    <div class="tree-details" data-file-current role="group" aria-label="Selected step" hidden></div>
+                    <div class="tree-canvas" data-file-scroll role="region" aria-label="Package file diagram" tabindex="-1">
+                        <div class="tree-diagram" data-file-diagram></div>
                     </div>
                 </div>
             </section>

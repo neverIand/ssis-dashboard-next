@@ -1,5 +1,5 @@
 // Moves a scrolling region by dragging it with the mouse, but not from within `data-no-pan`, where a drag means something
-// else. Touch, the wheel and the keyboard scroll it as they always do.
+// else. A drag never selects text, also where all of the content fits. Touch, the wheel and the keyboard scroll as ever.
 export function mountPan(region) {
   const slack = 4;   // a click may wander this far, in px
   const ended = new Set();   // pointers whose drag has just ended, their click still to come
@@ -8,10 +8,9 @@ export function mountPan(region) {
     last = event.pointerId;
     ended.delete(last);
     if (event.button !== 0 || event.pointerType !== 'mouse' || event.target?.closest?.('[data-no-pan]')) return;
-    // Nothing to move, or a press on the region's own scrollbar.
-    const box = region.getBoundingClientRect(), { clientWidth: width, clientHeight: height } = region;
-    if ((region.scrollWidth <= width && region.scrollHeight <= height)
-        || event.clientX - box.left >= width || event.clientY - box.top >= height) return;
+    // A press on the region's own scrollbar.
+    const box = region.getBoundingClientRect();
+    if (event.clientX - box.left >= region.clientWidth || event.clientY - box.top >= region.clientHeight) return;
     start = { id: event.pointerId, x: event.clientX, y: event.clientY, left: region.scrollLeft, top: region.scrollTop, moved: false };
   }
   function move(event) {
