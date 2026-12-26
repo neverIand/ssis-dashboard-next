@@ -64,10 +64,11 @@ export function mountSectionTable(root, { metadata, actions }, {
           && controls[key].getAttribute('aria-disabled') !== 'true') { expectQuery = false; viewport.pageChange(); }
       actions[key](event);
     });
-    function empty(message) {
+    function empty(message, failed = false) {
       rows.clear();
       const row = element('tr'), cell = element('td', message, 'empty-state');
       cell.colSpan = columns;
+      if (failed) cell.dataset.error = '';
       row.append(cell);
       body.replaceChildren(row);
     }
@@ -143,7 +144,7 @@ export function mountSectionTable(root, { metadata, actions }, {
           }
           // With nothing to show, a failed read is stated in full where the rows would be.
           else {
-            empty(state.phase === 'loading' ? view.loading : errorText || view.notLoaded);
+            empty(state.phase === 'loading' ? view.loading : errorText || view.notLoaded, state.phase !== 'loading' && errorText !== '');
             widths?.after(false);
           }
           rendered = page;
@@ -152,16 +153,17 @@ export function mountSectionTable(root, { metadata, actions }, {
         status.title = panel.hidden ? ''
           : [observationTitle(display, page?.meta.generated_at), errorText].filter(Boolean).join(' · ');
         const info = page ? view.pageInfo(page, state) : '';
-        // With rows still shown, a failure is named briefly; its message and request ID are in the title.
-        const rows = page?.data.length > 0;
-        status.textContent = panel.hidden ? '' : error && rows
-          ? `⚠ Request failed. ${state.stale ? `${view.previousPage} ` : ''}${info}`
+        // A failure is named briefly beside the controls: its message and request ID are in the title and, without a
+        // page, in the table. Only a page without rows says something else there, so then the status states it in full.
+        const inFull = Boolean(error) && page?.data.length === 0;
+        status.textContent = panel.hidden ? '' : error && !inFull
+          ? `⚠ Request failed. ${state.stale ? `${view.previousPage} ` : ''}${info}`.trim()
           : error ? `${errorText} ${info}`.trim()
           : retrying && busy && state.query === retryQuery ? `Retrying… ${state.stale ? `${view.previousPage} ` : ''}${info}`.trim()
           : state.stale ? info : state.phase === 'loading' ? view.loading : info;
         if (!busy || state.query !== retryQuery) retrying = false;
         // A full error wraps instead of truncating, so the request ID stays readable and selectable.
-        if (error && !rows && !panel.hidden) status.dataset.error = ''; else delete status.dataset.error;
+        if (inFull && !panel.hidden) status.dataset.error = ''; else delete status.dataset.error;
         // Nothing else on the page says that recorded rows are missing, so this note wraps too.
         if (page?.meta.has_unidentified_events || page?.meta.has_unidentified_starts) status.dataset.missing = '';
         else delete status.dataset.missing;

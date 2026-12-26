@@ -343,7 +343,8 @@ test('after a failed base refresh a newly opened section offers Retry, which rel
   t.after(view.dispose); await flush();
   fail = true; click(dom.get('detail-refresh')); await flush();
   click(dom.get('children-toggle')); await flush();
-  assert.match(dom.get('children-status').textContent, /Unable to connect/);
+  assert.equal(dom.get('children-status').textContent, '⚠ Request failed.');
+  assert.equal(dom.childBody.textContent, 'Unable to connect. Try again.');
   assert.equal(dom.get('children-retry').hidden, false);
   fail = false; calls.length = 0;
   click(dom.get('children-retry')); await flush();

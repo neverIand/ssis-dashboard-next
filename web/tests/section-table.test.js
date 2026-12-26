@@ -1,3 +1,4 @@
+import { expectStyle, loadStylesheet } from './css-rules.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mountSectionTable } from '../src/section-table.js';
@@ -156,7 +157,7 @@ test('shared table keeps focus on a moved row and falls back to the region when 
   assert.equal(run.document.activeElement, run.scroll);
 });
 
-test('shared status names a failure briefly over shown rows, in full without them, and keeps request IDs', t => {
+test('a failure is brief in the status and in full where the rows would be, or in the status of an empty page', t => {
   const run = mount(t), status = run.get('events-status');
   run.view.render(state([{ id: '1' }], { stale: true,
     error: { message: 'Unavailable.', requestId: 'req-1' } }), false, true);
@@ -165,16 +166,22 @@ test('shared status names a failure briefly over shown rows, in full without the
   assert.equal(status.dataset.error, undefined, 'the brief text keeps one line');
   run.view.render(state([], { page: null, phase: 'error', error: { message: 'Unavailable.', requestId: 'req-2' } }),
     false, true);
-  assert.equal(status.textContent, 'Unavailable. Request ID: req-2');
-  assert.equal(status.dataset.error, '', 'the full error wraps, so its request ID stays selectable');
+  assert.equal(status.textContent, '⚠ Request failed.');
+  assert.equal(status.dataset.error, undefined, 'the brief text stays beside the controls');
+  const cell = () => run.eventBody.children[0].children[0];
+  assert.equal(cell().textContent, 'Unavailable. Request ID: req-2');
+  assert.equal(cell().dataset.error, '');
   run.view.render(state([], { error: { message: 'Unavailable.', requestId: 'req-3' } }), false, true);
   assert.equal(status.textContent.startsWith('Unavailable. Request ID: req-3'), true, 'a page with no rows: in full');
-  assert.equal(status.dataset.error, '');
+  assert.equal(status.dataset.error, '', 'the full error wraps, so its request ID stays selectable');
+  assert.equal(cell().textContent, 'No rows.');
+  assert.equal(cell().dataset.error, undefined);
   run.view.render(state([{ id: '1' }], { error: { message: 'Unavailable.', requestId: 'req-4' } }), false, true);
   assert.equal(status.textContent, '⚠ Request failed. Page 1 · 1 rows', 'rows shown, not stale: brief');
   assert.equal(status.dataset.error, undefined);
   run.view.render(state([], { page: null, phase: 'loading' }), true, true);
   assert.equal(status.textContent, 'Loading rows…');
+  assert.equal(cell().dataset.error, undefined, 'a new read is no failure');
   assert.equal(status.title, '');
   assert.equal(run.eventBody.firstChild.firstChild.colSpan, 3);
   assert.equal(run.eventBody.textContent, 'Loading rows…');
@@ -288,8 +295,15 @@ test('a failed section read with nothing shown states the error and request ID i
   const dom = mounted(t, { hash: '#events', events: () => { throw new ApiError('http', { status: 500, requestId: '0123456789abcdef0123456789abcdef' }); } });
   await flush(); await flush();
   assert.match(dom.eventBody.textContent, /Request ID: 0123456789abcdef0123456789abcdef/);
-  assert.equal('error' in dom.get('events-status').dataset, true);
-  assert.match(dom.get('events-status').textContent, /Request ID: 0123456789abcdef0123456789abcdef/);
+  assert.equal('error' in dom.get('events-status').dataset, false);
+  assert.equal(dom.get('events-status').textContent, '⚠ Request failed.');
+  assert.match(dom.get('events-status').title, /Request ID: 0123456789abcdef0123456789abcdef/);
+});
+
+test('a failure stated in a table has the error colour, another empty table does not', async () => {
+  const sheet = await loadStylesheet();
+  await expectStyle(assert, sheet, '.empty-state[data-error]', 'color', 'var(--sd-error)');
+  await expectStyle(assert, sheet, '.empty-state', 'color', 'var(--sd-secondary)');
 });
 
 const click = node => { node.focus(); node.dispatchEvent(new Event('click')); };

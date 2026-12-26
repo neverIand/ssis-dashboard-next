@@ -387,7 +387,8 @@ test('a continuation page from a different cohort is refused instead of being sh
     await settle();
     dom.click('history-next'); await settle();
     assert.equal(dom.history().at(-1).cursor, 'cursor-two');
-    assert.match(dom.get('history-status').textContent, /^The server returned an unexpected response\. Request ID: /, Object.keys(other)[0]);
+    assert.equal(dom.get('history-status').textContent, '⚠ Request failed.', Object.keys(other)[0]);
+    assert.match(dom.historyBody.textContent, /^The server returned an unexpected response\. Request ID: /);
     // The other cohort's row is not rendered, and Retry is offered.
     assert.doesNotMatch(dom.historyBody.textContent, /Succeeded/);
     assert.equal(dom.get('history-retry').hidden, false);
