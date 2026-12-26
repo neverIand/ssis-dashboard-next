@@ -47,9 +47,14 @@ this with a temporary-source check. No permissions or identity seeds are changed
 The tests require only the project's normal test dependencies and the configured
 ODBC driver.
 
+Run the preflight first. It needs no elevation and stops with the reason when the
+local instance is stopped or SSISDB does not answer; without it every test waits for
+its login timeout (about five seconds) and reports only `08001`. It never starts the service.
+
 ```powershell
 $env:SSIS_DASHBOARD_NATIVE_TEST_CONFIG = (Resolve-Path .local/backend-validation/dashboard.cfg).Path
-python -m unittest tests.native.test_execution_queries
+python -m tests.native.preflight
+if ($LASTEXITCODE -eq 0) { python -m unittest tests.native.test_execution_queries }
 Remove-Item Env:SSIS_DASHBOARD_NATIVE_TEST_CONFIG
 ```
 
