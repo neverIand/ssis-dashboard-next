@@ -121,6 +121,7 @@
                         <div class="toolbar-filters filter-presets" role="group" aria-label="Diagram"><button type="button" data-file-to-recorded aria-pressed="false">Recorded</button><button type="button" data-file-source aria-pressed="true">Package file</button></div>
                         <button type="button" data-file-open>Open file…</button>
                         <input type="file" accept=".dtsx" data-file-input aria-label="Package file" hidden>
+                        <label hidden>Call <select data-file-call></select></label>
                         <button type="button" data-file-collapse hidden>Collapse all</button>
                         <div class="toolbar-meta"><p class="inline-status" data-file-status role="status"></p></div>
                         <button type="button" data-file-expand hidden>Expand view</button>
@@ -130,7 +131,9 @@
                             <span>fx is an expression: alone, together with an outcome (Failure · fx) or instead of it (Failure or fx).</span>
                             <span>A step with dashed lines starts after any one of them, other steps after all of theirs.</span>
                             <span>A step with a dashed border is disabled, or in a disabled container.</span>
-                            <span>Select a step for its type, what it runs after and its path.</span>
+                            <span>Results and times are those recorded in this execution for a package of the same file name. Lines say nothing about them.</span>
+                            <span>Not recorded: the execution has no row for the step. It may not have run, or not have ended. Not loaded: only part of the rows was read.</span>
+                            <span>Select a step for its details.</span>
                             <span>Drag with the mouse to move the diagram.</span>
                             <span>The file is read in this browser. It is not sent, and is gone when the page closes.</span>
                         </span>{% endcall %}

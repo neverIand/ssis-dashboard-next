@@ -1,18 +1,15 @@
 import { drawIcon, mountFrame } from './diagram-frame.js';
-import { createDisplay, errorLabel, formatCode } from './display.js';
+import { createDisplay, errorLabel } from './display.js';
 import { mountDial } from './iteration-dial.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { mountParts } from './mount-parts.js';
+import { createMark, resultKey, resultText } from './result-mark.js';
 import { buildTree, choose, diagram, leafKey, leastDial, recorded, stateKey } from './tree.js';
 
 const pageRows = 10;
 const laneWidth = 8, lanesWidth = 320;   // px between two lines side by side, while all of them fit in this width
 const uncertain = 'Package start uncertain', failureRecorded = 'Failure recorded';
 const colourWidth = 3;   // px between two lines below which one would cover the colour of the other
-const ring = 'M8 1.5a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13';
-// Each result has a shape of its own, so that none is told by its colour alone. A missing one is an empty ring.
-const marks = { 0: 'M5 8.3l2.2 2.2 4-4.8', 1: 'M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8', 2: 'M8 8h.01', 3: 'M5.7 10.3l4.6-4.6',
-  unknown: 'M6.3 6.4a1.75 1.75 0 1 1 2.5 1.6c-.6.3-.8.6-.8 1.1M8 11.4h.01', complete: 'M5 8h6' };
 
 // The Tree tab's diagram: a box for each package, joined by a line to the row that calls it. One row is its focus stop: Up,
 // Down and the Page keys go through all rows, Right and Left open and close a row or follow a call. A package on view stands
@@ -157,8 +154,8 @@ export function mountTree(root, { metadata, actions }) {
       text(fields.Step.value, row ? row.unplaced || row.leaf ? rowName(row) : fullName(row) : '');
       if (seen === null) text(fields.Result.value, dash);
       else {
-        badge.dataset.result = resultKey(seen);
-        text(badge, resultText(seen));
+        badge.dataset.result = resultKey(tree, seen);
+        text(badge, resultText(tree, seen));
         fields.Result.value.replaceChildren(badge);
       }
       for (const [label, key] of [['Started', 'started_at'], ['Ended', 'ended_at']]) {
@@ -212,14 +209,11 @@ export function mountTree(root, { metadata, actions }) {
       record.others = element('span');
       record.toggle.append(record.holds, record.failures, record.others);
       record.duration = element('span', 'tree-duration');
-      record.badge = element('span', 'tree-result');
-      record.mark = drawIcon(document, '', ring, '');
-      record.result = element('span', 'visually-hidden');
-      record.badge.append(record.mark, record.result);
+      record.mark = createMark(document);
       record.detail = element('span', 'cell-detail');
       node.dataset.treeRow = '';
       node.setAttribute('role', 'treeitem');
-      node.append(record.name, record.duration, record.badge, record.toggle, record.detail);
+      node.append(record.name, record.duration, record.mark.node, record.toggle, record.detail);
       // The pointer opens a row by its button; assistive technology may click the row itself, a click without a count.
       record.toggle.addEventListener('click', () => { setOpen(record.row, !record.row.expanded); });
       node.addEventListener('click', event => { if (event.target === node && !event.detail) setOpen(record.row, !record.row.expanded); });
@@ -263,13 +257,8 @@ export function mountTree(root, { metadata, actions }) {
       const name = rowName(row), own = row.node?.kind === 'step' ? row.node.name : name;
       return name === own || name === `${own}.dtsx` ? name : `${name} (${own})`;
     }
-    // What a recorded row says of its end: a result, or for a package start its recording state. Never that it runs.
-    const resultKey = seen => tree.isStart(seen) ? seen.state : seen.result === null ? ''
-      : seen.result.name === 'unknown' ? 'unknown' : String(seen.result.code);
-    // The same for the colours of a line and its box: a recorded result only.
-    const resultOf = ({ observation }) => observation && !tree.isStart(observation) ? resultKey(observation) : '';
-    const resultText = seen => tree.isStart(seen) ? seen.state === 'complete' ? 'Start/end recorded' : 'End unconfirmed'
-      : seen.result === null ? 'No result recorded' : formatCode(seen.result);
+    // For the colours of a line and its box: a recorded result only.
+    const resultOf = ({ observation }) => observation && !tree.isStart(observation) ? resultKey(tree, observation) : '';
     const time = value => value === null ? 'not recorded' : display.tableTimestamp(value, execution.started_at);
     const rowTitle = ({ observation }) => observation
       ? `Started ${time(observation.started_at)}\nEnded ${time(observation.ended_at)}` : '';
@@ -342,15 +331,9 @@ export function mountTree(root, { metadata, actions }) {
       const title = rowTitle(row);
       if (node.title !== title) node.title = title;
       // A row without a result is shown as such: it does not say that the step is still running.
-      record.badge.hidden = record.duration.hidden = !observation;
+      record.mark.node.hidden = record.duration.hidden = !observation;
       text(record.duration, observation ? display.duration(observation.duration_seconds) : '');
-      const words = observation ? resultText(observation) : '', key = observation ? resultKey(observation) : '';
-      text(record.result, words);
-      if (record.badge.title !== words) record.badge.title = words;
-      if (record.badge.dataset.result !== key) {
-        record.badge.dataset.result = key;
-        record.mark.children[1].setAttribute('d', marks[key] ?? '');
-      }
+      record.mark.set(tree, observation);
       return node;
     }
 

@@ -2,7 +2,8 @@ import { mountParts, requireNodes } from './mount-parts.js';
 
 const recordedNodes = ['toggle', 'panel', 'status', 'retry', 'diagram', 'notice', 'partial', 'current', 'scroll', 'failed', 'collapse',
   'expand', 'source', 'to-file'];
-const fileNodes = ['panel', 'status', 'diagram', 'current', 'scroll', 'open', 'input', 'collapse', 'expand', 'source', 'to-recorded'];
+const fileNodes = ['panel', 'status', 'diagram', 'current', 'scroll', 'open', 'input', 'call', 'collapse', 'expand', 'source',
+  'to-recorded'];
 
 // The Tree tab's own part of the page: it loads the view of the recorded tree when the tab first opens, that of a package
 // file when the user first asks for it, and passes the section on to them. One of the two is on view.
@@ -71,7 +72,7 @@ export function mountTreeTab(root, { metadata, actions, load = () => import('./r
       if (tree.view) tree.view.render(state, busy, execution);
       else if (recorded.panel.hidden) recorded.status.textContent = '';
       else tree.wait();
-      if (files.view) files.view.render();
+      if (files.view) files.view.render(state, busy, execution);
       else if (!file.panel.hidden) files.wait();
       // Focus in a panel that is now hidden goes to the tab, as in the other sections.
       if (inside && execution !== null && closed) toggle.focus({ preventScroll: true });

@@ -16,15 +16,16 @@ export const stepWidth = ({ size }) => Math.max(leastWidth, Math.min(mostWidth, 
 // on several lines), what stood to its right moves right by as much and what stood below it moves down; nothing overlaps.
 // `open` holds the open containers and `heights` the height of each step on view, for an open one that of its head.
 // `names` holds the size of what a line says, by constraint; two steps side by side get room for it. `gaps` holds the least
-// height between two steps, one below the other, by what holds them. The widths do not depend on the heights. Returns the
-// `boxes` by step and the size of the whole, with a margin around it.
-export function placeSteps(root, open, heights, { margin = 0, names = new Map(), gaps = new Map() } = {}) {
+// height between two steps, one below the other, by what holds them, and `widths` the width of the steps that need more than
+// the file gives them. The widths do not depend on the heights. Returns the `boxes` by step and the size of the whole, with
+// a margin around it.
+export function placeSteps(root, open, heights, { margin = 0, names = new Map(), gaps = new Map(), widths = new Map() } = {}) {
   const boxes = new Map();
   function place(owner) {
     const items = owner.steps.map(step => {
       const [fileWidth, fileHeight] = step.size, head = heights.get(step) ?? 0;
       const inner = open.has(step) && step.steps.length ? place(step) : null;
-      const width = Math.max(stepWidth(step), inner ? inner.width + 2 * inset : 0);
+      const width = Math.max(stepWidth(step), widths.get(step) ?? 0, inner ? inner.width + 2 * inset : 0);
       const height = inner ? head + belowHead + inner.height + inset : head;
       const [x, y] = step.at;
       return { step, x, y, right: x + Math.max(fileWidth, 2), bottom: y + Math.max(fileHeight, 1), width, height,
