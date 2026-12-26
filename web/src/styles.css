@@ -33,6 +33,16 @@
   --sd-tree-edge: light-dark(#8a97af, #56617b);
   --sd-tree-rule: light-dark(#d0d6e0, #313846);
   --sd-tree-line: light-dark(#5f6d87, #8a96b0);
+  --sd-dial-glass: light-dark(#fdf4dd, #10170f);
+  --sd-dial-glow: light-dark(#fffdf5, #1a2618);
+  --sd-dial-rim: light-dark(#b9a677, #3c4c36);
+  --sd-dial-ink: light-dark(#6b5426, #a9c49a);
+  --sd-dial-needle: light-dark(#2c2415, #e6f5da);
+  --sd-dial-bar: light-dark(#dcc48c, #5b7550);
+  --sd-dial-slot: light-dark(rgb(255 255 255 / 0%), rgb(255 255 255 / 4%));
+  --sd-dial-error: light-dark(#b3392f, #ff8f80);
+  --sd-dial-metal: light-dark(#e3e6ec, #343a44);
+  --sd-dial-ridge: light-dark(#aeb5c1, #1b1e24);
   --sd-shadow-color: light-dark(rgb(38 43 51 / 14%), rgb(0 0 0 / 45%));
   --sd-status-running: var(--sd-action);
   --sd-status-running-soft: var(--sd-action-soft);
@@ -746,8 +756,8 @@ tbody tr:hover { background: var(--sd-subtle); }
 [data-tree-panel][data-expanded] { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--sd-surface); }
 [data-tree-panel][data-expanded] > .tree-canvas { flex: 1; min-height: 0; border-radius: 0; }
 :root:has([data-tree-panel][data-expanded]) { overflow: hidden; scrollbar-gutter: auto; }
-/* The selected step. */
-.tree-details { flex: none; max-height: min(12rem, 40vh); overflow: auto; padding: 0.4rem 0.8rem 0.5rem; border-bottom: 1px solid var(--sd-border); font-size: var(--sd-font-s); }
+/* The selected step, in the colour of the diagram's headers to set it apart from the toolbar. */
+.tree-details { flex: none; background: var(--sd-tree-frame-head); max-height: min(12rem, 40vh); overflow: auto; padding: 0.4rem 0.8rem 0.5rem; border-bottom: 1px solid var(--sd-border); font-size: var(--sd-font-s); }
 .tree-details > dl { display: grid; grid-template-columns: minmax(10rem, 24rem) repeat(5, minmax(6.5rem, max-content)); gap: 0.1rem 1.6rem; }
 .tree-details dt { color: var(--sd-secondary); font-size: var(--sd-font-2xs); }
 .tree-details dd { min-height: 1lh; font-weight: 400; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -812,13 +822,60 @@ tbody tr:hover { background: var(--sd-subtle); }
 [aria-expanded="true"] > .tree-toggle::before { transform: translateY(0.05rem) rotate(-45deg); }
 [aria-expanded="true"] > .tree-toggle { background: var(--sd-action-soft); }
 .tree-failures { color: var(--sd-error); font-weight: 600; }
-/* The line to a called package starts at a dot on the edge of the box, past the frames around the row, as high as
-   render-tree.js draws it. */
-.tree-frame { --tree-inset: calc(min(var(--tree-depth, 1), 5) * 0.5rem + max(var(--tree-depth, 1) - 5, 0) * 0.15rem + var(--tree-depth, 1) * 1px); }
-.tree-frame[data-plain] { --tree-inset: calc(min(var(--tree-depth, 1) - 1, 5) * 0.5rem + max(var(--tree-depth, 1) - 6, 0) * 0.15rem + (var(--tree-depth, 1) - 1) * 1px); }
-.tree-row[data-calls]::after { content: ''; position: absolute; top: min(50%, 16px); inset-inline-end: calc(-5px - var(--tree-inset, 0px)); width: 9px; height: 9px; margin-top: -4.5px; border: 1.5px solid var(--sd-tree-line); border-radius: 50%; background: var(--sd-tree-box); }
+/* The line to a called package starts at a dot on the edge of the box, past the frames around the row: render-tree.js
+   draws the line and measures how far the edge is. */
+.tree-row[data-calls]::after { content: ''; position: absolute; top: min(50%, 16px); inset-inline-end: calc(-4px - var(--tree-inset, 1px)); width: 9px; height: 9px; margin-top: -4.5px; border: 1.5px solid var(--sd-tree-line); border-radius: 50%; background: var(--sd-tree-box); }
 .tree-row[data-calls="0"]::after { border-color: var(--sd-success); }
 .tree-row[data-calls="1"]::after { border-color: var(--sd-error); }
+/* The dial of a loop, a radio's: warm glass in the light theme, a backlit calculator screen in the dark one. iteration-dial.js draws the scale and slides it beneath the needle. */
+.tree-dial { container-type: inline-size; padding: 0.5rem 0.65rem; border-bottom: 1px solid var(--sd-tree-edge); cursor: default; }
+.tree-dial:last-child { border-bottom: 0; }
+.dial-face { position: relative; overflow: hidden; border: 1px solid var(--sd-dial-rim); border-radius: 7px; background: radial-gradient(ellipse 60% 95% at 50% 60%, var(--sd-dial-glow), var(--sd-dial-glass)); box-shadow: inset 0 2px 5px var(--sd-shadow-color); cursor: grab; touch-action: pan-y; }
+.dial-face:active { cursor: grabbing; }
+.dial-face:has(:focus-visible) { outline: 2px solid var(--sd-action); outline-offset: 2px; }
+.dial-face > input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; pointer-events: none; }
+.dial-scale { display: block; width: 100%; height: 78px; mask: linear-gradient(90deg, transparent, var(--sd-text) 16% 84%, transparent); }
+.tree-dial[data-low] .dial-scale { height: 62px; }
+.dial-scale text { fill: var(--sd-dial-ink); font: 12px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; text-anchor: middle; }
+.dial-slots { fill: var(--sd-dial-slot); }
+.dial-bars { fill: var(--sd-dial-bar); }
+.dial-failed { fill: var(--sd-dial-error); }
+.dial-axis { fill: none; stroke: var(--sd-dial-ink); }
+.dial-needle { position: absolute; top: 0; left: 50%; width: 2px; height: 59px; margin-left: -1px; background: var(--sd-dial-needle); pointer-events: none; }
+.dial-needle::before { content: ''; position: absolute; top: 0; left: -5px; border: solid transparent; border-width: 7px 6px 0; border-top-color: var(--sd-dial-needle); }
+.tree-dial[data-low] .dial-needle { height: 43px; }
+/* The time of the iteration on view, in the corner where the scale has faded. */
+.dial-time { position: absolute; top: 2px; right: 8px; color: var(--sd-dial-ink); font: 12px Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; }
+.dial-strip { display: block; width: 100%; height: 24px; margin-top: 0.4rem; cursor: pointer; touch-action: pan-y; }
+.dial-strip-bars { fill: var(--sd-tree-edge); opacity: 0.55; }
+.dial-strip-failed, .dial-mark { fill: var(--sd-error); }
+.dial-strip-view { fill: var(--sd-action); fill-opacity: 0.14; stroke: var(--sd-action); stroke-width: 1.5; }
+/* Turning selects no text. */
+.dial-face, .dial-strip, .dial-controls { user-select: none; }
+/* One strip of controls: from failure to failure at its ends, the ridged wheel with the number in its middle. */
+.dial-controls { display: flex; width: max-content; max-width: 100%; height: 28px; margin: 0.5rem auto 0; overflow: hidden; border: 1px solid var(--sd-tree-edge); border-radius: 6px; background: var(--sd-dial-metal); }
+.dial-controls button { min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.dial-controls button:focus-visible { outline-offset: -3px; }
+.dial-controls svg { display: block; margin: auto; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dial-controls .dial-mark { fill: var(--sd-error); stroke: none; }
+.dial-controls > .dial-seek { flex: none; width: clamp(36px, 15cqi, 50px); }
+.dial-controls > .dial-seek:first-child { border-right: 1px solid var(--sd-tree-edge); }
+.dial-controls > .dial-seek:last-child { border-left: 1px solid var(--sd-tree-edge); }
+.dial-controls > .dial-seek:hover:enabled { background: var(--sd-subtle); }
+.dial-wheel { display: flex; flex: none; touch-action: pan-y; }
+.dial-wheel > button, .dial-wheel > button:hover:enabled:not([aria-disabled="true"]) { flex: none; width: clamp(28px, 16cqi, 52px); cursor: ew-resize; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--sd-dial-ridge) 45%, var(--sd-dial-metal)) 0 1px, transparent 1px 6px) var(--dial-turn, 0) 0; }
+.dial-wheel > button > span { display: block; width: 24px; margin: auto; padding: 6px 0; background: radial-gradient(closest-side, var(--sd-dial-metal) 70%, transparent); }
+.dial-wheel svg { stroke-width: 2.4; }
+.dial-readout { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1 0 auto; min-width: clamp(84px, 30cqi, 104px); padding: 0 10px; border: solid var(--sd-tree-edge); border-width: 0 1px; background: radial-gradient(ellipse 70% 110% at 50% 60%, var(--sd-dial-glow), var(--sd-dial-glass)); color: var(--sd-dial-ink); font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dial-readout > b { color: var(--sd-dial-needle); font-size: 17px; font-weight: 600; text-align: end; }
+.dial-readout > small { font-size: 12px; }
+/* Deep in other frames there is no room for all of the strip. */
+@container (width < 15.5rem) { .dial-controls > .dial-seek { display: none; } }
+@container (width < 10rem) {
+  .dial-readout { min-width: 0; padding-inline: 4px; }
+  .dial-readout > small { display: none; }
+}
+.tree-dial > .cell-detail { margin-top: 0.4rem; font-size: var(--sd-font-2xs); }
 /* A box opens and closes as a container does in the Visual Studio designer: a round button at the right of its header. */
 /* The parcel of a package comes last in the row and shows first. */
 .tree-icon { flex: none; order: -1; width: 1.1rem; height: 1.1rem; color: var(--sd-action); }

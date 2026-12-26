@@ -16,6 +16,8 @@ const row = (id, path, changes = {}) => executable(id, { name: path?.split('\\')
   ended_at: wireTime, duration_seconds: 0, result: success, ...changes });
 const loop = [row('1', '\\Package\\Prepare'), row('2', '\\Package\\Loop[1]\\Load'), row('3', '\\Package\\Loop[2]\\Load', { result: failure }),
   row('4', '\\Package\\Loop[3]\\Load')];
+// A loop with fewer than three iterations lists them, others have a dial.
+const pair = loop.slice(0, 3);
 const settings = () => ({ ...metadata(), executable_results: [success, failure] });
 const treePage = (rows, meta = {}) => executablePage(rows, { sort: 'statistics_id', limit: 200, ...meta });
 
@@ -29,7 +31,7 @@ const treeRows = ({ treeDiagram }) => {
 const part = (node, name) => node.children.find(child => (child.className || child.getAttribute('class')) === name);
 const detailOf = node => part(node, 'cell-detail').textContent;
 
-async function mount(t, get = async () => treePage(loop), { base = () => detailResponse('17'), hash = '#tree', starts = [], coverage = {}, results = [success, failure] } = {}) {
+async function mount(t, get = async () => treePage(loop), { base = () => detailResponse('17'), hash = '#tree', starts = [], coverage = {}, results = [success, failure], motion = false } = {}) {
   const dom = detailDOM(), calls = [], observers = [], frames = new Map();
   let nextFrame = 0;
   let served = null;
@@ -37,8 +39,9 @@ async function mount(t, get = async () => treePage(loop), { base = () => detailR
     constructor(callback) { this.callback = callback; }
     observe(node) { observers.push([node, this.callback]); }
     unobserve(node) { observers.splice(observers.findIndex(([seen]) => seen === node), 1); }
-    disconnect() {}
+    disconnect() { for (let at = observers.length; at--;) if (observers[at][1] === this.callback) observers.splice(at, 1); }
   };
+  if (motion) dom.window.matchMedia = () => ({ matches: false });
   dom.window.requestAnimationFrame = callback => { frames.set(nextFrame += 1, callback); return nextFrame; };
   dom.window.cancelAnimationFrame = id => frames.delete(id);
   const paint = () => { const all = [...frames.values()]; frames.clear(); for (const callback of all) callback(); return all.length; };
@@ -62,6 +65,9 @@ async function mount(t, get = async () => treePage(loop), { base = () => detailR
       return paint();
     },
     report(target) { for (const [node, report] of observers) if (node === target) report([sized(target)]); },
+    // The browser tells the face of a dial its width; the frames of an animation come at the times given.
+    widen(face, width) { for (const [node, report] of observers) if (node === face) report([{ target: node, contentRect: { width } }]); },
+    frame(now) { const all = [...frames.values()]; frames.clear(); for (const callback of all) callback(now); return all.length; },
     observed: () => observers.map(([node]) => node), serve(list) { served = treePage(list); }, names: () => rows().map(name),
     find: label => rows().find(node => name(node) === label),
     detail: label => detailOf(rows().find(node => name(node) === label)),
@@ -121,17 +127,17 @@ test('a recorded row without a result never says Running, even while the executi
 });
 
 test('Failed iterations only starts from the choices of the user, opens the way to each failure and gives the choices back', async t => {
-  const run = await mount(t), button = run.dom.get('tree-failed');
+  const run = await mount(t, async () => treePage(pair)), button = run.dom.get('tree-failed');
   assert.equal(button.hidden, false);
   run.find('Loop').dispatchEvent(new Event('click'));
-  assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop', 'Iteration 1', 'Iteration 2', 'Iteration 3']);
+  assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop', 'Iteration 1', 'Iteration 2']);
   button.dispatchEvent(new Event('click'));
   assert.equal(button.getAttribute('aria-pressed'), 'true');
   assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop', 'Iteration 2', 'Load']);
   button.dispatchEvent(new Event('click'));
-  assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop', 'Iteration 1', 'Iteration 2', 'Iteration 3']);
+  assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop', 'Iteration 1', 'Iteration 2']);
   // A package and a loop the user closed: the one with the failure opens, the other stays closed; then both are closed again.
-  run.serve([...loop, row('5', '\\Package\\Run\\A', childOf('A')), row('6', '\\Package\\Run\\A\\Work', { package_path: '\\Package\\Work', package_name: 'A.dtsx' })]);
+  run.serve([...pair, row('5', '\\Package\\Run\\A', childOf('A')), row('6', '\\Package\\Run\\A\\Work', { package_path: '\\Package\\Work', package_name: 'A.dtsx' })]);
   await run.refresh();
   for (const label of ['A.dtsx', 'Loop']) run.find(label).dispatchEvent(new Event('click'));
   const before = run.names(); assert.deepEqual(before, ['Package', 'Prepare', 'Loop', 'Run', 'A.dtsx']);
@@ -276,22 +282,22 @@ test('Failed iterations only can be switched off while the tab reads its tree ag
 });
 
 test('keys move between rows, open and close them, and keep one focus stop', async t => {
-  const run = await mount(t), focused = () => run.name(run.dom.document.activeElement);
+  const run = await mount(t, async () => treePage(pair)), focused = () => run.name(run.dom.document.activeElement);
   const stops = () => run.rows().filter(node => node.getAttribute('tabindex') === '0');
   assert.deepEqual(stops().map(run.name), ['Package']);
   run.rows()[0].focus(); run.rows()[0].dispatchEvent(new Event('focus'));
   assert.equal(run.key('ArrowDown'), true); assert.equal(focused(), 'Prepare');
   run.key('ArrowRight'); assert.equal(focused(), 'Prepare', 'a leaf has nothing to open');
   run.key('End'); assert.equal(focused(), 'Loop');
-  run.key('ArrowRight'); assert.equal(run.rows().length, 6); assert.equal(focused(), 'Loop');
+  run.key('ArrowRight'); assert.equal(run.rows().length, 5); assert.equal(focused(), 'Loop');
   run.key('ArrowRight'); assert.equal(focused(), 'Iteration 1');
   run.key('ArrowLeft'); assert.equal(focused(), 'Loop');
   run.key('Enter'); assert.equal(run.rows().length, 3);
-  run.key(' '); assert.equal(run.rows().length, 6);
-  run.key('PageDown'); assert.equal(focused(), 'Iteration 3');
-  run.key('ArrowDown'); assert.equal(focused(), 'Iteration 3');
+  run.key(' '); assert.equal(run.rows().length, 5);
+  run.key('PageDown'); assert.equal(focused(), 'Iteration 2');
+  run.key('ArrowDown'); assert.equal(focused(), 'Iteration 2');
   run.key('PageUp'); assert.equal(focused(), 'Package');
-  run.key('End', { ctrlKey: true }); assert.equal(focused(), 'Iteration 3');
+  run.key('End', { ctrlKey: true }); assert.equal(focused(), 'Iteration 2');
   run.key('Home'); assert.equal(focused(), 'Package');
   assert.ok(stops().length === 1 && stops()[0] === run.dom.document.activeElement);
   assert.equal(run.key('ArrowDown', { altKey: true }), false);
@@ -325,15 +331,15 @@ test('focus is not lost when the tab goes, and Retry and the filter button leave
 });
 
 test('the entry point survives a closed tab: the row, else its nearest ancestor still there', async t => {
-  let rows = loop;
+  let rows = pair;
   const run = await mount(t, async () => treePage(rows)), go = async tab => {
     run.dom.window.location.hash = `#${tab}`; run.dom.window.dispatchEvent(new Event('hashchange')); await settle();
   };
-  run.find('Loop').dispatchEvent(new Event('click')); run.find('Iteration 3').focus();
-  run.find('Iteration 3').dispatchEvent(new Event('focus'));
-  await go('children'); rows = loop.slice(0, 3); await go('tree');
+  run.find('Loop').dispatchEvent(new Event('click')); run.find('Iteration 2').focus();
+  run.find('Iteration 2').dispatchEvent(new Event('focus'));
+  await go('children'); rows = loop.slice(0, 2); await go('tree');
   assert.deepEqual(run.rows().filter(node => node.getAttribute('tabindex') === '0').map(run.name), ['Loop']);
-  assert.equal(run.rows().length, 5, 'the loop is still open');
+  assert.equal(run.rows().length, 4, 'the loop is still open');
 });
 
 test('served markup without a node of the tab stops the page at once', t => {
@@ -380,18 +386,18 @@ test('the view shows the newest state published while it loads, and nothing for 
 });
 
 test('a refresh keeps rows, choices and focus; focus from a row that is gone goes to its nearest ancestor on view', async t => {
-  let rows = loop;
+  let rows = pair;
   const run = await mount(t, async () => treePage(rows));
   run.find('Loop').dispatchEvent(new Event('click'));
-  run.find('Iteration 3').dispatchEvent(new Event('click'));
+  run.find('Iteration 2').dispatchEvent(new Event('click'));
   const load = run.rows().at(-1), prepare = run.find('Prepare');
   load.focus(); load.dispatchEvent(new Event('focus'));
-  rows = [...loop.slice(0, 3), row('9', '\\Package\\Loop')]; await run.refresh();
+  rows = [...loop.slice(0, 2), row('9', '\\Package\\Loop')]; await run.refresh();
   assert.equal(run.find('Prepare'), prepare);
-  assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop', 'Iteration 1', 'Iteration 2']);
+  assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop', 'Iteration 1']);
   assert.equal(run.name(run.dom.document.activeElement), 'Loop');
   assert.equal(run.figures('Loop')[1], 'Success', 'the later row fills the same place');
-  run.dom.get('overview-link').focus(); rows = loop; await run.refresh();
+  run.dom.get('overview-link').focus(); rows = pair; await run.refresh();
   assert.ok(run.dom.document.activeElement === run.dom.get('overview-link'));
   assert.ok(run.names().includes('Load'), 'an iteration that comes back is still open');
 });
@@ -680,16 +686,16 @@ const framesOf = (run, label) => {
 };
 
 test('a container or a loop stands in a frame with what it holds, closed or open; a closed iteration looks like a row', async t => {
-  const inner = row('9', '\\Package\\Prepare\\Copy'), run = await mount(t, async () => treePage([...loop, inner]));
+  const inner = row('9', '\\Package\\Prepare\\Copy'), run = await mount(t, async () => treePage([...pair, inner]));
   const depth = label => String(run.find(label).parentElement.dataset.depth);
   assert.deepEqual([framesOf(run, 'Package'), framesOf(run, 'Prepare'), framesOf(run, 'Copy'), framesOf(run, 'Loop')], [[], ['Prepare'], ['Prepare'], ['Loop']]);
   const nodes = ['Loop', 'Prepare', 'Copy'].map(run.find), frame = nodes[0].parentElement;
   run.find('Loop').dispatchEvent(new Event('click'));
   assert.deepEqual([framesOf(run, 'Iteration 2'), depth('Loop'), depth('Iteration 2')], [['Loop', '(Iteration 2)'], '1', '2']);
   run.find('Iteration 2').dispatchEvent(new Event('click'));
-  assert.deepEqual([framesOf(run, 'Load'), framesOf(run, 'Iteration 3')], [['Loop', 'Iteration 2'], ['Loop', '(Iteration 3)']]);
+  assert.deepEqual([framesOf(run, 'Load'), framesOf(run, 'Iteration 1')], [['Loop', 'Iteration 2'], ['Loop', '(Iteration 1)']]);
   assert.deepEqual([run.find('Loop').parentElement === frame, ...['Loop', 'Prepare', 'Copy'].map((label, index) => run.find(label) === nodes[index])], [true, true, true, true]);
-  assert.deepEqual(run.names(), ['Package', 'Prepare', 'Copy', 'Loop', 'Iteration 1', 'Iteration 2', 'Load', 'Iteration 3']);
+  assert.deepEqual(run.names(), ['Package', 'Prepare', 'Copy', 'Loop', 'Iteration 1', 'Iteration 2', 'Load']);
 });
 
 test('opening and closing moves no row on view, so the focus stays where it is', async t => {
@@ -713,6 +719,484 @@ test('a refresh gives a step a frame once it holds others, and takes it away aga
   // No empty frame is left behind.
   const empty = []; const look = item => { for (const child of item.children) { if (child.className === 'tree-frame' && !child.children.length) empty.push(child); look(child); } };
   look(run.dom.treeDiagram); assert.deepEqual(empty, []);
+});
+
+// The dial of a loop, by the name of the loop.
+const dialIn = (run, label) => {
+  const node = run.find(label).parentElement.children.find(child => child.className === 'tree-dial');
+  if (!node) return null;
+  const [face, strip, controls, note] = node.children, [back, wheel, on] = controls.children, [, clock, , input] = face.children;
+  return { node, face, strip, wheel, input, note, clock, seek: [back, on], steps: [wheel.children[0], wheel.children[2]],
+    text: () => wheel.children[1].children.map(child => child.textContent).join(' '), says: () => input.getAttribute('aria-valuetext'),
+    turn(number) { input.value = number; input.dispatchEvent(new Event('input')); },
+    // `on` is the part of the target that the pointer is on.
+    press(target, type, x, { on, ...extra } = {}) {
+      const event = Object.assign(new Event(type), { button: 0, pointerId: 1, clientX: x, clientY: 0, ...extra });
+      if (on) Object.defineProperty(event, 'target', { value: on });
+      target.dispatchEvent(event);
+    },
+    // Where the needle stands on the scale, as a place counted from one, for a face of `width`.
+    needle(width, gap) { return 1 + (width / 2 - Number(/-?[\d.]+/.exec(face.children[0].children[0].getAttribute('transform'))[0])) / gap; } };
+};
+const click = node => node.dispatchEvent(new Event('click'));
+const long = (count, bad = []) => Array.from({ length: count }, (_, at) => ['Load', 'Check'].map((name, step) =>
+  row(String(at * 2 + step + 1), `\\Package\\Loop[${at + 1}]\\${name}`, bad.includes(at + 1) ? { result: failure } : {}))).flat();
+
+test('a loop with three iterations or more opens with a dial above the steps of one of them', async t => {
+  const run = await mount(t);
+  assert.equal(dialIn(run, 'Loop'), null);
+  click(run.find('Loop')); const dial = dialIn(run, 'Loop');
+  assert.deepEqual([run.names(), dial.text(), dial.node.getAttribute('data-low')], [['Package', 'Prepare', 'Loop', 'Load'], '2 of 3', '']);
+  assert.deepEqual([dial.node.getAttribute('role'), dial.node.getAttribute('aria-label'), dial.input.getAttribute('aria-label')],
+    ['group', 'Iterations of Loop', 'Iteration']);
+  assert.equal(dial.says(), '2 of 3, 0 ms from first start to last end, failure recorded');
+  assert.deepEqual([dial.seek.map(node => node.hidden), dial.strip.getAttribute('hidden'), dial.note.hidden], [[true, true], '', true]);
+  assert.deepEqual(dial.node.parentElement.children.map(node => node.className), ['tree-row', 'tree-dial', 'tree-row']);
+  click(run.find('Loop')); assert.deepEqual([dialIn(run, 'Loop'), run.names()], [null, ['Package', 'Prepare', 'Loop']]);
+});
+
+test('turning the dial shows another iteration in the same rows, with what was opened, selected and focused there', async t => {
+  const rows = [1, 2, 3].flatMap(n => [row(`${n}1`, `\\Package\\Loop[${n}]\\Box\\Load`, {
+    ended_at: `2026-10-17T16:00:0${n}.1234567Z`, duration_seconds: n }), row(`${n}2`, `\\Package\\Loop[${n}]\\Last`)]);
+  const run = await mount(t, async () => treePage(rows)); click(run.find('Loop'));
+  const dial = dialIn(run, 'Loop'), nodes = ['Box', 'Load', 'Last'].map(run.find); assert.equal(dial.text(), '3 of 3');
+  select(run, 'Load'); dial.input.focus();
+  dial.turn(1);
+  assert.deepEqual([dial.text(), dial.input.value, run.figures('Load')[0]], ['1 of 3', 1, '1 s']);
+  assert.deepEqual(['Box', 'Load', 'Last'].map((label, at) => run.find(label) === nodes[at]), [true, true, true]);
+  assert.equal(detailsOf(run.dom).Path, '\\Package\\Loop[1]\\Box\\Load', 'the details follow');
+  assert.ok(run.dom.document.activeElement === dial.input && dialIn(run, 'Loop').node === dial.node);
+  click(run.find('Box')); for (const at of [2, 3, 1]) { dial.turn(at); assert.deepEqual(run.names(), ['Package', 'Loop', 'Box', 'Last']); }
+  click(run.find('Box')); dial.turn(2); assert.ok(run.names().includes('Load'));
+  click(dial.steps[0]); assert.equal(dial.text(), '1 of 3'); click(dial.steps[0]); assert.equal(dial.text(), '1 of 3', 'there is none before the first');
+  click(dial.steps[1]); assert.equal(dial.text(), '2 of 3');
+  // The rows keep their keys: the arrows go from the loop to the steps of its iteration and back.
+  select(run, 'Loop'); run.key('ArrowDown'); assert.equal(run.name(run.dom.document.activeElement), 'Box');
+  run.key('ArrowLeft'); run.dom.document.activeElement.dispatchEvent(new Event('focus')); run.key('ArrowLeft');
+  assert.equal(run.name(run.dom.document.activeElement), 'Loop');
+});
+
+test('a refresh keeps the iteration on view; a loop at its newest follows it, but not away from a selected step', async t => {
+  const run = await mount(t, async () => treePage(long(4))); click(run.find('Loop'));
+  const dial = dialIn(run, 'Loop'), serve = async rows => { run.serve(rows); await run.refresh(); return dial.text(); };
+  assert.equal(dial.text(), '4 of 4');
+  assert.equal(await serve(long(5)), '5 of 5');
+  assert.equal(await serve(long(6, [2])), '6 of 6', 'a new failure does not turn the dial');
+  dial.turn(3); assert.equal(await serve(long(7, [2])), '3 of 7');
+  dial.turn(7); assert.equal(await serve(long(8, [2])), '8 of 8');
+  select(run, 'Load'); assert.equal(await serve(long(9, [2])), '8 of 9');
+  assert.equal(detailsOf(run.dom).Path, '\\Package\\Loop[8]\\Load');
+  assert.equal(await serve(long(2, [2])), '8 of 9'); assert.equal(dialIn(run, 'Loop'), null, 'two are listed');
+});
+
+test('a long loop has a strip and buttons from failure to failure, around the ends', async t => {
+  const run = await mount(t, async () => treePage(long(20, [4, 9]))); click(run.find('Loop'));
+  const dial = dialIn(run, 'Loop'), go = at => { click(dial.seek[at]); return dial.text(); };
+  assert.deepEqual([dial.seek.map(node => node.hidden), dial.strip.getAttribute('hidden'), dial.node.getAttribute('data-low')], [[false, false], null, null]);
+  assert.deepEqual([dial.text(), go(1), go(1), go(0), go(0)], ['4 of 20', '9 of 20', '4 of 20', '9 of 20', '4 of 20']);
+  run.serve(long(20)); await run.refresh(); assert.deepEqual([dial.seek.map(node => node.hidden), dial.text()], [[true, true], '4 of 20']);
+});
+
+test('Failed iterations only puts the failures alone on the dial, each with its way open, and gives the choice back', async t => {
+  const rows = [1, 2, 3, 4, 5].flatMap(n => [1, 2].map(m => row(`${n}${m}`, `\\Package\\Loop[${n}]\\Try[${m}]\\Run`, n > 2 && m === 2 ? { result: failure } : {})));
+  const run = await mount(t, async () => treePage(rows)), only = run.dom.get('tree-failed');
+  click(run.find('Loop')); dialIn(run, 'Loop').turn(1); click(only);
+  const dial = dialIn(run, 'Loop'), all = ['Package', 'Loop', 'Try', 'Iteration 2', 'Run'];
+  assert.deepEqual([dial.text(), Number(dial.input.max), run.names()], ['3 of 5', 3, all]);
+  dial.turn(3); assert.deepEqual([dial.text(), run.names()], ['5 of 5', all]);
+  click(only); assert.deepEqual([dialIn(run, 'Loop').text(), run.names()], ['1 of 5', ['Package', 'Loop', 'Try']]);
+});
+
+test('a loop in a loop opens at its own first failure, and the packages an iteration calls name it', async t => {
+  const rows = [1, 2, 3].flatMap(n => [1, 2, 3].map(m => row(`${n}${m}`, `\\Main\\Day[${n}]\\Try[${m}]\\Run\\A`,
+    { ...childOf('A'), ...(m === 3 - n ? { result: failure } : {}) })));
+  const run = await mount(t, async () => treePage(rows)); click(run.find('Day')); click(run.find('Try'));
+  const inner = dialIn(run, 'Try'), outer = dialIn(run, 'Day'), label = () => boxesOf(run.dom)[1].getAttribute('aria-label');
+  assert.deepEqual([outer.text(), inner.text()], ['1 of 3', '2 of 3']);
+  assert.match(label(), /called by Day, Iteration 1, Try, Iteration 2, Run$/);
+  outer.turn(2); assert.deepEqual([inner.text(), dialIn(run, 'Try').node === inner.node], ['1 of 3', true]);
+  assert.match(label(), /called by Day, Iteration 2, Try, Iteration 1, Run$/);
+  inner.turn(3); outer.turn(3); assert.equal(inner.text(), '3 of 3'); outer.turn(2); assert.equal(inner.text(), '3 of 3', 'its own choice is kept');
+});
+
+test('dragging turns the dial without a click or a pan, holds the height of the loop and lets it go', async t => {
+  const run = await mount(t, async () => treePage(long(40))); click(run.find('Loop'));
+  const dial = dialIn(run, 'Loop'), frame = dial.node.parentElement; Object.defineProperty(frame, 'offsetHeight', { value: 321 });
+  dial.press(dial.face, 'pointerdown', 100); dial.press(dial.face, 'pointermove', 102); assert.equal(dial.text(), '40 of 40', 'not a drag yet');
+  dial.press(dial.face, 'pointermove', 100 + 5 * 16); assert.deepEqual([dial.text(), frame.style.minHeight], ['35 of 40', '321px']);
+  dial.press(dial.face, 'pointermove', 5000, { pointerId: 2 }); assert.equal(dial.text(), '35 of 40', 'another pointer');
+  dial.press(dial.face, 'pointermove', 5000); assert.equal(dial.text(), '1 of 40');
+  dial.press(dial.face, 'pointercancel', 5000); assert.deepEqual([frame.style.minHeight, run.dom.document.activeElement === dial.input], ['', true]);
+  // The wheel turns the other way, ten pixels a step; the click that ends it is no step.
+  dial.press(dial.wheel, 'pointerdown', 0); dial.press(dial.wheel, 'pointermove', 60); dial.press(dial.wheel, 'pointerup', 60);
+  dial.steps[1].dispatchEvent(Object.assign(new Event('click'), { detail: 1 })); assert.equal(dial.text(), '7 of 40');
+  dial.press(dial.wheel, 'pointerdown', 0); dial.press(dial.wheel, 'pointerup', 0);
+  dial.steps[1].dispatchEvent(Object.assign(new Event('click'), { detail: 1 })); assert.equal(dial.text(), '8 of 40');
+  assert.ok(dial.node.dataset.noPan === '');
+});
+
+test('iterations that arrive beneath a drag leave the needle at the one it is on', async t => {
+  const run = await mount(t, async () => treePage(long(20))); click(run.find('Loop')); const dial = dialIn(run, 'Loop');
+  dial.press(dial.face, 'pointerdown', 0); dial.press(dial.face, 'pointermove', 160); assert.equal(dial.text(), '10 of 20');
+  run.serve(long(30)); await run.refresh(); assert.equal(dial.text(), '10 of 30');
+  dial.press(dial.face, 'pointermove', 144); assert.equal(dial.text(), '11 of 30');
+  dial.press(dial.face, 'pointercancel', 144); assert.equal(dial.text(), '11 of 30');
+});
+
+test('a loop at its newest iteration does not follow a new one while the user turns it, and stays there after', async t => {
+  // The second drag is too short to reach another iteration.
+  for (const way of [[60, 0], [5]]) {
+    const run = await mount(t, async () => treePage(long(20))); click(run.find('Loop')); const dial = dialIn(run, 'Loop'); run.widen(dial.face, 320);
+    dial.press(dial.wheel, 'pointerdown', 0); for (const x of way) dial.press(dial.wheel, 'pointermove', x);
+    const place = dial.needle(320, 16); assert.equal(dial.text(), '20 of 20');
+    run.serve(long(21)); await run.refresh(); assert.deepEqual([dial.text(), dial.needle(320, 16)], ['20 of 21', place]);
+    dial.press(dial.wheel, 'pointercancel', way.at(-1)); run.serve(long(22)); await run.refresh(); assert.equal(dial.text(), '20 of 22');
+    dial.turn(22); run.serve(long(23)); await run.refresh(); assert.equal(dial.text(), '23 of 23');
+  }
+});
+
+test('the dial slides to the next iteration, and with reduced motion is there at once', async t => {
+  const run = await mount(t, async () => treePage(long(20)), { motion: true }); click(run.find('Loop')); const dial = dialIn(run, 'Loop'); run.widen(dial.face, 320);
+  dial.turn(10); assert.equal(dial.needle(320, 16), 20); for (let now = 0; run.frame(now); now += 100) assert.ok(now < 5000);
+  assert.equal(dial.needle(320, 16), 10);
+  run.dom.window.matchMedia = query => ({ matches: query === '(prefers-reduced-motion: reduce)' });
+  dial.turn(5); assert.deepEqual([dial.needle(320, 16), run.frame(0)], [5, 0]);
+});
+
+test('the arrow keys go on from the dial after a click on its buttons, or when the button in focus goes', async t => {
+  const run = await mount(t, async () => treePage(long(20, [3]))); click(run.find('Loop')); const dial = dialIn(run, 'Loop'), { document } = run.dom;
+  dial.steps[1].focus(); dial.steps[1].dispatchEvent(Object.assign(new Event('click'), { detail: 1 }));
+  assert.ok(document.activeElement === dial.input); assert.equal(dial.text(), '4 of 20');
+  dial.seek[1].focus(); assert.ok(document.activeElement === dial.seek[1]);
+  run.serve(long(20)); await run.refresh(); assert.ok(dial.seek[1].hidden); assert.ok(document.activeElement === dial.input);
+});
+
+test('a drag keeps its pointer when it leaves the dial; a press does not take it', async t => {
+  const run = await mount(t, async () => treePage(long(20))); click(run.find('Loop')); const dial = dialIn(run, 'Loop'), captured = [];
+  dial.face.setPointerCapture = id => captured.push(id);
+  dial.press(dial.face, 'pointerdown', 0, { pointerId: 7 }); dial.press(dial.face, 'pointermove', 1, { pointerId: 7 }); assert.deepEqual(captured, []);
+  dial.press(dial.face, 'pointermove', 40, { pointerId: 7 }); dial.press(dial.face, 'pointermove', 60, { pointerId: 7 }); assert.deepEqual(captured, [7]);
+  dial.press(dial.face, 'pointercancel', 60, { pointerId: 7 });
+});
+
+test('the box of a package that each iteration calls stays the same from one to the next', async t => {
+  const run = await mount(t, async () => treePage([1, 2, 3].map(n => row(String(n), `\\Main\\Loop[${n}]\\Run\\A`, childOf('A'))))); click(run.find('Loop'));
+  const [, box] = boxesOf(run.dom), step = run.find('A'); assert.ok(box); dialIn(run, 'Loop').turn(1);
+  assert.equal(boxesOf(run.dom).length, 2); assert.ok(boxesOf(run.dom)[1] === box); assert.ok(run.find('A') === step);
+});
+
+test('a dial that goes leaves its focus to a row and no listener behind', async t => {
+  const run = await mount(t), before = run.observed().length; click(run.find('Loop')); const dial = dialIn(run, 'Loop');
+  assert.equal(run.observed().length, before + 1);
+  dial.input.focus(); run.serve(loop.slice(0, 2)); await run.refresh();
+  assert.equal(run.name(run.dom.document.activeElement), 'Package');
+  dial.turn(2); dial.press(dial.wheel, 'pointerdown', 0);
+  assert.deepEqual([run.names(), run.observed().length], [['Package', 'Prepare', 'Loop', 'Iteration 1'], before]);
+});
+
+test('the dial says how long the iteration on view took, by its first start and last end', async t => {
+  const at = second => `2026-10-17T16:00:0${second}.1234567Z`, timed = (id, path, from, to) => row(id, path,
+    { started_at: at(from), ended_at: at(to), duration_seconds: to - from });
+  const run = await mount(t, async () => treePage([timed('1', '\\P\\L[1]\\A', 0, 2), timed('2', '\\P\\L[1]\\B', 1, 5), timed('3', '\\P\\L[2]\\A', 5, 6),
+    row('4', '\\P\\L[3]\\A', { ended_at: null, duration_seconds: null, result: null })]));
+  click(run.find('L')); const dial = dialIn(run, 'L');
+  assert.deepEqual([dial.clock.textContent, dial.says()], ['—', '3 of 3, time not recorded']);
+  dial.turn(1); assert.deepEqual([dial.clock.textContent, dial.face.title], ['5 s', '5 s from first start to last end']);
+  dial.turn(2); assert.equal(dial.clock.textContent, '1 s');
+});
+
+test('a held arrow goes on by itself until any end of the press, once however many pointers there are', async t => {
+  const run = await mount(t, async () => treePage(long(20))); click(run.find('Loop'));
+  const dial = dialIn(run, 'Loop'), on = { closest: () => dial.steps[0] };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  dial.press(dial.wheel, 'pointerdown', 0, { on }); dial.press(dial.wheel, 'pointerdown', 0, { on, pointerId: 2 });
+  t.mock.timers.tick(419); assert.equal(dial.text(), '20 of 20'); t.mock.timers.tick(1); assert.equal(dial.text(), '19 of 20');
+  for (let time = 0; time < 2; time += 1) t.mock.timers.tick(75);
+  assert.equal(dial.text(), '17 of 20');
+  dial.press(dial.wheel, 'pointerup', 0, { on, pointerId: 2 }); dial.press(dial.wheel, 'pointerup', 0, { on });
+  dial.steps[0].dispatchEvent(Object.assign(new Event('click'), { detail: 1 }));
+  t.mock.timers.tick(5000); assert.equal(dial.text(), '17 of 20', 'the click that ends it is no step');
+  for (const end of ['pointerleave', 'pointercancel']) {
+    dial.press(dial.wheel, 'pointerdown', 0, { on }); dial.press(dial.wheel, end, 0); t.mock.timers.tick(5000); assert.equal(dial.text(), '17 of 20', end);
+  }
+  dial.press(dial.wheel, 'pointerdown', 0, { on }); click(run.find('Loop')); t.mock.timers.tick(5000);
+  click(run.find('Loop')); assert.equal(dialIn(run, 'Loop').text(), '17 of 20', 'nor does a dial that went');
+});
+
+test('the needle comes to stand at the iteration on view, whatever ends its way there', async t => {
+  const run = await mount(t, async () => treePage(long(20)), { motion: true }); click(run.find('Loop')); const dial = dialIn(run, 'Loop');
+  run.widen(dial.face, 320); const needle = () => dial.needle(320, 16), finish = () => { for (let now = 0; run.frame(now); now += 100) assert.ok(now < 5000); };
+  assert.equal(needle(), 20);
+  dial.turn(3); assert.equal(dial.text(), '3 of 20'); run.frame(0); run.frame(60); assert.ok(needle() > 3 && needle() < 20);
+  dial.press(dial.wheel, 'pointerdown', 0); dial.press(dial.wheel, 'pointerup', 0); finish(); assert.equal(needle(), 3, 'a press on the number');
+  dial.turn(9); run.frame(0); run.frame(60); dial.press(dial.face, 'pointerdown', 0); dial.press(dial.face, 'pointercancel', 0); finish();
+  assert.equal(needle(), 9, 'a press that the browser takes over');
+  dial.turn(18); run.frame(0); run.frame(60); dial.press(dial.wheel, 'pointerdown', 0);
+  run.serve([...long(20), row('99', '\\Package\\Loop[0]\\Load')]); await run.refresh();
+  dial.press(dial.wheel, 'pointerup', 0); finish(); assert.deepEqual([dial.text(), needle()], ['18 of 20', 19], 'a refresh with an earlier one');
+  dial.turn(1); click(run.find('Loop')); assert.equal(run.frame(0) && run.frame(500), 0, 'no frame after the dial went');
+});
+
+test('a drag goes on from where it is when the scale changes beneath it', async t => {
+  const run = await mount(t, async () => treePage(long(12))); click(run.find('Loop')); const dial = dialIn(run, 'Loop');
+  dial.press(dial.face, 'pointerdown', 0); dial.press(dial.face, 'pointermove', 76); assert.equal(dial.text(), '10 of 12');
+  run.serve(long(13)); await run.refresh(); dial.press(dial.face, 'pointermove', 77); assert.equal(dial.text(), '10 of 13');
+  // A touch gives the capture of the part it is on to the face.
+  dial.press(dial.face, 'lostpointercapture', 77, { on: dial.clock }); dial.press(dial.face, 'pointermove', 93); assert.equal(dial.text(), '9 of 13');
+  dial.press(dial.face, 'lostpointercapture', 93); dial.press(dial.face, 'pointermove', 500); assert.equal(dial.text(), '9 of 13');
+});
+
+test('the iteration that takes the place of one that is gone is kept like a choice', async t => {
+  const run = await mount(t, async () => treePage(long(5))); click(run.find('Loop')); const dial = dialIn(run, 'Loop');
+  const serve = async rows => { run.serve(rows); await run.refresh(); return dialIn(run, 'Loop').text(); };
+  dial.turn(2); assert.equal(await serve(long(5).slice(4)), '5 of 5'); assert.equal(await serve(long(6, [3]).slice(4)), '6 of 6', 'at the newest');
+  dial.turn(1); click(run.dom.get('tree-failed')); assert.equal(await serve(long(9, [5, 6, 7])), '5 of 9');
+  assert.equal(await serve(long(9, [2, 5, 6, 7])), '5 of 9', 'an earlier failure does not turn the dial');
+});
+
+test('turning the outer loop finds the like of a step inside an inner loop that shows another iteration', async t => {
+  const rows = [1, 2, 3].flatMap(n => [1, 2, 3].flatMap(m => [row(`${n}${m}1`, `\\P\\Day[${n}]\\Try[${m}]\\Box\\Load`, m === n + 1 ? { result: failure } : {}),
+    row(`${n}${m}2`, `\\P\\Day[${n}]\\Try[${m}]\\Last`)]));
+  const run = await mount(t, async () => treePage(rows)); click(run.find('Day')); dialIn(run, 'Day').turn(1); click(run.find('Try'));
+  click(run.find('Box')); select(run, 'Box'); const node = run.find('Box');
+  dialIn(run, 'Day').turn(2);
+  assert.deepEqual([dialIn(run, 'Try').text(), run.names(), run.find('Box') === node], ['3 of 3', ['P', 'Day', 'Try', 'Box', 'Last'], true]);
+  assert.equal(detailsOf(run.dom).Path, '\\P\\Day[2]\\Try[3]\\Box');
+});
+
+test('one of several observations stays selected in the next iteration, by its place among them', async t => {
+  const rows = [1, 2, 3].flatMap(n => ['a', 'b'].map((name, at) => row(`${n}${at}`, `\\P\\L[${n}]`, { name })));
+  const run = await mount(t, async () => treePage(rows)); click(run.find('L')); select(run, 'b');
+  dialIn(run, 'L').turn(1); assert.deepEqual([detailsOf(run.dom)['Statistics ID'], detailsOf(run.dom).Step], ['11', 'b']);
+  const uneven = rows.filter(item => item.statistics_id !== '21'); run.serve(uneven); await run.refresh();
+  dialIn(run, 'L').turn(2); assert.equal(detailsOf(run.dom).Step, 'L', 'without its like the loop is selected');
+});
+
+test('a loop that changes between a list and a dial keeps the iteration that was open, with its selected step', async t => {
+  const run = await mount(t, async () => treePage(long(2))); click(run.find('Loop')); click(run.find('Iteration 1')); select(run, 'Load'); run.find('Load').focus();
+  const path = () => [detailsOf(run.dom).Path, run.name(run.dom.document.activeElement)];
+  run.serve(long(3)); await run.refresh(); assert.deepEqual([dialIn(run, 'Loop').text(), ...path()], ['1 of 3', '\\Package\\Loop[1]\\Load', 'Load']);
+  run.serve(long(2)); await run.refresh();
+  assert.deepEqual([run.names(), ...path()], [['Package', 'Loop', 'Iteration 1', 'Load', 'Check', 'Iteration 2'], '\\Package\\Loop[1]\\Load', 'Load']);
+});
+
+test('of two open iterations the one with the selected step comes on the dial; the one on the dial stays open in a list', async t => {
+  const run = await mount(t, async () => treePage(long(2))); click(run.find('Loop')); for (const at of [1, 2]) click(run.find(`Iteration ${at}`));
+  const second = run.rows().findLast(node => run.name(node) === 'Load'); second.focus(); second.dispatchEvent(new Event('focus'));
+  run.serve(long(3)); await run.refresh(); assert.equal(dialIn(run, 'Loop').text(), '2 of 3');
+  const other = await mount(t, async () => treePage(long(3))); click(other.find('Loop')); dialIn(other, 'Loop').turn(1);
+  other.serve(long(2)); await other.refresh(); assert.deepEqual(other.names(), ['Package', 'Loop', 'Iteration 1', 'Load', 'Check', 'Iteration 2']);
+});
+
+test('the failed-only view gives back the iteration that was open, also after a refresh there made a dial of the list', async t => {
+  const run = await mount(t, async () => treePage(long(2, [2]))), only = run.dom.get('tree-failed'); click(run.find('Loop')); click(run.find('Iteration 1'));
+  click(only); run.serve(long(3, [2])); await run.refresh(); click(only); assert.equal(dialIn(run, 'Loop').text(), '1 of 3');
+});
+
+test('a selected step holds the dial only when a newer iteration comes', async t => {
+  const run = await mount(t, async () => treePage(long(3))); click(run.find('Loop')); const dial = dialIn(run, 'Loop');
+  select(run, 'Load'); await run.refresh(); select(run, 'Loop');
+  run.serve(long(4)); await run.refresh(); assert.equal(dial.text(), '4 of 4');
+});
+
+test('no height is held once the dial or the diagram is gone', async t => {
+  const run = await mount(t, async () => treePage(long(4))), scroll = run.dom.get('tree-scroll'); click(run.find('Loop'));
+  const dial = dialIn(run, 'Loop'), frame = dial.node.parentElement; Object.defineProperty(frame, 'offsetHeight', { value: 400 });
+  Object.assign(scroll, { clientHeight: 800, clientWidth: 900 });
+  dial.press(dial.face, 'pointerdown', 0); dial.press(dial.face, 'pointermove', 76);
+  assert.deepEqual([frame.style.minHeight, run.dom.treeDiagram.style.minHeight], ['400px', '800px']);
+  run.serve(long(2)); await run.refresh(); assert.deepEqual([frame.style.minHeight, run.dom.treeDiagram.style.minHeight], ['', '']);
+  run.serve(long(4)); await run.refresh(); dialIn(run, 'Loop').turn(1); run.serve([]); await run.refresh();
+  assert.equal(run.dom.treeDiagram.style.minHeight, '');
+});
+
+test('a refresh that moves the loop leaves the focus on its dial', async t => {
+  const later = '2026-10-17T16:00:01.1234567Z', after = { started_at: later, ended_at: later };
+  const rows = [row('1', '\\P\\First'), ...[1, 2, 3].map(n => row(`${n}0`, `\\P\\Loop[${n}]\\A`, after))];
+  const run = await mount(t, async () => treePage(rows)); click(run.find('Loop')); select(run, 'First');
+  const { input } = dialIn(run, 'Loop'); input.focus();
+  run.serve([{ ...rows[0], ...after }, ...rows.slice(1), row('50', '\\P\\Loop')]); await run.refresh();
+  assert.deepEqual([run.names().slice(0, 2), run.dom.document.activeElement === input], [['P', 'Loop'], true]);
+});
+
+test('a loop at the top of a tree has its dial beneath the header of its box', async t => {
+  const run = await mount(t, async () => treePage([1, 2, 3].map(n => row(String(n), `\\Loop[${n}]\\Load`, { package_path: null }))));
+  click(run.find('Loop')); const dial = dialIn(run, 'Loop'); assert.equal(dial.text(), '3 of 3');
+  dial.turn(1); assert.equal(dial.text(), '1 of 3'); select(run, 'Load'); assert.equal(detailsOf(run.dom).Path, '\\Loop[1]\\Load');
+});
+
+test('the strip of the loop keeps unknown times apart from none, and a failure from the success beside it', async t => {
+  const run = await mount(t, async () => treePage(long(13).map(item => ({ ...item, ended_at: null, duration_seconds: null, result: null }))));
+  click(run.find('Loop')); const dial = dialIn(run, 'Loop'), bars = at => dial.strip.children[at].getAttribute('d');
+  run.widen(dial.face, 320); assert.equal(bars(0), '');
+  run.serve(long(13)); await run.refresh(); assert.equal(bars(0).match(/v-1\.5h/g).length, 13);
+  const end = '2026-10-17T16:00:09.1234567Z', slow = item => ({ ...item, ended_at: end, duration_seconds: 9 });
+  run.widen(dial.face, 60); run.serve(long(90, [2]).map(item => item.execution_path.includes('Loop[1]') ? slow(item) : item)); await run.refresh();
+  assert.deepEqual([bars(0).match(/v-17\.0h/g).length, bars(1).match(/v-17\.0h/g), bars(1).match(/v-1\.5h/g).length], [1, null, 1]);
+});
+
+// Two iterations of Day; Try has as many as given in each, with a container and a step in every one.
+const tries = (...counts) => counts.flatMap((count, day) => Array.from({ length: count }, (_, at) => ['Box\\Load', 'Last'].map((name, step) =>
+  row(String((day * 20 + at) * 2 + step + 1), `\\P\\Day[${day + 1}]\\Try[${at + 1}]\\${name}`)))).flat(2);
+
+test('an inner loop that is listed in one outer iteration and on a dial in the next keeps the selection and what was closed', async t => {
+  const run = await mount(t, async () => treePage(tries(2, 3, 1, 2))); click(run.find('Day')); dialIn(run, 'Day').turn(1);
+  click(run.find('Try')); click(run.find('Iteration 1')); select(run, 'Load');
+  const path = () => detailsOf(run.dom).Path;
+  dialIn(run, 'Day').turn(2); assert.deepEqual([dialIn(run, 'Try').text(), path()], ['3 of 3', '\\P\\Day[2]\\Try[3]\\Box\\Load']);
+  dialIn(run, 'Day').turn(3); assert.deepEqual([run.names(), path()], [['P', 'Day', 'Try', 'Iteration 1', 'Box', 'Load', 'Last'], '\\P\\Day[3]\\Try[1]\\Box\\Load']);
+  // From list to list by the number of the iteration; one that is not there leaves the loop selected.
+  dialIn(run, 'Day').turn(1); assert.equal(path(), '\\P\\Day[1]\\Try[1]\\Box\\Load');
+  click(run.find('Iteration 2')); const second = run.rows().findLast(node => run.name(node) === 'Last'); second.focus(); second.dispatchEvent(new Event('focus'));
+  assert.equal(path(), '\\P\\Day[1]\\Try[2]\\Last'); dialIn(run, 'Day').turn(3); assert.equal(detailsOf(run.dom).Step, 'Try');
+  dialIn(run, 'Day').turn(1); click(run.find('Iteration 1')); const names = run.names(); dialIn(run, 'Day').turn(4);
+  assert.deepEqual([run.names(), names.slice(3)], [names, ['Iteration 1', 'Iteration 2', 'Box', 'Load', 'Last']]);
+});
+
+test('from a dial to a list the iteration in the place of the one on view is open', async t => {
+  const run = await mount(t, async () => treePage(tries(3, 3, 2))); click(run.find('Day')); dialIn(run, 'Day').turn(1); click(run.find('Try')); select(run, 'Last');
+  dialIn(run, 'Day').turn(3); assert.deepEqual(run.names(), ['P', 'Day', 'Try', 'Iteration 1', 'Iteration 2', 'Box', 'Load', 'Last']);
+  assert.equal(detailsOf(run.dom).Path, '\\P\\Day[3]\\Try[2]\\Last');
+});
+
+test('what was closed in the iteration on view stays closed, whatever stood open in one seen before', async t => {
+  const run = await mount(t, async () => treePage(tries(3, 3, 3))); click(run.find('Day')); click(run.find('Try'));
+  const day = dialIn(run, 'Day'), inner = () => dialIn(run, 'Try'), closed = () => run.find('Box').getAttribute('aria-expanded');
+  inner().turn(1); assert.equal(closed(), 'true'); click(run.find('Box')); inner().turn(2); click(run.find('Box')); assert.equal(closed(), 'true');
+  inner().turn(1); click(run.find('Box')); assert.equal(closed(), 'false');
+  for (const at of [1, 2, 3]) { day.turn(at); assert.equal(closed(), 'false', `Day ${at}`); }
+});
+
+test('what was opened or closed goes along through iterations that do not have it', async t => {
+  const rows = [1, 2, 3].flatMap(n => [row(`${n}1`, `\\P\\Day[${n}]\\Last`), ...(n === 2 ? [] : ['Try[1]\\A', 'Try[2]\\A', 'Box\\In\\B'].map((path, at) =>
+    row(`${n}${at + 2}`, `\\P\\Day[${n}]\\${path}`)))]);
+  const run = await mount(t, async () => treePage(rows)); click(run.find('Day')); const day = dialIn(run, 'Day'); assert.equal(day.text(), '3 of 3');
+  click(run.find('Try')); click(run.find('Iteration 2')); click(run.find('In')); const open = run.names();
+  assert.deepEqual(open, ['P', 'Day', 'Last', 'Try', 'Iteration 1', 'Iteration 2', 'A', 'Box', 'In']);
+  day.turn(2); assert.deepEqual(run.names(), ['P', 'Day', 'Last']); day.turn(1); assert.deepEqual(run.names(), open);
+  // A container within a closed one as well.
+  click(run.find('Box')); day.turn(3); click(run.find('Box')); assert.deepEqual(run.names(), open);
+});
+
+test('a held arrow that becomes a drag goes on from where the needle is', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const run = await mount(t, async () => treePage(long(20)), { motion: true }); click(run.find('Loop'));
+  const dial = dialIn(run, 'Loop'), on = { closest: () => dial.steps[0] }; run.widen(dial.face, 320);
+  dial.press(dial.wheel, 'pointerdown', 0, { on }); t.mock.timers.tick(420); t.mock.timers.tick(75); t.mock.timers.tick(75);
+  assert.equal(dial.text(), '17 of 20'); run.frame(0); run.frame(35);
+  dial.press(dial.wheel, 'pointermove', 10, { on }); const place = dial.needle(320, 16);
+  assert.equal(run.frame(70), 0, 'the old way there is over'); assert.equal(dial.needle(320, 16), place);
+  assert.equal(dial.text(), `${Math.round(place)} of 20`);
+  dial.press(dial.wheel, 'pointercancel', 10); for (let now = 0; run.frame(now); now += 100) assert.ok(now < 5000);
+  assert.equal(dial.text(), `${dial.needle(320, 16)} of 20`);
+});
+
+test('a drag on the strip goes on from where it is when the loop grows, and ends there', async t => {
+  const run = await mount(t, async () => treePage(long(20))); click(run.find('Loop')); const dial = dialIn(run, 'Loop'); run.widen(dial.face, 312);
+  const at = place => 4 + (place - 1) / 19 * 304;
+  dial.press(dial.strip, 'pointerdown', at(20)); dial.press(dial.strip, 'pointermove', at(10)); assert.equal(dial.text(), '10 of 20');
+  run.serve(long(40)); await run.refresh(); dial.press(dial.strip, 'pointermove', at(10) + 1); assert.equal(dial.text(), '10 of 40');
+  dial.press(dial.strip, 'lostpointercapture', 0); assert.equal(dial.text(), '10 of 40');
+});
+
+test('another tab in between changes nothing of what a refresh keeps', async t => {
+  const run = await mount(t, async () => treePage(long(2, [2]))), path = () => detailsOf(run.dom).Path;
+  const go = async tab => { run.dom.window.location.hash = `#${tab}`; run.dom.window.dispatchEvent(new Event('hashchange')); await settle(); };
+  click(run.find('Loop')); click(run.find('Iteration 1')); select(run, 'Load');
+  await go('children'); run.serve(long(3, [2])); await go('tree');
+  assert.deepEqual([dialIn(run, 'Loop').text(), path()], ['1 of 3', '\\Package\\Loop[1]\\Load']);
+  dialIn(run, 'Loop').turn(3); select(run, 'Load'); await go('children'); run.serve(long(4, [2])); await go('tree');
+  assert.deepEqual([dialIn(run, 'Loop').text(), path()], ['3 of 4', '\\Package\\Loop[3]\\Load']);
+});
+
+test('a loop that follows its newest iteration keeps what is open inside it, in the same rows', async t => {
+  const run = await mount(t, async () => treePage(tries(3, 3, 3))); click(run.find('Day')); click(run.find('Try')); click(run.find('Box'));
+  const nodes = ['Try', 'Box', 'Last'].map(run.find), names = run.names(); select(run, 'Day');
+  run.serve(tries(3, 3, 3, 3)); await run.refresh();
+  assert.deepEqual([dialIn(run, 'Day').text(), run.names()], ['4 of 4', names]);
+  assert.deepEqual(['Try', 'Box', 'Last'].map((label, at) => run.find(label) === nodes[at]), [true, true, true]);
+});
+
+test('another execution does not take over the iteration that was open in the last one', async t => {
+  const dom = detailDOM(), tab = mountTreeTab(dom.root, { metadata: settings(), actions: {}, load: async () => view });
+  t.after(tab.dispose);
+  const render = (rows, id) => tab.render({ open: true, phase: 'ready', page: treePage(rows), error: null, notice: '' }, false, detailResponse(id).data);
+  const run = { name: node => part(node, 'tree-label').textContent, find: label => treeRows(dom).find(node => run.name(node) === label) };
+  render(long(2), '17'); await settle(); click(run.find('Loop')); click(run.find('Iteration 1'));
+  render(long(3), '18'); click(run.find('Loop')); assert.equal(dialIn(run, 'Loop').text(), '3 of 3');
+});
+
+test('a refresh in the middle of a drag lets no height go; the end of the page does', async t => {
+  const run = await mount(t, async () => treePage(long(4))), scroll = run.dom.get('tree-scroll'), { style } = run.dom.treeDiagram;
+  Object.assign(scroll, { clientHeight: 800, clientWidth: 900 }); click(run.find('Loop')); const dial = dialIn(run, 'Loop');
+  dial.press(dial.face, 'pointerdown', 0); dial.press(dial.face, 'pointermove', 76); await run.refresh();
+  assert.deepEqual([style.minHeight, style.minWidth], ['800px', 'max(100%, 900px)']);
+  dial.press(dial.face, 'pointercancel', 76); await run.refresh(); assert.equal(style.minHeight, '');
+  dial.press(dial.face, 'pointerdown', 0); dial.press(dial.face, 'pointermove', -38); run.screen.dispose();
+  assert.deepEqual([style.minHeight, style.minWidth], ['', '']);
+});
+
+test('turning one dial writes nothing to another', async t => {
+  const run = await mount(t, async () => treePage(['A', 'B'].flatMap((name, at) => [1, 2, 3].map(n => row(`${at + 1}${n}`, `\\P\\${name}[${n}]\\Load`)))));
+  for (const label of ['A', 'B']) click(run.find(label));
+  const other = dialIn(run, 'B').input; let writes = 0; const { setAttribute } = other;
+  other.setAttribute = function (...args) { writes += 1; return setAttribute.apply(this, args); };
+  dialIn(run, 'A').turn(1); assert.deepEqual([dialIn(run, 'A').text(), writes], ['1 of 3', 0]);
+  await run.refresh(); assert.ok(writes > 0);
+});
+
+test('leaving the failed-only view after a refresh there leaves no row, box, line or observer behind', async t => {
+  const rows = (count, bad) => Array.from({ length: count }, (_, at) => at + 1).flatMap(n => [
+    row(`${n}1`, `\\Main\\Loop[${n}]\\Run\\A`, childOf('A')), row(`${n}2`, `\\Main\\Loop[${n}]\\Load`, bad.includes(n) ? { result: failure } : {})]);
+  const run = await mount(t, async () => treePage(rows(3, [3]))), only = run.dom.get('tree-failed'); click(run.find('Loop'));
+  dialIn(run, 'Loop').turn(1); dialIn(run, 'Loop').turn(3); const names = run.names(), seen = run.observed().length;
+  click(only); run.serve(rows(4, [3, 4])); await run.refresh(); click(only);
+  assert.deepEqual([dialIn(run, 'Loop').text(), run.names(), boxesOf(run.dom).length, linesOf(run.dom).length, run.observed().length], ['4 of 4', names, 2, 1, seen]);
+  for (const node of run.rows()) { node.focus(); node.dispatchEvent(new Event('focus')); }
+  click(run.find('Loop')); assert.deepEqual([run.names(), boxesOf(run.dom).length], [['Main', 'Loop'], 1]);
+});
+
+test('a selected step of a package that an iteration calls by itself stays when the list becomes a dial', async t => {
+  const rows = count => Array.from({ length: count }, (_, at) => row(String(at + 1), `\\P\\L[${at + 1}]\\Child\\Work`, { package_path: '\\Package\\Work', package_name: 'Child.dtsx' }));
+  const run = await mount(t, async () => treePage(rows(2))); click(run.find('L')); select(run, 'Work');
+  assert.equal(detailsOf(run.dom).Path, '\\P\\L[1]\\Child\\Work'); run.serve(rows(3)); await run.refresh();
+  assert.deepEqual([dialIn(run, 'L').text(), detailsOf(run.dom).Path], ['1 of 3', '\\P\\L[1]\\Child\\Work']);
+});
+
+test('what is open or closed holds for a step in every iteration, whichever loops were closed or missing in between', async t => {
+  const rows = [3, 0, 3, 3].map((count, day) => [...Array.from({ length: count }, (_, at) =>
+    row(`${day + 1}${at + 10}`, `\\P\\Day[${day + 1}]\\Try[${at + 1}]\\Box\\In\\Load`)), row(`${day + 1}99`, `\\P\\Day[${day + 1}]\\Z`)]);
+  const run = await mount(t, async () => treePage(rows.slice(0, 3).flat())); click(run.find('Day')); click(run.find('Try'));
+  dialIn(run, 'Try').turn(1); click(run.find('In')); click(run.find('Box'));
+  const state = () => { click(run.find('Box')); const list = [run.find('Try'), run.find('Box'), run.find('In')].map(node => node.getAttribute('aria-expanded')); click(run.find('Box')); return list; };
+  const kept = ['true', 'true', 'false']; assert.deepEqual(state(), kept);
+  for (const at of [2, 1]) dialIn(run, 'Day').turn(at); assert.deepEqual([dialIn(run, 'Try').text(), state()], ['3 of 3', kept], 'past a day without Try');
+  click(run.find('Try')); dialIn(run, 'Day').turn(3); click(run.find('Try')); assert.deepEqual(state(), kept, 'with Try closed');
+  click(run.find('Day')); run.serve(rows.flat()); await run.refresh(); click(run.find('Day'));
+  assert.deepEqual([dialIn(run, 'Day').text(), state()], ['4 of 4', kept], 'with Day closed');
+});
+
+test('loops in loops that follow their newest iterations at once keep the focus on the innermost dial', async t => {
+  const rows = (a, b) => Array.from({ length: a }, (_, x) => Array.from({ length: x === 2 ? b : 3 }, (__, y) => [1, 2, 3].map(z =>
+    row(`${x + 1}${y + 1}${z}`, `\\P\\A[${x + 1}]\\B[${y + 1}]\\C[${z}]\\Load`)))).flat(2);
+  const run = await mount(t, async () => treePage(rows(3, 3))); for (const label of ['A', 'B', 'C']) click(run.find(label));
+  const { input } = dialIn(run, 'C'); input.focus(); run.serve(rows(4, 4)); await run.refresh();
+  assert.deepEqual([['A', 'B', 'C'].map(label => dialIn(run, label).text()), run.dom.document.activeElement === input], [['4 of 4', '3 of 3', '3 of 3'], true]);
+});
+
+test('a drag on the strip stays where it is when the dial gets another width', async t => {
+  const run = await mount(t, async () => treePage(long(90))); click(run.find('Loop')); const dial = dialIn(run, 'Loop'); run.widen(dial.face, 312);
+  dial.press(dial.strip, 'pointerdown', 300); dial.press(dial.strip, 'pointermove', 250); const text = dial.text();
+  run.widen(dial.face, 340); dial.press(dial.strip, 'pointermove', 251); assert.equal(dial.text(), text);
+});
+
+test('the height of the diagram is held until the last of two dials is let go', async t => {
+  const run = await mount(t, async () => treePage(['A', 'B'].flatMap((name, at) => [1, 2, 3, 4].map(n => row(`${at + 1}${n}`, `\\P\\${name}[${n}]\\Load`)))));
+  Object.assign(run.dom.get('tree-scroll'), { clientHeight: 800, clientWidth: 900 }); const { style } = run.dom.treeDiagram;
+  const [a, b] = ['A', 'B'].map(label => { click(run.find(label)); return dialIn(run, label); });
+  a.press(a.face, 'pointerdown', 0); a.press(a.face, 'pointermove', 40); b.press(b.face, 'pointerdown', 0, { pointerId: 2 }); b.press(b.face, 'pointermove', 40, { pointerId: 2 });
+  a.press(a.face, 'pointercancel', 40); await run.refresh(); assert.equal(style.minHeight, '800px');
+  b.press(b.face, 'pointercancel', 40, { pointerId: 2 }); await run.refresh(); assert.equal(style.minHeight, '');
 });
 
 // A layout as the stylesheet makes it: boxes of 300 px with a border of 1 px, rows of 28.5 px, or 44 px with a detail
@@ -825,6 +1309,21 @@ test('the lines of many calls stay within 320 px, and are drawn again when the b
   layout.text = 1.5; run.resize(box);
   const starts = run.rows().filter(node => node.getAttribute('data-calls') !== null).map(node => middle(layout.rect(node)));
   assert.deepEqual(pathsOf(dom).map(path => path[1]), starts); assert.notEqual(starts[1], before[1][1]);
+});
+
+test('the dot of a call stands on the edge of the box from any depth, as far as measured there', async t => {
+  const run = await mount(t, async () => treePage([])), { dom } = run, layout = layOut(dom);
+  t.after(layout.restore);
+  const calls = ['Run 0', 'Box 1\\Run 1', 'Box 1\\Box 2\\Run 2'];
+  run.serve(calls.flatMap((path, n) => [row(String(n * 2 + 1), `\\Main\\${path}`), row(String(n * 2 + 2), `\\Main\\${path}\\C`, childOf('C'))]));
+  await run.refresh();
+  const insets = () => [0, 1, 2].map(n => run.find(`Run ${n}`).style['--tree-inset']);
+  assert.deepEqual(insets(), ['1px', '10px', '19px']);
+  // The zoom of the page makes the borders between thinner than 1 px.
+  const { rect } = layout, proto = Object.getPrototypeOf(dom.treeDiagram), before = proto.getBoundingClientRect;
+  proto.getBoundingClientRect = function () { const at = rect(this); return this.dataset.treeRow === '' ? { ...at, width: at.width + 0.5 } : at; };
+  layout.width = 300.1; run.resize(boxesOf(dom)[0]); proto.getBoundingClientRect = before;
+  assert.deepEqual(insets(), ['0.5px', '9.5px', '18.5px']);
 });
 
 test('a row that grows in a box beside a taller one takes the lines beneath it along; closed and cleared boxes are watched no more', async t => {

@@ -200,7 +200,7 @@ test('the selection rule applies to buttons and leaves text inputs, links, cells
   // The unprefixed property and Chromium's -webkit- alias, with or without !important.
   const none = value => /^none( |$)/.test(value);
   assert.deepEqual([...new Set([...sheet.setting('user-select', none), ...sheet.setting('-webkit-user-select', none)]
-    .map(rule => rule.selector))], ['button']);
+    .map(rule => rule.selector))], ['button', '.dial-face', '.dial-strip', '.dial-controls']);
 });
 
 const popovers = { 'execution.html': ['parameters-filter-picker'], 'history-panel.html': ['history-status-picker'],
@@ -466,6 +466,16 @@ test('containers have frames, rows have fine lines between them, and a selected 
   }
 });
 
+test('the dial of a loop leaves vertical swipes to the page, hides its input from view alone and shows the focus on its face', async () => {
+  const sheet = await loadStylesheet();
+  for (const [selector, property, value] of [['.dial-face', 'touch-action', 'pan-y'], ['.dial-strip', 'touch-action', 'pan-y'],
+    ['.dial-wheel', 'touch-action', 'pan-y'], ['.dial-face > input', 'opacity', '0'], ['.dial-face > input', 'pointer-events', 'none'],
+    ['.dial-face:has(:focus-visible)', 'outline', '2px solid var(--sd-action)'], ['.dial-needle', 'left', '50%'],
+    ['.dial-failed', 'fill', 'var(--sd-dial-error)'], ['.dial-bars', 'fill', 'var(--sd-dial-bar)']]) {
+    await expectStyle(assert, sheet, selector, property, value);
+  }
+});
+
 test('the diagram fills the window in the expanded view, and its results differ in more than colour', async () => {
   const sheet = await loadStylesheet(), panel = '[data-tree-panel][data-expanded]', failed = '.tree-result[data-result="1"]';
   for (const [selector, property, value] of [[panel, 'position', 'fixed'], [panel, 'inset', '0'], [panel, 'flex-direction', 'column'],
@@ -506,7 +516,9 @@ test('a zero-duration History dot keeps the surface fill: the [data-zero] rule f
   assert.ok(zero > actual, 'the zero-dot fill must come later');
   await expectStyle(assert, sheet, '.chart-frame [data-zero]', 'fill', 'var(--sd-surface)');
   // Only these rules set fill; a new or more specific one that could reach the dots must update this list.
-  assert.deepEqual([...new Set(sheet.setting('fill').map(rule => `${rule.media} ${rule.selector}`.trim()))].sort(), [
+  // Those of the iteration dial stand in the Tree tab alone.
+  assert.deepEqual([...new Set(sheet.setting('fill').map(rule => `${rule.media} ${rule.selector}`.trim()))]
+    .filter(selector => !selector.startsWith('.dial-')).sort(), [
     '.chart-frame [data-chart-hit]', '.chart-frame [data-zero]', '.history-duration-plot [data-series="actual"]',
     '.tree-result[data-result="1"] path:first-child', '[data-chart-status]']);
   // The dot matches both rules: at every width the surface fill wins.

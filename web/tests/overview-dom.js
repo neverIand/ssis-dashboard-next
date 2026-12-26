@@ -5,7 +5,7 @@ export class Node extends EventTarget {
   constructor(document, tag, text = '') {
     super();
     Object.assign(this, { ownerDocument: document, tag, text, children: [], parentElement: null,
-      dataset: {}, attributes: new Map(), style: {}, layoutHeight: 0,
+      dataset: {}, attributes: new Map(), style: Object.create({ setProperty(name, value) { this[name] = value; } }), layoutHeight: 0,
       scrollLeft: 0, scrollTop: 0, hidden: false, disabled: false });
   }
   getBoundingClientRect() { return { height: this.layoutHeight, left: 0, top: 0, bottom: this.layoutHeight, width: 800 }; }

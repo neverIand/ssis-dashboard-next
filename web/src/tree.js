@@ -1,3 +1,5 @@
+import { timestampTicks } from './selection.js';
+
 // The execution tree, from recorded executables. A node is a place in a path: it holds the observations recorded at
 // exactly that path, any number of them, and never takes a time or a result from what lies beneath it.
 
@@ -38,7 +40,8 @@ function byIteration(a, b) {
 
 const node = (key, kind, name, top = false) => ({ key, kind, name, top, places: new Map(), children: [], observations: [], starts: [],
   packages: new Set(), heads: new Set(), named: false, within: false, uncertain: false,
-  start: null, failed: false, iterations: 0, failedIterations: 0, calls: 0, inside: 0, unconfirmed: 0 });
+  start: null, end: null, timed: true, span: null, failed: false, passes: [], failedPasses: [],
+  iterations: 0, failedIterations: 0, calls: 0, inside: 0, unconfirmed: 0 });
 
 // What is recorded at a place: its executables, or the package starts observed there while no executable is recorded.
 export const recorded = ({ observations, starts }) => observations.length ? observations : starts;
@@ -49,11 +52,13 @@ export const recorded = ({ observations, starts }) => observations.length ? obse
 // be one of several at that step. `owners` gives for each row the key of the place where its paths say its package starts.
 // `start`// places a node among its siblings: the earliest start recorded at it or beneath it. `failed` says that a failure is
 // recorded there, `calls` how many packages start beneath it, `inside` how many of them are not called by the node itself,
-// and `unconfirmed` how many recorded package starts, there or
-// beneath, have no confirmed end. None of them is shown as the node's own. `starts` are rows of the package calls: they
-// have a recording state and never a result, whatever else they hold, and `isStart` tells them from executables.
+// and `unconfirmed` how many recorded package starts, there or beneath, have no confirmed end. `passes` are the iterations
+// of a loop, `failedPasses` those with a failure. The `span` of an iteration is the time in seconds from the earliest start
+// to the latest end recorded in it, or null where one is missing. None of them is shown as the node's own.
+// `starts` are rows of the package calls: they have a recording state and never a result, whatever else they hold, and
+// `isStart` tells them from executables. `places` finds a node by its key.
 export function buildTree(rows, starts = []) {
-  const root = node('', 'root', ''), nodes = [], unplaced = [], owners = new Map();
+  const root = node('', 'root', ''), nodes = [], places = new Map(), unplaced = [], owners = new Map();
   // A step's key is its path; an iteration adds [n], a form no name can end in.
   function place(parent, kind, name) {
     const key = kind === 'iteration' ? `${parent.key}[${name}]` : `${parent.key}\\${name}`;
@@ -63,6 +68,7 @@ export function buildTree(rows, starts = []) {
       parent.places.set(key, child);
       parent.children.push(child);
       nodes.push(child);
+      places.set(key, child);
     }
     return child;
   }
@@ -94,22 +100,34 @@ export function buildTree(rows, starts = []) {
     current.starts.sort((a, b) => order(BigInt(a.observation_id), BigInt(b.observation_id)));
     for (const row of recorded(current)) {
       if (row.started_at !== null && (current.start === null || row.started_at < current.start)) current.start = row.started_at;
+      // An end before its start has no duration either.
+      if (row.started_at === null || row.ended_at === null || row.duration_seconds === null) current.timed = false;
+      else if (current.end === null || row.ended_at > current.end) current.end = row.ended_at;
       if (!isStart(row) && row.result?.code === 1 && row.result.name !== 'unknown') current.failed = true;
       if (isStart(row) && row.state === 'incomplete') current.unconfirmed += 1;
     }
     const steps = current.children.filter(child => child.kind === 'step').sort(byStart);
     const iterations = current.children.filter(child => child.kind === 'iteration').sort(byIteration);
     current.children = [...steps, ...iterations];
+    current.passes = iterations;
+    current.failedPasses = iterations.filter(child => child.failed);
     current.iterations = iterations.length;
+    current.failedIterations = current.failedPasses.length;
     for (const child of current.children) {
       if (child.start !== null && (current.start === null || child.start < current.start)) current.start = child.start;
       current.unconfirmed += child.unconfirmed;
       current.calls += child.calls + Number(child.packages.size > 0);
       if (!child.packages.size) current.inside += child.calls;
-      if (child.failed) { current.failed = true; if (child.kind === 'iteration') current.failedIterations += 1; }
+      if (child.failed) current.failed = true;
+      if (!child.timed) current.timed = false;
+      if (child.end !== null && (current.end === null || child.end > current.end)) current.end = child.end;
+    }
+    if (current.kind === 'iteration' && current.timed && current.end !== null) {
+      current.span = Math.max(0, Number(timestampTicks(current.end) - timestampTicks(current.start)) / 1e7);
     }
   }
-  return { root, unplaced, owners, isStart, nodes, failedIterations: nodes.some(child => child.kind === 'iteration' && child.failed) };
+  return { root, unplaced, owners, isStart, nodes, places,
+    failedIterations: nodes.some(child => child.kind === 'iteration' && child.failed) };
 }
 
 // The one observation a node may show as its own, or null. The head of a box shows only a row that its paths prove to be the
@@ -124,18 +142,38 @@ function ownObservation(current) {
 // Loops and their iterations start closed, and once all is collapsed so does everything but the packages at the top.
 const startsOpen = (current, collapsed) => current.kind === 'step' && current.iterations === 0 && (current.top || !collapsed);
 
+// What the user opened or closed holds for a step in every iteration of the loops around it, so that it does not change with
+// the iteration on view; an iteration has a state of its own.
+export const stateKey = key => key.replace(/\[\d+\](?=\\)/g, '');
+
+// The key of a row that shows one of several observations of its place.
+export const leafKey = (tree, observation) => tree.isStart(observation)
+  ? `!${observation.observation_id}` : `#${observation.statistics_id}`;
+
+// With this many iterations on offer a loop shows one of them at a time; fewer are listed.
+export const leastDial = 3;
+// Which one: the choice of the user (a key, or null for the newest, whichever that is), else the first with a failure, else
+// the last. Where only the failed ones are on offer there is no newest to follow.
+export function choose(passes, choice, failedOnly) {
+  const index = choice ? passes.findIndex(({ key }) => key === choice) : -1;
+  if (index >= 0) return index;
+  const failure = choice === null && !failedOnly ? -1 : passes.findIndex(({ failed }) => failed);
+  return failure < 0 ? passes.length - 1 : failure;
+}
+
 // The diagram on view: a box for each package (and for the unplaced observations), its rows top to bottom, its first row
 // the package itself. A package called from a row is a box of its own in `boxes`, joined to that row and on view whenever
 // the row is: a row opens and closes only the rows beneath it in its own box, `steps` of them steps. `open` holds the user's
-// own choices by key and wins over the initial state; `failedOnly` leaves out the iterations without a failure. Observations
-// that a node cannot show as its own are rows beneath it.
-export function diagram(tree, { open = new Map(), failedOnly = false, collapsed = false } = {}) {
+// own choices by `stateKey` and wins over the initial state; `failedOnly` leaves out the iterations without a failure. Observations
+// that a node cannot show as its own are rows beneath it. An open loop with many iterations has a `dial`, the iterations on
+// offer and the `index` of the one on view (`chosen` holds the choices by the key of the loop): what that one holds stands
+// directly beneath the loop, after the loop's own rows, and names it as its `iteration`.
+export function diagram(tree, { open = new Map(), chosen = new Map(), failedOnly = false, collapsed = false } = {}) {
   const branch = current => ({ key: current.key, node: current, observation: ownObservation(current) });
-  const leaf = (current, observation) => ({ key: tree.isStart(observation) ? `!${observation.observation_id}`
-    : `#${observation.statistics_id}`, node: current, observation, leaf: true });
+  const leaf = (current, observation) => ({ key: leafKey(tree, observation), node: current, observation, leaf: true });
   const beneath = ({ leaf: last, unplaced, node: current }) => last ? [] : unplaced ? unplaced.map(item => leaf(null, item))
     : [...(ownObservation(current) ? [] : recorded(current).map(item => leaf(current, item))),
-      ...current.children.filter(child => !failedOnly || child.kind !== 'iteration' || child.failed).map(branch)];
+      ...current.children.filter(child => child.kind !== 'iteration').map(branch)];
   const box = (head, from) => ({ key: head.key, from, rows: [], boxes: [],
     pending: [Object.assign(head, { level: 1, parent: from, position: 1, size: 1 })] });
   const roots = [...tree.root.children.map(branch), ...(tree.unplaced.length
@@ -143,15 +181,23 @@ export function diagram(tree, { open = new Map(), failedOnly = false, collapsed 
   const boxes = [...roots];
   for (const current of boxes) {
     while (current.pending.length) {
-      const row = current.pending.pop(), children = beneath(row);
-      const own = children.filter(child => child.leaf || !child.node.packages.size);
-      current.rows.push(row);
-      row.steps = own.filter(child => !child.leaf && child.node.kind === 'step').length;
-      row.expandable = own.length > 0;
-      row.expanded = row.expandable && (open.get(row.key) ?? (row.node !== null && startsOpen(row.node, collapsed)));
+      const row = current.pending.pop(), children = beneath(row), place = row.leaf ? null : row.node;
+      const inBox = child => child.leaf || !child.node.packages.size;
+      const passes = !place ? [] : failedOnly ? place.failedPasses : place.passes;
+      row.steps = children.filter(child => inBox(child) && !child.leaf).length;
+      row.expandable = passes.length > 0 || children.some(inBox);
+      row.expanded = row.expandable && (open.get(stateKey(row.key)) ?? (row.node !== null && startsOpen(row.node, collapsed)));
       // Closed by the user or by collapsing all, not from the start.
       row.collapsed = row.expandable && !row.expanded && row.node !== null
         && (startsOpen(row.node, false) || failedOnly && row.node.failed);
+      if (passes.length < leastDial) children.push(...passes.map(branch));
+      else if (row.expanded) {
+        const index = choose(passes, chosen.get(row.key), failedOnly), iteration = passes[index];
+        row.dial = { passes, index };
+        children.push(...beneath(branch(iteration)).map(child => Object.assign(child, { iteration })));
+      }
+      const own = children.filter(inBox);
+      current.rows.push(row);
       if (row.expanded) {
         own.forEach((child, index) => {
           Object.assign(child, { level: row.level + 1, parent: row.key, position: index + 1, size: own.length });

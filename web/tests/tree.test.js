@@ -252,3 +252,54 @@ test('a path of thousands of levels neither fails nor slows', () => {
   assert.equal(visibleRows(tree).length, 5000);
   assert.equal(tree.root.failed, true);
 });
+
+// The rows of a tree with an open loop of `count` iterations, those in `bad` failed, and what its dial shows.
+const looped = (count, bad = [], extra = []) => buildTree([...Array.from({ length: count }, (_, at) =>
+  row(`\\P\\L[${at + 1}]\\T`, bad.includes(at + 1) ? { result: failed } : {})), ...extra]);
+const dialOf = (tree, options = {}) => {
+  const rows = visibleRows(tree, { open: new Map([['\\P\\L', true]]), ...options }), { dial } = rows.find(item => item.key === '\\P\\L');
+  return { rows, dial, name: dial?.passes[dial.index].name };
+};
+
+test('from three iterations on an open loop shows one of them: the first failure, else the newest', () => {
+  assert.equal(dialOf(looped(2)).dial, undefined);
+  assert.deepEqual(dialOf(looped(2)).rows.map(item => item.key), ['\\P', '\\P\\L', '\\P\\L[1]', '\\P\\L[2]']);
+  assert.deepEqual([dialOf(looped(3)).name, dialOf(looped(5, [2, 4])).name], ['3', '2']);
+  assert.equal(visibleRows(looped(3))[1].dial, undefined, 'a closed loop has none');
+  const { rows } = dialOf(looped(3));
+  assert.deepEqual(rows.map(item => [item.key, item.level, item.parent, item.position, item.size, item.iteration?.name]),
+    [['\\P', 1, null, 1, 1, undefined], ['\\P\\L', 2, '\\P', 1, 1, undefined], ['\\P\\L[3]\\T', 3, '\\P\\L', 1, 1, '3']]);
+});
+
+test('the choice of an iteration wins while it is there; null follows the newest, but not among failures alone', () => {
+  const pick = (tree, choice, options) => dialOf(tree, { chosen: new Map([['\\P\\L', choice]]), ...options }).name;
+  assert.equal(pick(looped(5, [2]), '\\P\\L[4]'), '4');
+  assert.equal(pick(looped(5, [2]), null), '5');
+  assert.equal(pick(looped(3, [2]), '\\P\\L[4]'), '2', 'one that is gone leaves the first failure');
+  assert.equal(pick(looped(9, [2, 4, 6]), '\\P\\L[4]', { failedOnly: true }), '4');
+  for (const choice of [null, '\\P\\L[3]']) assert.equal(pick(looped(9, [2, 4, 6]), choice, { failedOnly: true }), '2');
+  assert.deepEqual(dialOf(looped(9, [2, 4, 6]), { failedOnly: true }).dial.passes.map(pass => pass.name), ['2', '4', '6']);
+  assert.equal(dialOf(looped(9, [2, 4]), { failedOnly: true }).dial, undefined, 'two failures are listed');
+});
+
+test('the rows of a loop itself stand above those of its iteration and share their count', () => {
+  const own = [row('\\P\\L'), row('\\P\\L')], { rows } = dialOf(looped(3, [], [...own, row('\\P\\L[3]')]));
+  assert.deepEqual(rows.slice(2).map(item => [item.observation === null ? item.key : item.observation.execution_path, item.position, item.size, item.iteration?.name]),
+    [['\\P\\L', 1, 4, undefined], ['\\P\\L', 2, 4, undefined], ['\\P\\L[3]', 3, 4, '3'], ['\\P\\L[3]\\T', 4, 4, '3']]);
+  assert.equal(rows[1].steps, 0, 'the steps of an iteration are not those of the loop');
+});
+
+test('a package that an iteration calls without a step is joined to the loop, while the loop is open', () => {
+  const tree = buildTree([1, 2, 3].map(n => step(`\\P\\L[${n}]\\Child`, '\\Package', 'Child')));
+  assert.equal(diagram(tree)[0].boxes.length, 0);
+  const [box] = diagram(tree, { open: new Map([['\\P\\L', true]]) })[0].boxes;
+  assert.deepEqual([box.key, box.from, box.rows[0].iteration.name], ['\\P\\L[3]\\Child', '\\P\\L', '3']);
+});
+
+test('the span of an iteration runs from its first start to its last end, and is unknown where a time is missing or an end comes first', () => {
+  const timed = (path, start, end) => row(path, { started_at: time(start), ended_at: end === null ? null : time(end),
+    duration_seconds: end === null || end < start ? null : end - start });
+  const tree = buildTree([timed('\\P\\L[4]\\A', 8, 7), timed('\\P\\L[4]\\B', 7, 9), timed('\\P\\L[1]\\A', 1, 3), timed('\\P\\L[1]\\Box\\B', 2, 7), timed('\\P\\L[2]\\A', 4, 4),
+    timed('\\P\\L[3]\\A', 5, 6), timed('\\P\\L[3]\\B', 5, null)]);
+  assert.deepEqual(tree.root.children[0].children[0].passes.map(pass => pass.span), [6, 0, null, null]);
+});

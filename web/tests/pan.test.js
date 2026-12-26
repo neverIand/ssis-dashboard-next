@@ -42,6 +42,18 @@ test('a press that barely moves stays a click; other buttons, touch and the scro
   assert.deepEqual(at(), [100, 50]);
 });
 
+test('a press within data-no-pan is left to what stands there', t => {
+  const { node, at } = region(t);
+  for (const [inside, end] of [[true, [100, 50]], [false, [150, 50]]]) {
+    for (const [name, clientX] of [['pointerdown', 200], ['pointermove', 150]]) {
+      const event = Object.assign(new Event(name), { button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', clientX, clientY: 200 });
+      Object.defineProperty(event, 'target', { value: { closest: selector => inside && selector === '[data-no-pan]' ? {} : null } });
+      node.dispatchEvent(event);
+    }
+    assert.deepEqual(at(), end);
+  }
+});
+
 test('a button released outside the region ends the drag, before it began or not', t => {
   const { node, captured, send, at } = region(t);
   send('pointerdown'); send('pointermove', { clientX: 100, buttons: 0 }); send('pointermove', { clientX: 50 });
