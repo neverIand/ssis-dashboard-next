@@ -1,9 +1,11 @@
-"""Synthetic Overview for the README screenshots: no SQL Server, a fictional catalog and server name.
+"""Synthetic Overview and one execution's Tree tab for the README screenshots: no SQL Server, a fictional
+catalog and server name.
 
-Replaces the API layer's Overview data functions with deterministic in-memory executions (seeded, timed
-relative to now), so the real Flask shell, HTML and packaged browser assets are shown. Only the Overview
-works; other screens fail. pyodbc is always replaced by a stub whose connect() raises, so no route can
-reach a database. It binds a free loopback port and prints `listening PORT`. Run with the assets built:
+Replaces the API layer's data functions for these two with deterministic in-memory executions (seeded, timed
+relative to now), so the real Flask shell, HTML and packaged browser assets are shown. The execution of the
+Tree tab (TREE_ID) is not listed on the Overview. Other screens and tabs fail. pyodbc is always replaced by a
+stub whose connect() raises, so no route can reach a database. It binds a free loopback port and prints
+`listening PORT`. Run with the assets built:
     python -B .claude/skills/version-bump/preview.py
 """
 
@@ -108,7 +110,8 @@ def page(rows, values, *, default_sort, default_direction, extra=None, keymap=No
         v = key(r)
         if isinstance(v, dict):
             v = v.get('code', v.get('name'))
-        return (v is None, v if v is not None else 0)
+        row_id = next((r[name] for name in ('statistics_id', 'observation_id') if name in r), 0)
+        return (v is None, v if v is not None else 0, int(row_id))  # equal values go by ID, in the same direction
     rows = sorted(rows, key=sort_key, reverse=(direction == 'desc'))
     offset = int(values['cursor'][1:]) if values.get('cursor', '').startswith('o') else 0
     chunk = rows[offset:offset + limit]
@@ -196,6 +199,90 @@ def estimate_for(row):
             'ended_at': ts(end)}
 
 
+# The execution of the Tree tab: a parent package that calls others, with a loop in which one iteration fails.
+# It is made after all others and older than the Overview's range, so the Overview's rows stay as they are.
+TREE_ID, TREE_START = '47999', NOW.replace(hour=2, minute=0, second=4) - timedelta(days=21)
+
+
+def tree_observations():
+    """Executables in the order they end, and the package starts among them."""
+    rows, starts, ids, clock = [], [], {}, [TREE_START]
+
+    def add(path, own, package, begin, code):
+        executable_id = ids.setdefault((package, *own), str(1 + len(ids)))  # a step keeps its ID in every iteration
+        rows.append({'statistics_id': str(700001 + len(rows)), 'execution_id': TREE_ID, 'executable_id': executable_id,
+                     'package_name': f'{package}.dtsx', 'package_path': '\\'.join(['\\Package', *own]), 'execution_path': path,
+                     'name': path.rsplit('\\', 1)[1], 'started_at': ts(begin), 'ended_at': ts(clock[0]),
+                     'duration_seconds': (clock[0] - begin).total_seconds(), 'result': wire.executable_result(code)})
+
+    def step(path, own, package, seconds, code=0):
+        begin = clock[0]
+        clock[0] += timedelta(seconds=seconds)
+        add(f'{path}\\{own[-1]}', own, package, begin, code)
+
+    def call(path, own, package, child, steps):
+        begin, inside = clock[0], f'{path}\\{own[-1]}\\{child}'
+        for name, seconds in steps:
+            step(inside, [name], child, seconds)
+        add(inside, [], child, begin, 0)
+        add(f'{path}\\{own[-1]}', own, package, begin, 0)
+        starts.append({'observation_id': str(900001 + len(starts)), 'execution_id': TREE_ID, 'package_name': f'{child}.dtsx',
+                       'package_path': '\\Package', 'execution_path': inside, 'source_name': child, 'source_type': 30,
+                       'started_at': ts(begin), 'ended_at': ts(clock[0]),
+                       'duration_seconds': (clock[0] - begin).total_seconds(), 'state': 'complete'})
+
+    times = random.Random(3)
+    step('\\Master', ['Truncate staging'], 'Master', 2)
+    call('\\Master', ['Run LoadJournals'], 'Master', 'LoadJournals',
+         [('Extract journals', 48), ('Look up accounts', 11), ('Merge into ledger', 26)])
+    loop = clock[0]
+    for n in range(1, 25):
+        at, bad = f'\\Master\\Load each day[{n}]', n == 17
+        step(at, ['Load each day', 'Extract rates'], 'Master', times.randint(4, 16))
+        step(at, ['Load each day', 'Update balances'], 'Master', times.randint(3, 22), int(bad))
+    add('\\Master\\Load each day', ['Load each day'], 'Master', loop, 1)
+    call('\\Master', ['Run PostBalances'], 'Master', 'PostBalances',
+         [('Lock period', 1), ('Post balances', 37), ('Refresh reports', 14)])
+    add('\\Master', [], 'Master', TREE_START, 1)
+    return rows, starts
+
+
+TREE_ROWS, TREE_STARTS = tree_observations()
+TREE_EXECUTION = {
+    'execution_id': TREE_ID, 'folder_name': 'Finance', 'project_name': 'GeneralLedger', 'package_name': 'Master.dtsx',
+    'project_lsn': '212', 'environment': {'folder_name': 'Finance', 'name': 'PROD'},
+    'status': {'code': 4, 'name': STATUS[4]}, 'logging_level': {'code': 1, 'name': 'basic'},
+    'created_at': ts(TREE_START - timedelta(seconds=4)), 'started_at': ts(TREE_START), 'ended_at': TREE_ROWS[-1]['ended_at'],
+    'duration_seconds': TREE_ROWS[-1]['duration_seconds'], 'elapsed_seconds': TREE_ROWS[-1]['duration_seconds'],
+    'warning_count': 0, 'error_count': 1,
+    'event_counts': {'all': 214, 'errors': 1, 'warnings': 0, 'duplicate_warnings': 0, 'memory_warnings': 0},
+    'estimate': None,
+}
+
+
+def of_tree(id):
+    if id != TREE_ID:
+        raise RuntimeError(f'The synthetic preview has no execution {id}.')
+
+
+def fake_detail(id, config, estimate_cache=None):
+    of_tree(id)
+    return TREE_EXECUTION
+
+
+def fake_executables(id, values, config):
+    of_tree(id)
+    return page(TREE_ROWS, values, default_sort='started_at', default_direction='asc',
+                extra={'availability': 'available', 'upper_id': TREE_ROWS[-1]['statistics_id']})
+
+
+def fake_children(id, values, config):
+    of_tree(id)
+    return page(TREE_STARTS, values, default_sort='started_at', default_direction='asc',
+                extra={'availability': 'available', 'has_unidentified_starts': False,
+                       'upper_id': TREE_STARTS[-1]['observation_id']})
+
+
 def fake_query(name, *a, **k):
     if name == 'api-server.sql':
         return {'server_name': 'OFFICE-SQL01\\SSIS'}
@@ -206,6 +293,7 @@ def fake_query(name, *a, **k):
 
 api.execution_page, api.execution_summary, api.execution_timeline = fake_execution_page, fake_summary, fake_timeline
 api.navigation_page, api.execute_query = fake_navigation, fake_query
+api.execution_detail, api.executable_page, api.child_page = fake_detail, fake_executables, fake_children
 
 app = create_app({'API_EVENTS_ENABLED': True, 'API_VALUES_ENABLED': True, 'API_OVERRIDE_VALUES_ENABLED': True,
                   'API_ACTIVE_ESTIMATES_ENABLED': True, 'TRUSTED_HOSTS': ['localhost', '127.0.0.1']})

@@ -1,13 +1,13 @@
-// README Overview screenshots, light and dark, from the synthetic preview (preview.py): 1280x800, scrollbars
-// hidden, prefers-color-scheme and reduced motion emulated over the Chrome DevTools Protocol (Chrome's
-// --force-dark-mode does not change prefers-color-scheme in headless screenshots). Fails unless the header shows
-// dashboard/version.py's version, execution rows load, nothing overflows sideways and no script or console error
-// occurs, from load until both tabs are closed. Every step has a deadline. On every exit path, Ctrl+C and termination
-// signals included, the preview and Chrome (whole process trees) are stopped, and the run fails unless no Chrome process
-// with the run's profile remains, the preview's port is closed and the profile is removed.
+// README screenshots of the Overview and an execution's Tree tab, light and dark, from the synthetic preview
+// (preview.py): 1280 px wide, scrollbars hidden, prefers-color-scheme and reduced motion emulated over the Chrome DevTools
+// Protocol (Chrome's --force-dark-mode does not change prefers-color-scheme in headless screenshots). Fails unless the
+// header shows dashboard/version.py's version, the page's data loads, nothing overflows sideways and no script or console
+// error occurs, from load until all tabs are closed. Every step has a deadline. On every exit path, Ctrl+C and
+// termination signals included, the preview and Chrome (whole process trees) are stopped, and the run fails unless no
+// Chrome process with the run's profile remains, the preview's port is closed and the profile is removed.
 //   node .claude/skills/version-bump/screenshots.mjs OUTDIR [--python PATH] [--chrome PATH] [--cancel-after MS]
-// Writes OUTDIR/overview-light.png and OUTDIR/overview-dark.png only when both pass; copying them to docs/images is left
-// to the caller. --cancel-after raises SIGINT in the script after MS milliseconds, to test cancellation.
+// Writes OUTDIR/{overview,tree}-{light,dark}.png only when all pass; copying them to docs/images is left to the caller.
+// --cancel-after raises SIGINT in the script after MS milliseconds, to test cancellation.
 import { spawn, spawnSync } from 'node:child_process';
 import { connect } from 'node:net';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -199,42 +199,71 @@ try {
     }), 15000, method).finally(() => pending.delete(id));
   };
 
-  const shots = [];
-  for (const scheme of ['light', 'dark']) {
-    const { targetId } = await call('Target.createTarget', { url: 'about:blank' });
-    const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true });
-    const tab = (method, params) => call(method, params, sessionId);
-    await tab('Runtime.enable');
-    await tab('Log.enable');
-    await tab('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-    await tab('Emulation.setScrollbarsHidden', { hidden: true });
-    await tab('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme },
-      { name: 'prefers-reduced-motion', value: 'reduce' }] });
-    await tab('Page.navigate', { url });
-    const read = async () => (await tab('Runtime.evaluate', { returnByValue: true, expression: `({
-      brand: document.querySelector('.brand')?.textContent.replace(/\\s+/g, ' ').trim() ?? '',
-      status: document.querySelector('[data-executions-status]')?.textContent ?? '',
+  // Each page: its state as read in the page, when that state is loaded, complete and idle, and what the log says of it.
+  const pages = [{
+    name: 'overview', url, height: 800,
+    read: `({ status: document.querySelector('[data-executions-status]')?.textContent ?? '',
       rows: document.querySelectorAll('[data-execution-table] tbody tr[data-execution-id]').length,
       busy: [document.querySelector('[data-execution-table]')?.getAttribute('aria-busy'),
         document.querySelector('[data-summary]')?.getAttribute('aria-busy'),
         document.querySelector('[data-overview-refresh]')?.getAttribute('data-refreshing'),
         document.querySelector('[data-overview-refresh]')?.getAttribute('aria-disabled')].join(),
       counts: [...document.querySelectorAll('[data-count]')].map(node => node.getAttribute('data-empty')).join(),
-      timelineOpen: document.querySelector('[data-timeline-panel]')?.hidden === false,
+      timelineOpen: document.querySelector('[data-timeline-panel]')?.hidden === false })`,
+    // Execution rows with the plain "Page N · M rows" status (a stale page, a failed summary or loading add text to it),
+    // the table, counts and refresh not busy, all five counts shown, and the timeline closed.
+    ready: state => state.rows > 0 && /^Page [\d,.\u00a0\u202f]+ · [\d,.\u00a0\u202f]+ rows?$/.test(state.status)
+      && state.busy === 'false,false,false,false' && state.counts === 'false,false,false,false,false' && !state.timelineOpen,
+  }, {
+    name: 'tree', url: `${url}executions/47999#tree`, height: 980, // TREE_ID in preview.py; the whole diagram fits
+    // Loops start closed: reading opens the one loop, which then shows its dial at the failed iteration.
+    read: `(() => {
+      const panel = document.querySelector('[data-tree-panel]'), scroll = panel?.querySelector('[data-tree-scroll]');
+      const rows = [...panel?.querySelectorAll('[data-tree-row]') ?? []], name = row => row.querySelector('.tree-label').textContent;
+      const loop = rows.find(row => name(row) === 'Load each day'), frame = scroll?.getBoundingClientRect();
+      if (loop?.getAttribute('aria-expanded') === 'false') loop.querySelector('.tree-toggle').click();
+      return { status: panel?.querySelector('[data-tree-status]')?.textContent ?? '',
+        shown: panel?.hidden === false, whole: panel?.querySelector('[data-tree-partial]')?.hidden,
+        busy: [document.querySelector('[data-execution-detail]')?.getAttribute('aria-busy'), scroll?.getAttribute('aria-busy')].join(),
+        steps: rows.map(row => name(row) + '=' + row.querySelector('.tree-result').dataset.result).join(', '),
+        loop: loop?.querySelector('.tree-toggle').textContent, dial: panel?.querySelector('.dial-readout')?.textContent,
+        fits: Boolean(frame) && scroll.scrollWidth <= scroll.clientWidth && scroll.scrollHeight <= scroll.clientHeight
+          && frame.top >= 0 && frame.left >= 0 && frame.bottom <= innerHeight && frame.right <= innerWidth };
+    })()`,
+    // Exactly what preview.py records, all of it in view: the plain row count (loading, a failure or missing package starts
+    // add text to it), no note on partial data, every step with its result (0 success, 1 failure), and the loop with its
+    // dial at the one failed iteration.
+    ready: state => state.shown && state.status === '61 rows' && state.whole && state.busy === 'false,false' && state.fits
+      && state.loop === '24 iterations · 1 failed' && state.dial === '17of 24' && state.steps === 'Master.dtsx=1, '
+        + 'Truncate staging=0, Run LoadJournals=0, Load each day=1, Extract rates=0, Update balances=1, Run PostBalances=0, '
+        + 'LoadJournals.dtsx=0, Extract journals=0, Look up accounts=0, Merge into ledger=0, '
+        + 'PostBalances.dtsx=0, Lock period=0, Post balances=0, Refresh reports=0',
+  }];
+  const shots = [];
+  for (const { name, url: address, height, read: expression, ready } of pages) for (const scheme of ['light', 'dark']) {
+    const shot = `${name}-${scheme}`;
+    const { targetId } = await call('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true });
+    const tab = (method, params) => call(method, params, sessionId);
+    await tab('Runtime.enable');
+    await tab('Log.enable');
+    await tab('Emulation.setDeviceMetricsOverride', { width: 1280, height, deviceScaleFactor: 1, mobile: false });
+    await tab('Emulation.setScrollbarsHidden', { hidden: true });
+    await tab('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme },
+      { name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await tab('Page.navigate', { url: address });
+    const read = async () => (await tab('Runtime.evaluate', { returnByValue: true, expression: `({ ...${expression},
+      brand: document.querySelector('.brand')?.textContent.replace(/\\s+/g, ' ').trim() ?? '',
       dark: matchMedia('(prefers-color-scheme: dark)').matches,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth })` })).result.value;
-    // Loaded, complete and idle: execution rows with the plain "Page N · M rows" status (a stale page, a failed summary
-    // or loading add text to it), the table, counts and refresh not busy, all five counts shown, and the timeline closed.
-    const ready = state => state.rows > 0 && /^Page [\d,.\u00a0\u202f]+ · [\d,.\u00a0\u202f]+ rows?$/.test(state.status)
-      && state.busy === 'false,false,false,false' && state.counts === 'false,false,false,false,false' && !state.timelineOpen;
     let state;
     for (const until = Date.now() + 15000; ;) {
       state = await read();
-      if (ready(state)) break;
-      if (Date.now() > until) throw new Error(`${scheme}: the Overview did not settle within 15 s (${JSON.stringify(state)})`);
+      if (state && ready(state)) break; // no value while the new document is not there yet
+      if (Date.now() > until) throw new Error(`${shot}: the page did not settle within 15 s (${JSON.stringify(state)}) ${problems}`);
       await sleep(200);
     }
-    await sleep(800); // fonts and the last paint after the rows arrive
+    await sleep(800); // fonts and the last paint after the data arrives
     state = await read();
     const failed = [
       !state.brand.includes(`v${version}`) && `header shows "${state.brand}", not v${version}`,
@@ -243,21 +272,21 @@ try {
       state.overflow > 0 && `page overflows sideways by ${state.overflow} px`,
       ...problems.splice(0),
     ].filter(Boolean);
-    if (failed.length) throw new Error(`${scheme}: ${failed.join('; ')}`);
+    if (failed.length) throw new Error(`${shot}: ${failed.join('; ')}`);
     const { data } = await tab('Page.captureScreenshot', { format: 'png' });
     await sleep(300);
     await call('Target.closeTarget', { targetId });
-    if (problems.length) throw new Error(`${scheme}, after the capture: ${problems.join('; ')}`);
-    shots.push([scheme, Buffer.from(data, 'base64'), `${state.brand} | ${state.status}`]);
+    if (problems.length) throw new Error(`${shot}, after the capture: ${problems.join('; ')}`);
+    shots.push([shot, Buffer.from(data, 'base64'), `${state.brand} | ${state.status}`]);
   }
   // A late error from the last tab still fails the run.
   await sleep(500);
   if (problems.length) throw new Error(`after closing the tabs: ${problems.join('; ')}`);
-  // Written only once both pictures passed, so a failed run leaves no picture to copy.
-  for (const [scheme, png, summary] of shots) {
+  // Written only once all pictures passed, so a failed run leaves no picture to copy.
+  for (const [shot, png, summary] of shots) {
     if (closing) throw new Error('Cancelled');
-    await writeFile(resolve(out, `overview-${scheme}.png`), png);
-    console.log(`${scheme}: ${summary} -> ${resolve(out, `overview-${scheme}.png`)}`);
+    await writeFile(resolve(out, `${shot}.png`), png);
+    console.log(`${shot}: ${summary} -> ${resolve(out, `${shot}.png`)}`);
   }
 } catch (error) {
   failure = error;

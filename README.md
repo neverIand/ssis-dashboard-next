@@ -16,9 +16,15 @@ It continues the original [SSIS Dashboard](https://github.com/yorek/ssis-dashboa
 
 * **Overview** (`/app/`): executions filtered by folder, project, package, status and creation time, with summary counts, sortable pages, a timeline and automatic refresh.
 * **Execution detail**: executables, package calls, events with search, parameters and overrides, and the same package's other runs. Events, parameters and overrides are off until [enabled](docs/installation.md#configure); override values need a separate setting, and values SSIS marks sensitive are always redacted.
+* **Execution tree**: the packages and steps of an execution as a diagram, with each iteration of a loop; a local `.dtsx` file can be opened as a diagram in the browser.
 * **Package history**: runs of a package by exact name or pattern, with duration estimates and a duration chart.
 * **Live updates**: optional, on the local development server; pages otherwise refresh by polling.
 * **REST API** (`/api/v1/`): read-only, typed and paged; see the [API contract](docs/API_CONTRACT.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tree-dark.png">
+  <img src="docs/images/tree-light.png" alt="Tree tab of a sample execution with a failed iteration in a loop">
+</picture>
 
 [Using the dashboard](docs/usage.md) describes the screens.
 

@@ -1,6 +1,6 @@
 ---
 name: version-bump
-description: Release a new version of the dashboard. Set it in every place the code, contract and README state it, retake the README Overview screenshots (light and dark), record it in PROGRESS and the roadmap, commit, tag the commit, and on the user's word push it and create the GitHub release. Only when the user asks to bump or release a version.
+description: Release a new version of the dashboard. Set it in every place the code, contract and README state it, retake the README screenshots (Overview and Tree tab, light and dark), record it in PROGRESS and the roadmap, commit, tag the commit, and on the user's word push it and create the GitHub release. Only when the user asks to bump or release a version.
 disable-model-invocation: true
 ---
 
@@ -41,23 +41,24 @@ The version is `X.Y.Z (stage)` in `dashboard/version.py`, for example `0.7.1 (al
 
 ## 2. Retake the README screenshots
 
-The README shows `docs/images/overview-light.png` and `overview-dark.png`. They show the header's version and the current Overview, so every bump retakes them.
+The README shows four pictures in `docs/images/`: `overview-light.png`, `overview-dark.png`, `tree-light.png` and `tree-dark.png`. They show the header's version and the current Overview and Tree tab, so every bump retakes them all.
 
 - Build the packaged assets first, because the preview serves them: `npm --prefix web run build`.
 - `node .claude/skills/version-bump/screenshots.mjs <run>/shots`. It starts `preview.py`, which binds a free loopback port and reports it, and drives headless Chrome over the DevTools Protocol with a fresh profile:
-  - the preview shows a seeded synthetic Overview, with a fictional catalog and server name; its `pyodbc` is a stub whose `connect` raises, so no route can reach a database;
-  - each picture is 1280×800, with scrollbars hidden and the colour scheme and reduced motion emulated;
+  - the preview shows a seeded synthetic Overview and the Tree tab of one synthetic execution (packages that call others, and a loop with a failed iteration), with a fictional catalog and server name; its `pyodbc` is a stub whose `connect` raises, so no route can reach a database;
+  - the Overview is taken at 1280×800 and the Tree tab at 1280×980, so that its whole diagram fits, with scrollbars hidden and the colour scheme and reduced motion emulated;
   - every step has a deadline. On every exit path, Ctrl+C included, it starts nothing new, waits for anything still starting, and stops both process trees. It then checks that no Chrome process with the run's profile remains (rechecking after stopping any it finds) and that the preview's port refuses connections, and removes the profile. If any of that can't be confirmed, the run fails and says what remains, and Node exits even if a process would not stop.
 
   It fails if any of these goes wrong:
   - the header does not show `v` plus the new version;
   - within 15 seconds the Overview is not settled and complete: execution rows with the plain `Page N · M rows` status, the table, counts and refresh not busy, all five counts shown, and the timeline closed (a stale page, a failed or loading summary, or a running refresh all fail);
-  - the page overflows sideways;
-  - a script, console or browser error occurs before both tabs are closed.
+  - within 15 seconds the Tree tab is not settled and complete: exactly the 61 rows, steps and results that `preview.py` records, no note on partial data, nothing busy, the loop open with its dial at the failed iteration, and the whole diagram inside the picture;
+  - a page overflows sideways;
+  - a script, console or browser error occurs before all tabs are closed.
 
-  The pictures are written only when both pass. `--cancel-after MS` simulates Ctrl+C, to test cancellation.
-- **Look at both images** (Read them) before copying them. Check that the header shows the version, the Overview is the current design, and nothing real appears: no host, catalog, user or path from this machine or the office. Then copy them over `docs/images/`.
-- If the Overview's data functions or the screenshot frame changed in a way the preview no longer covers, fix `preview.py` first and say so in the record.
+  The pictures are written only when all pass. `--cancel-after MS` simulates Ctrl+C, to test cancellation.
+- **Look at all four images** (Read them) before copying them. Check that the header shows the version, the Overview and the Tree tab are the current design, and nothing real appears: no host, catalog, user or path from this machine or the office. Then copy them over `docs/images/`.
+- If the data functions of the Overview or the Tree tab, or the screenshot frame, changed in a way the preview no longer covers, fix `preview.py` first and say so in the record.
 
 ## 3. Check
 
@@ -72,7 +73,7 @@ If any fail, fix them before committing.
 
 ## 4. Commit and tag
 
-- Commit only the bump: the edited places, the PROGRESS and roadmap lines, any other current-version statements, and the two images. The message is `Bump to X.Y.Z for <what the release marks>`, with the commit trailer.
+- Commit only the bump: the edited places, the PROGRESS and roadmap lines, any other current-version statements, and the four images. The message is `Bump to X.Y.Z for <what the release marks>`, with the commit trailer.
 - No Codex review is needed for the bump itself. If this run changed `bump.py`, `screenshots.mjs` or `preview.py`, those changes go through the usual Sol review in a separate commit first.
 - Tag that commit: `git tag -a X.Y.Z -m "X.Y.Z (stage)" <commit>`.
 - Keep `<run>/.active` until section 5 is finished or the user defers publishing.
