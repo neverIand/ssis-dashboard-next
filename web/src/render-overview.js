@@ -117,11 +117,12 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
     return [node, action];
   });
 
-  function empty(message) {
+  function empty(message, failed = false) {
     rows.clear();
     const row = element('tr');
     const cell = element('td', message, 'empty-state');
     cell.colSpan = 9;
+    if (failed) cell.dataset.error = '';
     row.append(cell);
     body.replaceChildren(row);
   }
@@ -268,8 +269,9 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
         state.operation === 'refresh' && !state.pageStale && renderedPage !== null);
       widths.after(page.data.length > 0);
     } else if (!page) {
-      empty(state.phase === 'loading-list' ? 'Loading executions…'
-        : state.phase === 'list-error' ? 'Executions could not be loaded.' : 'No data loaded.');
+      const listFailed = state.phase === 'list-error';
+      empty(listFailed ? errorLabel(state.error)
+        : state.phase === 'loading-list' ? 'Loading executions…' : 'No data loaded.', listFailed);
       widths.after(false);
     }
     renderedPage = page;
@@ -281,15 +283,15 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
     const observed = pageTime ? `Observed ${pageTime}` : '';
     const failed = error ? `${state.errorPart ?? 'Executions'} unavailable` : '';
     listStatus.title = [observed, error, previousCounts].filter(Boolean).join(' · ');
-    // With rows still shown, a failure is named briefly and its message and request ID are in the title; with none,
-    // it is stated in full and wraps, so the request ID can be selected.
-    const rows = page?.data.length > 0;
-    listStatus.textContent = error && rows
+    // A failure is named briefly beside the controls: its message and request ID are in the title and, without a page, in
+    // the table. A page without rows says so there, so then the status states it in full and wraps.
+    const inFull = error !== '' && page?.data.length === 0;
+    listStatus.textContent = error && !inFull
       ? [`⚠ ${failed}.`, previousResults, previousCounts, pageDetails].filter(Boolean).join(' ')
       : error ? [error, previousCounts, pageDetails].filter(Boolean).join(' ')
       : state.pageStale ? pageDetails
       : state.phase === 'loading-list' ? 'Loading executions…' : pageDetails || 'No selection';
-    if (error && !rows) listStatus.dataset.error = ''; else delete listStatus.dataset.error;
+    if (inFull) listStatus.dataset.error = ''; else delete listStatus.dataset.error;
     const countsTime = state.summaryStale && state.summary ? display.timestamp(state.summary.meta.generated_at) : '';
     const chartError = state.timeline.open && state.timeline.error ? errorLabel(state.timeline.error) : '';
     const details = [observed, countsTime && countsTime !== pageTime ? `Counts observed ${countsTime}` : '',

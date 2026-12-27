@@ -78,7 +78,8 @@ test('a held Overview table that overflows under the row of a failed move lets t
   headers.natural([250, 100, 50]);
   dom.get('executions-next').dispatchEvent(new Event('click'));
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(dom.body.textContent, 'Executions could not be loaded.', 'the failed move cleared the rows');
+  assert.equal(dom.body.children.length, 1, 'the failed move cleared the rows');
+  assert.equal(dom.body.children[0].children[0].dataset.error, '');
   assert.deepEqual(headers.held(), ['', '', ''], 'released under the error row');
 });
 
@@ -355,8 +356,8 @@ test('transient refresh errors retain and label existing DOM; denial removes it 
 });
 
 for (const resource of ['executions', 'metrics/summary']) {
-  // With rows shown (a summary failure) the toolbar names the failure briefly; with none it states it in full.
-  test(`first ${resource} failure has a short header and an inline error`, async t => {
+  // The toolbar names the failure briefly; without rows the table states it in full.
+  test(`first ${resource} failure has a short header and toolbar, and the whole error where the rows would be`, async t => {
     const dom = overviewDOM(), calls = [];
     const view = mountOverview(dom.root, { metadata: settings, appBase: '/app/', api: {
       async get(name) {
@@ -377,12 +378,13 @@ for (const resource of ['executions', 'metrics/summary']) {
       assert.doesNotMatch(dom.get(key).title, /Previous (results|counts) shown/);
     }
     if (resource === 'executions') {
-      assert.equal(dom.get('executions-status').textContent, `Unable to connect. Try again. Request ID: ${requestId}`);
-      assert.equal(dom.get('executions-status').dataset.error, '', 'the full error wraps, so its request ID is selectable');
+      const cell = dom.body.children[0].children[0];
+      assert.equal(dom.get('executions-status').textContent, '⚠ Executions unavailable.');
+      assert.deepEqual([cell.textContent, cell.dataset.error], [`Unable to connect. Try again. Request ID: ${requestId}`, '']);
     } else {
       assert.equal(dom.get('executions-status').textContent, '⚠ Summary unavailable. Page 1 · 1 rows');
-      assert.equal(dom.get('executions-status').dataset.error, undefined);
     }
+    assert.equal(dom.get('executions-status').dataset.error, undefined, 'one line beside the controls');
     assert.deepEqual(calls, resource === 'executions' ? ['executions'] : ['executions', 'metrics/summary']);
   });
 }
