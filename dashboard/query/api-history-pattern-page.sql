@@ -112,14 +112,18 @@ LEFT JOIN catalog.event_messages AS m
 GROUP BY p.execution_id
 OPTION (FORCE ORDER, LOOP JOIN);
 
--- The public execution view rechecks visibility after candidate selection.
-SELECT e.execution_id, e.folder_name, e.project_name, e.package_name, e.project_lsn,
+-- The public execution view rechecks visibility after candidate selection, one page row at a time: as a plain join the
+-- view checked a per-grant reader's permission on every execution there is. TOP (1) keeps the lookup per row;
+-- the ID is unique.
+SELECT p.execution_id, e.folder_name, e.project_name, e.package_name, e.project_lsn,
        e.environment_folder_name, e.environment_name, p.status,
        p.created_time AS created_at, p.start_time AS started_at, p.end_time AS ended_at,
        c.warning_count, c.error_count, logging.logging_level, logging.logging_rows
 INTO #history_rows
 FROM #history_page AS p
-JOIN catalog.executions AS e ON e.execution_id = p.execution_id
+CROSS APPLY (SELECT TOP (1) v.folder_name, v.project_name, v.package_name, v.project_lsn,
+                    v.environment_folder_name, v.environment_name
+             FROM catalog.executions AS v WHERE v.execution_id = p.execution_id) AS e
 JOIN #history_counts AS c ON c.execution_id = p.execution_id
 OUTER APPLY (
     -- Keep unrelated user strings outside an eagerly evaluated conversion.
