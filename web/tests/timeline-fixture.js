@@ -7,4 +7,4 @@ export const overviewPage=(bounds={})=>({...envelope([{execution_id:'1',folder_n
 export const timelineSummary=(bounds={})=>({...envelope({total:10,by_status:[{code:1,name:'created',count:0},{code:2,name:'running',count:5},{code:4,name:'failed',count:2},{code:7,name:'succeeded',count:3}]}),
   meta:{...envelope().meta,from:timelineFrom,to:timelineTo,status_scope:'all',...bounds}});
 export const timelineBucket=(start='2026-10-16T23:00:00.0000000Z',end='2026-10-17T23:00:00.0000000Z',changes={})=>({start,end,created_count:10,started_count:8,succeeded_count:3,failed_count:2,halted_count:0,...changes});
-export const timelinePage=(data=[timelineBucket()],meta={})=>({...envelope(data),meta:{...envelope().meta,from:timelineFrom,to:timelineTo,timezone:'Europe/London',bucket:'day',selected_statuses:[],...meta}});
+export const timelinePage=(data=[timelineBucket()],meta={})=>({...envelope(data),meta:{...envelope().meta,from:timelineFrom,to:timelineTo,timezone:'Europe/London',bucket:'hour',selected_statuses:[],...meta}});
