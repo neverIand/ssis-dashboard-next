@@ -209,6 +209,9 @@ for (const [property, form, initial] of [['width', /^[\d.]+[a-z]*$|^(thin|medium
       [`border-${property}`, value => { const p = parts(value); return [p[0], p[1] ?? p[0], p[2] ?? p[0], p[3] ?? p[1] ?? p[0]][index]; }]];
   }
 }
+// The colour of a border: what `border` has besides its width and style.
+shorthands['border-color'] = [['border', value => parts(value).find(part => !/^([\d.]+[a-z]*|thin|medium|thick)$/.test(part)
+  && !/^(none|hidden|dotted|dashed|solid|double|groove|ridge|inset|outset)$/.test(part)) ?? 'currentcolor']];
 // Grid and flex gaps: gap is row-gap, then column-gap (one value sets both).
 shorthands['row-gap'] = [['gap', value => parts(value)[0]]];
 shorthands['column-gap'] = [['gap', value => parts(value).at(-1)]];

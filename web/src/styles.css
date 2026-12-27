@@ -9,6 +9,7 @@
   --sd-secondary: light-dark(#575f6c, #9ba3ae);
   --sd-border: light-dark(#d1d6dd, #30353e);
   --sd-control-border: light-dark(#b3bac6, #4a515c);
+  --sd-field-border: light-dark(#7a8392, #6b7380);
   --sd-action: light-dark(#3b56a0, #8fa8e6);
   --sd-action-hover: light-dark(#2f4687, #aabdf0);
   --sd-action-soft: light-dark(#dfe4f2, #26304a);
@@ -134,6 +135,8 @@ input, select, button, textarea {
   color: var(--sd-text);
 }
 
+/* The outline shows where a field is, so it keeps 3:1 on the page and on a panel; a button has its word. */
+input, select, textarea, .filter-trigger { border-color: var(--sd-field-border); }
 select { width: 100%; }
 button { padding-inline: 0.8rem; cursor: default; user-select: none; }
 

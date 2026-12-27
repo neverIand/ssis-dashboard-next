@@ -374,6 +374,30 @@ test('Overview sorts in run column order and History has a separate trailing Sta
 
 const source = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
+test('the outline of a field keeps 3:1 on the page and on a panel, and that of other buttons stays light', async () => {
+  const sheet = await loadStylesheet(), field = 'var(--sd-field-border)';
+  for (const own of ['input', 'select', 'textarea', ['input', '.history-scope input'], ['select', '.history-scope select'],
+    ['select', '.theme-choice'], ['input', '.event-search input']]) await expectStyle(assert, sheet, own, 'border-color', field);
+  assert.deepEqual(sheet.setting('border-color', value => value === field).map(rule => rule.selector),
+    ['input', 'select', 'textarea', '.filter-trigger']);
+  await expectStyle(assert, sheet, ['button', '.filter-trigger'], 'border-color', field);
+  await expectStyle(assert, sheet, 'button', 'border-color', 'var(--sd-control-border)');
+  for (const disabled of ['input:disabled', 'select:disabled']) {
+    await expectStyle(assert, sheet, [disabled.split(':')[0], disabled], 'border-color', 'var(--sd-border)');
+  }
+  await expectStyle(assert, sheet, ['button', '.filter-trigger', 'button:disabled'], 'border-color', 'var(--sd-border)');
+  const luminance = colour => {
+    const parts = [1, 3, 5].map(at => parseInt(colour.slice(at, at + 2), 16) / 255)
+      .map(part => part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2];
+  };
+  const pair = name => css.match(new RegExp(`--sd-${name}: light-dark\\((#[0-9a-f]{6}), (#[0-9a-f]{6})\\)`)).slice(1).map(luminance);
+  for (const ground of ['page', 'surface']) pair('field-border').forEach((line, theme) => {
+    const [low, high] = [line, pair(ground)[theme]].toSorted((a, b) => a - b);
+    assert.ok((high + 0.05) / (low + 0.05) >= 3, `${ground}, ${theme ? 'dark' : 'light'}`);
+  });
+});
+
 test('one height for a control and one for a small control inside a line', async () => {
   const sheet = await loadStylesheet(), one = 'var(--sd-control-height)', small = 'var(--sd-control-height-small)';
   await expectStyle(assert, sheet, ':root', '--sd-control-height', '2.2rem');
