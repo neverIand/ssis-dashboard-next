@@ -1,7 +1,7 @@
 // Reads one package file (.dtsx) that the user opened: its steps, the constraints between them and where the designer drew
 // them. Nothing else in the file is kept, and nothing of it leaves the page.
 const dts = 'www.microsoft.com/SqlServer/Dts';
-const mostBytes = 20 * 1024 * 1024, mostSteps = 2000, mostLevels = 50, farthest = 1e6;
+const mostBytes = 20 * 1024 * 1024, mostSteps = 2000, mostLevels = 50, mostConstraints = 10000, farthest = 1e6;
 // For steps without a position in the file, in px, and how many of them stand side by side.
 const placedWidth = 220, placedHeight = 43, columnGap = 40, rowGap = 47, mostColumns = 8;
 
@@ -46,9 +46,10 @@ const numbers = text => {
   return values.length === 2 && values.every(value => Number.isFinite(value) && Math.abs(value) < farthest) ? values : null;
 };
 
-const outcomes = { 0: 'success', 1: 'failure', 2: 'completion' };
+// Without a prototype, as the key comes from the file.
+const outcomes = { __proto__: null, 0: 'success', 1: 'failure', 2: 'completion' };
 // What a constraint waits for: an outcome, an expression, both or either.
-const rules = { 1: 'expression', 2: 'outcome', 3: 'both', 4: 'either' };
+const rules = { __proto__: null, 1: 'expression', 2: 'outcome', 3: 'both', 4: 'either' };
 
 // A step has the `steps` it holds and the `constraints` between them, both empty for a task; the package itself (`root`)
 // looks the same. `at` and `size` are where the designer drew a step within its container, `open` whether a container was
@@ -64,6 +65,7 @@ export function readPackage(text) {
     refuse(`The package has format ${format || 'unknown'}. Only format 8 (SQL Server 2014 and later) can be shown.`);
   }
   const places = new Map(), root = { parent: null, off: false, steps: [], constraints: [] };
+  const waiting = [];   // the constraints with the container that has them, read once all steps are known
   let lost = 0;
   (function read(owner, node, level) {
     if (level > mostLevels) refuse(`The containers are more than ${mostLevels} levels deep.`);
@@ -79,16 +81,18 @@ export function readPackage(text) {
       owner.steps.push(step);
       if (container) read(step, item, level + 1);
     }
-    for (const item of within(node, 'PrecedenceConstraints')) {
-      const from = places.get(attribute(item, 'From')), to = places.get(attribute(item, 'To'));
-      const rule = rules[attribute(item, 'EvalOp') ?? 2] ?? 'unknown', outcome = outcomes[attribute(item, 'Value') ?? 0] ?? 'unknown';
-      if (!from || !to) refuse('A constraint in the file refers to a step that the file does not have.');
-      if (from.parent !== owner || to.parent !== owner) { lost += 1; continue; }
-      const constraint = { from, to, rule, outcome, any: attribute(item, 'LogicalAnd') !== 'True' };
-      owner.constraints.push(constraint);
-      to.after.push(constraint);
-    }
+    for (const item of within(node, 'PrecedenceConstraints')) waiting.push([owner, item]);
   })(root, top, 1);
+  if (waiting.length > mostConstraints) refuse(`The package has more than ${mostConstraints.toLocaleString('en-US')} constraints.`);
+  for (const [owner, item] of waiting) {
+    const from = places.get(attribute(item, 'From')), to = places.get(attribute(item, 'To'));
+    const rule = rules[attribute(item, 'EvalOp') ?? 2] ?? 'unknown', outcome = outcomes[attribute(item, 'Value') ?? 0] ?? 'unknown';
+    if (!from || !to) refuse('A constraint in the file refers to a step that the file does not have.');
+    if (from.parent !== owner || to.parent !== owner) { lost += 1; continue; }
+    const constraint = { from, to, rule, outcome, any: attribute(item, 'LogicalAnd') !== 'True' };
+    owner.constraints.push(constraint);
+    to.after.push(constraint);
+  }
   readLayout(top, places);
   let arranged = 0;
   for (const owner of [root, ...places.values()]) {

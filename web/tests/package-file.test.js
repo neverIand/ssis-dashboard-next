@@ -29,8 +29,8 @@ test('a constraint tells its outcome, its expression and whether any one of seve
     return [rule, outcome, any];
   };
   assert.deepEqual(alone({ op: 1, any: true }), ['expression', 'success', false]);
-  assert.deepEqual([alone({ op: 4, value: 1 }), alone({ op: 9 }), alone({ value: 7 })],
-    [['either', 'failure', false], ['unknown', 'success', false], ['outcome', 'unknown', false]]);
+  assert.deepEqual([alone({ op: 4, value: 1 }), alone({ op: 9 }), alone({ value: 7 }), alone({ op: 'toString', value: 'constructor' })],
+    [['either', 'failure', false], ['unknown', 'success', false], ['outcome', 'unknown', false], ['unknown', 'unknown', false]]);
 });
 
 test('steps are read after those they wait for, else from top to bottom', () => {
@@ -48,8 +48,9 @@ test('without a position for every step the constraints give all of them one, a 
   }
   const mixed = readPackage(packageText([{ name: 'A', at: [5, 5] }, { name: 'Box', at: [9, 90], steps: [{ name: 'In' }] }]));
   assert.deepEqual([mixed.arranged, mixed.root.steps[0].at], [1, [5, 5]]);
-  const odd = readPackage(packageText([{ name: 'A', at: ['x', 1] }, { name: 'B', at: [1e9, 1] }]));
-  assert.equal(odd.arranged, 2);
+  for (const [at, arranged] of [[['x', 1], 2], [[1e6, 1], 2], [[1, -1e6], 2], [[1e6 - 1, 1 - 1e6], 0]]) {
+    assert.equal(readPackage(packageText([{ name: 'A', at }, { name: 'B', at: [1, 1] }])).arranged, arranged, String(at));
+  }
 });
 
 test('many steps that wait for as much stand in several rows, above those that wait for them', () => {
@@ -66,8 +67,11 @@ test('a disabled container disables what it holds, and only the container is mar
 
 test('a constraint to a step elsewhere is counted, not drawn; event handlers are noticed and their steps left out', () => {
   const handler = '<DTS:EventHandlers><DTS:EventHandler DTS:EventName="OnError"><DTS:Executables><DTS:Executable DTS:refId="Package.EventHandlers[OnError]\\Mail" /></DTS:Executables></DTS:EventHandler></DTS:EventHandlers>';
-  const read = readPackage(packageText([{ name: 'A' }, { name: 'Box', steps: [{ name: 'In', after: ['Package\\A'] }] }], { extra: handler }));
-  assert.deepEqual([read.lost, read.count, read.handlers, read.root.steps[1].steps[0].after], [1, 3, true, []]);
+  const items = [{ name: 'A' }, { name: 'Box', steps: [{ name: 'In', after: ['Package\\A'] }] }];
+  for (const steps of [items, items.toReversed()]) {
+    const read = readPackage(packageText(steps, { extra: handler }));
+    assert.deepEqual([read.lost, read.count, read.handlers, read.root.steps.find(({ name }) => name === 'Box').steps[0].after], [1, 3, true, []]);
+  }
 });
 
 test('names stay text, whatever they hold', () => {
@@ -100,13 +104,17 @@ test('a document type within a script is text like any other', () => {
   assert.equal(readPackage(packageText(one({ data }))).count, 1);
 });
 
-test('2,000 steps and 50 levels are read, more are refused', () => {
+test('2,000 steps, 50 levels and 10,000 constraints are read, more are refused', () => {
   const many = count => Array.from({ length: count }, (_, index) => ({ name: `S${index}` }));
   assert.equal(readPackage(packageText(many(2000))).count, 2000);
   refuses(() => readPackage(packageText(many(2001))), /more than 2,000 steps/);
   const deep = levels => { let steps = [{ name: 'Last' }]; for (let level = 1; level < levels; level += 1) steps = [{ name: `L${level}`, steps }]; return steps; };
   assert.equal(readPackage(packageText(deep(50))).count, 50);
   refuses(() => readPackage(packageText(deep(51))), /more than 50 levels/);
+  const all = many(100), dense = more => packageText([...all, ...all.map((_, index) => ({ name: `T${index}`, after: all.map(({ name }) => name) })),
+    ...more ? [{ name: 'Last', after: ['S0'] }] : []]);
+  assert.equal(readPackage(dense(false)).count, 200);
+  refuses(() => readPackage(dense(true)), /more than 10,000 constraints/);
 });
 
 test('a file is UTF-8, or UTF-16 by its byte order mark, and at most 20 MB', async () => {

@@ -1,20 +1,20 @@
+import { transient } from './api.js';
 import { drawIcon, mountFrame } from './diagram-frame.js';
 import { createDisplay } from './display.js';
 import { mountDial } from './iteration-dial.js';
 import { mountParts } from './mount-parts.js';
 import { PackageFileError, readPackageFile } from './package-file.js';
 import { placeNames, placeSteps, route } from './package-layout.js';
-import { packageCalls, resultsOf, strangers, unmatched } from './package-results.js';
+import { callFailed, packageCalls, resultsOf, strangers, unmatched } from './package-results.js';
 import { typeOf } from './package-types.js';
 import { createMark, resultKey, resultText } from './result-mark.js';
-import { buildTree, recorded } from './tree.js';
+import { buildTree, ownObservation } from './tree.js';
 
 const pageSteps = 10, margin = 24, arrow = 7;   // steps a Page key goes; px around the diagram; the length of a line's head
 const nothing = { page: null, calls: null, error: null, callsError: null, reading: false, execution: null };
 const dialWidth = 300;   // px: the least width of a loop with a dial
-// px between two steps, one below the other, tried in turn where the words of the lines do not fit; not with more than
-// `mostRetried` constraints on view, where each try takes long.
-const rowGaps = [48, 72, 96], mostRetried = 400;
+// px between two steps, one below the other, tried in turn where the words of the lines do not fit.
+const rowGaps = [48, 72, 96];
 const intro = 'Open a package file (.dtsx) to see its steps as they are designed.';
 const icons = {
   sql: ['M3 4c0-2.4 10-2.4 10 0v8c0 2.4-10 2.4-10 0zM3 4c0 2.4 10 2.4 10 0M3 8c0 2.4 10 2.4 10 0'],
@@ -73,13 +73,16 @@ export function mountPackageFile(root, { metadata }) {
     const sizeOfText = () => window.getComputedStyle(scroll).fontSize;
     const count = (value, one, many) => `${display.count(value)} ${value === 1 ? one : many}`;
     const records = new Map(), levels = new Map();   // the nodes of each step, and of the lines within each open container
-    // The recorded side: the execution's data, its tree, the call of this package on view (`callKey` once there was one), the
-    // iteration each loop shows (`chosen`, as in the recorded tree) and what that gives each step.
+    // The recorded side: the execution's data, its tree, the call of this package on view (`callKey` is the one wanted, by
+    // default the first on view: it may be missing while package starts are read), the iteration each loop shows (`chosen`,
+    // as in the recorded tree) and what that gives each step.
     let data = nothing, tree = null, call = null, callKey = null;
-    let results = new Map(), loose = new Set();   // `loose` rows name the package and belong to none of its calls for certain
+    let results = new Map(), seen = results;   // `seen` keeps the results while the rows are read again
+    let loose = new Set();   // rows that name the package and belong to none of its calls for certain
     const chosen = new Map(), dials = new Map();
     let model = null, fileName = '', open = new Set(), shown = [], current = null, selected = false;
-    let problem = '', crowded = 0;   // why the last file could not be shown; how many conditions are covered
+    let problem = '', crowded = 0, rough = false;   // why the last file could not be shown; how many conditions are covered, or may be
+    let incoming = '', drawn = null;   // the name of the file that is being read; the last layout, with what it was made from
     let reading = 0, hidden = true, disposed = false, textSize = '';   // that the diagram was drawn for
 
     const fields = Object.fromEntries(['Step', 'Type', 'Result', 'Started', 'Ended', 'Duration', 'Runs after', 'Path'].map(label => {
@@ -143,22 +146,34 @@ export function mountPackageFile(root, { metadata }) {
     // The call on view, and what it recorded for the steps of the file.
     function compare() {
       const calls = model && tree ? packageCalls(tree, fileName) : [];
-      call = calls.find(({ key }) => key === callKey) ?? calls.find(({ failed }) => failed) ?? calls[0] ?? null;
-      if (call) callKey = call.key;
+      const keyed = wanted => calls.find(({ key }) => key === wanted);
+      call = (callKey === null ? null : keyed(callKey) ?? keyed(call?.key)) ?? calls.find(callFailed) ?? calls[0] ?? null;
+      if (!panel.hidden) callKey ??= call?.key ?? null;
       loose = model && tree ? unmatched(tree, calls, [...data.page.data, ...call ? [] : data.calls?.data ?? []], fileName) : new Set();
       results = call ? resultsOf(tree, call, model.root, chosen, loose) : new Map();
-      // The first iteration on view is the choice until the user makes one, as in the recorded tree.
-      for (const { place, passes, index } of results.values()) if (index >= 0) {
-        const pass = passes[index], choice = chosen.get(place.key);
-        if (choice !== pass.key && choice !== null) chosen.set(place.key, pass.failed ? pass.key : null);
-      }
-      const options = calls.map(({ key, failed }) =>
-        [key, `${key.slice(0, key.lastIndexOf('\\')) || 'This execution'}${failed ? ' · failed' : ''}`]);
+      if (results.size) seen = results;
+      settle();
+      // A call is known by what calls it; all go by their whole paths where that does not tell them apart.
+      const named = name => calls.map(item => `${name(item.key)}${callFailed(item) ? ' · failed' : ''}`);
+      const short = named(key => key.slice(0, key.lastIndexOf('\\')) || 'This execution');
+      const words = new Set(short).size === calls.length ? short : named(key => key);
+      const options = calls.map(({ key }, index) => [key, words[index]]);
       if (options.join('\n') !== [...callChoice.children].map(option => [option.value, option.textContent]).join('\n')) {
         callChoice.replaceChildren(...options.map(([value, words]) => Object.assign(element('option', '', words), { value })));
       }
       callChoice.value = call?.key ?? '';
-      callChoice.parentElement.hidden = calls.length < 2;
+      const alone = calls.length < 2;
+      if (alone && document.activeElement === callChoice) scroll.focus({ preventScroll: true });
+      callChoice.parentElement.hidden = alone;
+    }
+    // The first iteration on view is the choice until the user makes one, as in the recorded tree: in a closed loop none is.
+    function settle(owner = model?.root) {
+      if (panel.hidden) return;
+      for (const step of owner?.steps ?? []) if (open.has(step)) {
+        const { place, passes = [], index } = results.get(step) ?? {}, pass = passes[index];
+        if (pass && ![pass.key, null].includes(chosen.get(place.key))) chosen.set(place.key, pass.failed ? pass.key : null);
+        settle(step);
+      }
     }
     // A loop that follows its newest iteration stays at the one on view when a newer one comes while the user turns the dial or
     // has a step inside selected, also where there was one iteration and no dial yet. `before` is what was on view.
@@ -309,6 +324,7 @@ export function mountPackageFile(root, { metadata }) {
     // lie under the steps of that level.
     function paint() {
       const active = document.activeElement, focused = canvas.contains(active), nodes = [];
+      settle();
       const before = focused && active.className === 'package-step' ? frame.position(active) : null;
       shown = [];
       (function visit(owner, depth) {
@@ -369,17 +385,12 @@ export function mountPackageFile(root, { metadata }) {
       const heads = new Map(shown.map(step => [step, records.get(step).head.offsetHeight]));
       for (const dial of dials.values()) dial.height = dial.node.offsetHeight;
       const heights = new Map(shown.map(step => [step, heads.get(step) + (dials.get(step)?.height ?? 0) + 2]));
-      const gaps = new Map();
-      let placed, lines, named;
-      for (let turn = 0; turn <= rowGaps.length; turn += 1) {
-        placed = placeSteps(model.root, open, heights, { margin, names, gaps, widths });
-        lines = linesOf(owners, placed.boxes, names);
-        // What a name must not cover: a step, or of an open container its head and its dial.
-        named = placeNames(lines, shown.map(step => open.has(step) ? { ...placed.boxes.get(step), height: heights.get(step) }
-          : placed.boxes.get(step)), owners.slice(1).map(owner => placed.boxes.get(owner)));
-        if (!named.crowded.size || turn === rowGaps.length || lines.length > mostRetried) break;
-        for (const { owner } of named.crowded) gaps.set(owner, rowGaps[turn]);
+      // The same steps in the same sizes stand as they did: most refreshes change results alone.
+      const from = [...shown, ...heights.values(), ...widths.keys(), ...open, ...[...names.values()].flat()];
+      if (drawn?.from.length !== from.length || from.some((item, index) => item !== drawn.from[index])) {
+        drawn = { from, ...layOut(owners, names, widths, heights) };
       }
+      const { placed, lines, named } = drawn;
       for (const step of shown) {
         const { left, top, width, height } = placed.boxes.get(step), { node, head } = records.get(step);
         Object.assign(node.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
@@ -391,7 +402,25 @@ export function mountPackageFile(root, { metadata }) {
       canvas.style.height = `${placed.height}px`;
       drawLines(owners, lines, named.places);
       frame.markPannable(true);
-      if (named.crowded.size !== crowded) { crowded = named.crowded.size; show(); }
+      if (named.crowded.size !== crowded || Boolean(named.rough) !== rough) {
+        [crowded, rough] = [named.crowded.size, Boolean(named.rough)];
+        show();
+      }
+    }
+    // Where the steps, the lines and their names go.
+    function layOut(owners, names, widths, heights) {
+      const gaps = new Map();
+      let placed, lines, named;
+      for (let turn = 0; turn <= rowGaps.length; turn += 1) {
+        placed = placeSteps(model.root, open, heights, { margin, names, gaps, widths });
+        lines = linesOf(owners, placed.boxes, names);
+        // What a name must not cover: a step, or of an open container its head and its dial.
+        named = placeNames(lines, shown.map(step => open.has(step) ? { ...placed.boxes.get(step), height: heights.get(step) }
+          : placed.boxes.get(step)), owners.slice(1).map(owner => placed.boxes.get(owner)));
+        if (!named.crowded.size || turn === rowGaps.length || named.once) break;
+        for (const { owner } of named.crowded) gaps.set(owner, rowGaps[turn]);
+      }
+      return { placed, lines, named };
     }
     // The lines of all containers on view, one owner after the other.
     function linesOf(owners, at, names) {
@@ -426,7 +455,10 @@ export function mountPackageFile(root, { metadata }) {
       dropDials();
       records.clear();
       levels.clear();
+      drawn = null;
+      seen = new Map();
       crowded = 0;
+      rough = false;
       shown = [];
       current = null;
       selected = false;
@@ -440,14 +472,15 @@ export function mountPackageFile(root, { metadata }) {
     function show() {
       const { count: steps, arranged, lost, handlers } = model ?? {};
       const notes = model ? [fileName, count(steps, 'step', 'steps'), ...comparison(),
-        arranged && `${count(arranged, 'step', 'steps')} without a position in the file arranged here`,
+        arranged && `${count(arranged, 'step', 'steps')} arranged here, as positions are missing in the file`,
         lost && `${count(lost, 'constraint', 'constraints')} between steps of different containers not shown`,
         handlers && 'event handlers not shown',
-        crowded && `${count(crowded, 'condition', 'conditions')} partly covered, select the step it leads to`]
+        crowded && `${count(crowded, 'condition', 'conditions')} partly covered, select the step it leads to`,
+        rough && 'too many conditions to keep them apart, select the step one leads to']
         .filter(Boolean).join(' · ') : '';
-      text(status, problem && model ? `⚠ ${problem} Previous file shown. ${notes}` : problem || notes);
+      text(status, incoming ? `Reading ${incoming}…` : problem && model ? `⚠ ${problem} Previous file shown. ${notes}` : problem || notes);
       status.title = status.textContent;
-      if (problem) status.dataset.error = ''; else delete status.dataset.error;
+      if (problem && !incoming) status.dataset.error = ''; else delete status.dataset.error;
     }
     // What the execution says of the package as a whole, and what is missing for the comparison.
     function comparison() {
@@ -467,8 +500,7 @@ export function mountPackageFile(root, { metadata }) {
       }
       if (!call) return [`not recorded in ${gaps ? 'the loaded part of ' : ''}this execution, shown as designed`, ...starts,
         error && 'the last refresh failed'];
-      const missed = strangers(tree, call, model.root), rows = recorded(call).filter(row => tree.owners.get(row) === call.key);
-      const row = rows.length === 1 ? rows[0] : null, time = row?.duration_seconds ?? null;
+      const missed = strangers(tree, call, model.root), row = ownObservation(call), time = row?.duration_seconds ?? null;
       return [row && `${resultText(tree, row)}${time === null ? '' : `, ${display.duration(time)}`}`,
         missed && `${count(missed, 'recorded step is', 'recorded steps are')} not in this file, which may be another version`,
         loose.size && `${count(loose.size, 'row', 'rows')} of this package not matched to its steps, see Recorded`,
@@ -477,7 +509,8 @@ export function mountPackageFile(root, { metadata }) {
     async function read(file) {
       const turn = reading += 1;
       scroll.setAttribute('aria-busy', 'true');
-      text(status, `Reading ${file.name}…`);
+      incoming = file.name;
+      show();
       let next = null, failure = '';
       try { next = await readPackageFile(file); } catch (error) {
         // A file can also go, or be locked, between choosing and reading it.
@@ -485,6 +518,7 @@ export function mountPackageFile(root, { metadata }) {
       }
       if (disposed || turn !== reading) return;
       scroll.setAttribute('aria-busy', 'false');
+      incoming = '';
       problem = failure;
       if (next) {
         clear(next.count ? '' : 'The package has no steps.');
@@ -493,7 +527,7 @@ export function mountPackageFile(root, { metadata }) {
         open = new Set();
         for (const step of containers()) if (step.open) open.add(step);
         chosen.clear();
-        callKey = null;
+        call = callKey = null;
         compare();
         scroll.scrollLeft = scroll.scrollTop = 0;
         expand.hidden = model.count === 0;
@@ -502,8 +536,11 @@ export function mountPackageFile(root, { metadata }) {
       show();
       if (next?.count) { frame.fit(); paint(); }
     }
-    listen(pick, 'click', () => { input.value = ''; input.click(); });
-    listen(input, 'change', () => { if (input.files[0]) void read(input.files[0]); });
+    pick.disabled = false;
+    own(() => { pick.disabled = true; });
+    listen(pick, 'click', () => input.click());
+    // The page keeps no way to the file itself, and the same one can be opened again.
+    listen(input, 'change', () => { const [file] = input.files; input.value = ''; if (file) void read(file); });
     listen(callChoice, 'change', () => { callKey = callChoice.value; compare(); if (model.count) paint(); show(); });
     listen(expand, 'click', () => frame.toggleFill());
     listen(collapse, 'click', () => {
@@ -527,33 +564,46 @@ export function mountPackageFile(root, { metadata }) {
     text(status, '');
     return {
       // The diagram needs its sizes from the page, so it is drawn again when it comes on view. What is recorded is compared
-      // only while the view is on.
+      // only while the view is on, but goes at once with the execution, or when a read of it is refused.
       render(state, busy, execution) {
         const shows = !panel.hidden && hidden;
         hidden = panel.hidden;
-        if (hidden) { frame.fill(false); return; }
+        if (hidden) frame.fill(false);
+        // A refusal counts when it is new, as the tab that was left has emptied the rest already.
+        const refused = (error, kept, last) => error && !kept && error !== last && !transient(error);
+        const gone = !execution || (state.error && !state.page && data.page) || (state.callsError && !state.calls && data.calls)
+          || refused(state.error, state.page, data.error) || refused(state.callsError, state.calls, data.callsError);
+        if (hidden && !gone) return;
         const { page, calls = null, callsError = null } = state, another = data.execution?.execution_id !== execution?.execution_id;
         // A failed refresh counts until a read brings another page, also while the next one is under way.
         const error = state.error ?? (page && page === data.page && !another ? data.error : null);
         // The package starts are read after the rows, and not at all once the execution has succeeded.
         const unread = busy && calls === null && callsError === null && execution?.status.code !== 7;
         const next = { page, calls, error, callsError, reading: unread, execution };
-        const fresh = another || next.page !== data.page || next.calls !== data.calls;
-        if (another) { chosen.clear(); callKey = null; }
+        // An error or the first look can decide on the call as well as other data.
+        const fresh = shows || another || ['page', 'calls', 'callsError'].some(key => next[key] !== data[key]);
+        // The choices wait for the rows while a read may still bring them.
+        if (another || (error && !page && !transient(error))) { chosen.clear(); seen = new Map(); call = callKey = null; }
         data = next;
         if (fresh) {
           tree = page ? buildTree(page.data, calls?.data) : null;
-          if (tree && !another) hold(results);
+          // A call that only the refused package starts told of is no choice any more.
+          if (callsError && !transient(callsError) && !(tree && packageCalls(tree, fileName).some(({ key }) => key === callKey))) {
+            call = callKey = null;
+          }
+          if (tree) hold(seen);
           compare();
         }
         if (shows) frame.fit();
-        if (model?.count && (shows || fresh)) paint();
+        if (model?.count && fresh) paint();
+        if (gone) describe(selected ? current : null);   // also during a press
         if (model) show();
       },
       dispose() {
         disposed = true;
         disposeParts();
         clear('');
+        callChoice.replaceChildren();
         model = tree = call = null;
         data = nothing;
         results = new Map();

@@ -134,10 +134,40 @@ test('two steps side by side get room for the name of the line between them', ()
     const { places: [label] } = placeNames([{ ...route(boxes.get(constraint.from), boxes.get(constraint.to), [...boxes.values()]), name: [73, 18] }], [...boxes.values()]);
     for (const box of boxes.values()) assert.equal(overlap(around(label, [73, 18]), box), false);
   }
+  // A line without a name keeps its head and as much again between steps that touch in the file.
+  const near = tree([['A', 0, 0], ['B', 160, 0], ['C', 340, 0]]), [first, second, third] = near.steps;
+  near.constraints = [{ from: first, to: second }, { from: second, to: third }];
+  const { boxes: apart } = placeSteps(near, new Set(), new Map(near.steps.map(step => [step, head])));
+  assert.deepEqual(near.steps.map(step => apart.get(step).left), [0, 174, 354]);
+  // A line that leaves below in the file does so as well when its step grows and the other one touches it.
+  const grown = tree([['A', 0, 0], ['B', 160, 63], ['C', 330, 63]]), [tall, low, free] = grown.steps;
+  grown.constraints = [{ from: tall, to: low }, { from: tall, to: free }];
+  const { boxes: at } = placeSteps(grown, new Set(), new Map([[tall, 100], [low, head], [free, head]]));
+  assert.deepEqual(grown.steps.map(step => at.get(step).top), [0, 121, 63]);
+  assert.equal(route(at.get(tall), at.get(low)).end, 'down');
   // Not where the line leaves below.
   const root = tree([['A', 0, 0], ['B', 180, 100]]), constraint = { from: root.steps[0], to: root.steps[1] };
   root.constraints = [constraint];
   assert.equal(placeSteps(root, new Set(), new Map(), { names: new Map([[constraint, [73, 18]]]) }).boxes.get(root.steps[1]).left, 180);
+});
+
+test('of very many lines each name has a place, tried once, and of still more none is tried', () => {
+  const boxes = [box(24, 24), box(24, 114)], line = { ...route(...boxes), name: [73, 18] }, sorted = Array.prototype.toSorted;
+  let again = 0;
+  Array.prototype.toSorted = function (...args) { again += 1; return sorted.apply(this, args); };
+  try {
+    for (const [count, tries, once] of [[446, 1, undefined], [447, 0, true]]) {
+      again = 0;
+      const { places, crowded, ...rest } = placeNames(Array.from({ length: count }, () => ({ ...line })), boxes);
+      assert.deepEqual([places.every(Boolean), crowded.size > 0, again, rest.once, rest.rough], [true, true, tries, once, undefined]);
+    }
+    // What counts is the work: many lines with few names are tried again.
+    again = 0;
+    placeNames(Array.from({ length: 1900 }, (_, index) => ({ ...line, name: index < 100 ? line.name : null })), boxes);
+    assert.equal(again, 1);
+    const { places, ...rest } = placeNames(Array.from({ length: 1001 }, (_, index) => index ? { ...line } : { ...line, name: null }), boxes);
+    assert.deepEqual([places[0], places[1], places.length, rest], [null, [104, 90], 1001, { crowded: new Set(), once: true, rough: true }]);
+  } finally { Array.prototype.toSorted = sorted; }
 });
 
 test('each name of several lines is seen, and stands by the step its line leads to', () => {

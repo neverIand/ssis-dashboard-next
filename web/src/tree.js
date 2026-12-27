@@ -132,7 +132,7 @@ export function buildTree(rows, starts = []) {
 
 // The one observation a node may show as its own, or null. The head of a box shows only a row that its paths prove to be the
 // package's own, and none unless the rows agree on one file: its header would give one package's result to another.
-function ownObservation(current) {
+export function ownObservation(current) {
   const { kind, top, packages, heads } = current, [row, ...others] = recorded(current);
   if (kind === 'iteration' || !row || others.length) return null;
   if (!top && !packages.size) return row;

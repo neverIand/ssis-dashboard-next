@@ -6,6 +6,7 @@ import { detailDOM, detailResponse } from './detail-fixture.js';
 import { child, childPage } from './child-fixture.js';
 import { executable, executablePage } from './executable-fixture.js';
 import { activeListeners, deferred, metadata, wireTime } from './fixtures.js';
+import { ApiError } from '../src/api.js';
 import * as view from '../src/render-package-file.js';
 import { mountTreeTab } from '../src/tree-tab.js';
 
@@ -66,10 +67,12 @@ const follow = run => run.dom.document.activeElement.dispatchEvent(new Event('fo
 test('the view loads when it is first asked for, and the two diagrams take turns', async t => {
   let loads = 0;
   const run = await mount(t, { show: false, load: async () => { loads += 1; return view; } }), { dom, get } = run;
+  get('open').disabled = true;   // as in the template: nothing hears it before the view is there
   assert.deepEqual([loads, dom.get('tree-panel').hidden, get('panel').hidden], [0, false, true]);
   press(dom.get('tree-to-file')); await settle();
   assert.deepEqual([loads, dom.get('tree-panel').hidden, get('panel').hidden, dom.document.activeElement === get('source')], [1, true, false, true]);
   assert.match(get('diagram').textContent, /^Open a package file/);
+  assert.equal(get('open').disabled, false);
   assert.deepEqual([get('status').textContent, get('scroll').getAttribute('aria-busy'), get('expand').hidden, get('current').hidden], ['', 'false', true, true]);
   press(get('to-recorded')); press(dom.get('tree-to-file'));
   assert.equal(loads, 1);
@@ -201,7 +204,7 @@ test('what the file leaves out or the page adds is said beside the count', async
   await run.open(packageText([{ name: 'A' }, { name: 'Box', steps: [{ name: 'In', after: ['Package\\A'] }] }],
     { extra: '<DTS:EventHandlers><DTS:EventHandler /></DTS:EventHandlers>' }));
   assert.equal(run.get('status').textContent, 'Load.dtsx · 3 steps · reading the results…'
-    + ' · 3 steps without a position in the file arranged here · 1 constraint between steps of different containers not shown · event handlers not shown');
+    + ' · 3 steps arranged here, as positions are missing in the file · 1 constraint between steps of different containers not shown · event handlers not shown');
 });
 
 test('conditions that cover something even with more height between the steps are counted', async t => {
@@ -216,6 +219,15 @@ test('conditions that cover something even with more height between the steps ar
   await run.open(three(1));
   assert.equal(run.get('status').textContent.includes('covered'), false);
   assert.ok(gap() < 96);
+});
+
+test('of conditions too many to place, the toolbar says where to read one', async t => {
+  const run = await mount(t), first = Array.from({ length: 32 }, (_, index) => ({ name: `A${index}` }));
+  await run.open(packageText([...first, ...first.map((_, index) => ({ name: `B${index}`, after: first.map(({ name }) => ({ step: name, value: 1 })) }))]));
+  assert.match(run.get('status').textContent, / · too many conditions to keep them apart, select the step one leads to$/);
+  assert.equal(run.labels().length, 1024);
+  await run.open(packageText([]));
+  assert.equal(run.get('status').textContent.includes('too many'), false);
 });
 
 test('of two files opened in a row the later one is shown, whichever is read first', async t => {
@@ -245,7 +257,7 @@ test('disposal removes every listener outside the steps, and a file read too lat
   run.get('input').files = [{ name: 'Slow.dtsx', size: 1, arrayBuffer: () => slow.promise }];
   run.get('input').dispatchEvent(new Event('change'));
   run.tab.dispose();
-  assert.equal(count(), before);
+  assert.deepEqual([count(), run.get('open').disabled], [before, true]);
   slow.resolve(new TextEncoder().encode(packageText(steps)).buffer); await settle();
   assert.deepEqual([run.get('diagram').textContent, run.get('status').textContent], ['', '']);
 });
@@ -397,6 +409,270 @@ test('a file without steps is compared with the execution as well', async t => {
   const choice = run.get('call');
   choice.value = '\\Master\\Second\\Empty'; choice.dispatchEvent(new Event('change'));
   assert.deepEqual([run.get('diagram').textContent, run.get('status').textContent], ['The package has no steps.', 'Empty.dtsx · 0 steps · Success, 0 ms']);
+});
+
+// A step and the package itself, of a call that `step` makes.
+const called = (step, changes = {}, own = changes) => [row('', { package_path: '\\Package', ...own }, `\\Master\\${step}\\Load`),
+  row('\\Prepare', changes, `\\Master\\${step}\\Load`)];
+const optionsOf = run => run.get('call').children.map(option => option.textContent);
+
+test('a call failed by its own result, not by that of a step in it', async t => {
+  const run = await mount(t, { rows: [...called('First', { result: failure }, {}), ...called('Second', {}, { result: failure })] });
+  await run.open(packageText(steps));
+  assert.deepEqual([optionsOf(run), run.get('call').value], [['\\Master\\First', '\\Master\\Second · failed'], '\\Master\\Second\\Load']);
+  assert.match(run.get('status').textContent, /Failure, 0 ms/);
+  // Without a result of its own, a failure in it is the sign.
+  const inner = await mount(t, { rows: [called('First')[1], called('Second', { result: failure })[1]] });
+  await inner.open(packageText(steps));
+  assert.deepEqual(optionsOf(inner), ['\\Master\\First', '\\Master\\Second · failed']);
+});
+
+test('the start of another package at the place of a call says nothing of it', async t => {
+  const rows = [row('\\Prepare', {}, '\\Master\\Run\\Load')], start = changes => childPage([child('1', { execution_path: '\\Master\\Run\\Load', ...changes })]);
+  const run = await mount(t, { rows }), says = changes => { run.refresh(rows, { calls: start(changes) }); return run.get('status').textContent; };
+  await run.open(packageText(steps));
+  for (const name of ['Other.dtsx', null]) assert.equal(says({ package_name: name, package_path: '\\Package' }), 'Load.dtsx · 5 steps');
+  assert.match(says({ package_name: 'Load.dtsx', package_path: '\\Package' }), /^Load\.dtsx · 5 steps · (End unconfirmed|Start\/end recorded)/);
+});
+
+test('the call the user picked comes back with the package starts that are read after the rows', async t => {
+  const rows = called('First'), calls = childPage([child('1', { package_name: 'Load.dtsx', package_path: '\\Package', execution_path: '\\Master\\Second\\Load' })]);
+  const run = await mount(t, { rows }), choice = run.get('call'), show = (page, changes) => run.tab.render({ ...run.state, page, ...changes }, true, run.data);
+  await run.open(packageText(steps));
+  run.refresh(rows, { calls });
+  choice.value = '\\Master\\Second\\Load'; choice.dispatchEvent(new Event('change'));
+  show(null); show(pageOf(rows));
+  assert.equal(choice.value, '\\Master\\First\\Load');
+  show(pageOf(rows), { calls });
+  assert.equal(choice.value, '\\Master\\Second\\Load');
+  // One that is gone leaves the call shown in its place where it is, also when another fails.
+  const third = called('Third'), late = [...called('Fourth', { result: failure }), ...third];
+  run.refresh(third); run.refresh(late);
+  assert.equal(choice.value, '\\Master\\Third\\Load');
+});
+
+test('calls from one place are told apart by their whole path', async t => {
+  const at = name => row('\\Prepare', {}, `\\Master\\Run\\${name}`), run = await mount(t, { rows: [at('A'), at('B'), row('\\Prepare', {}, '\\Master\\Else\\A')] });
+  await run.open(packageText(steps));
+  assert.deepEqual(optionsOf(run), ['\\Master\\Run\\A', '\\Master\\Run\\B', '\\Master\\Else\\A']);
+  // One call can be made by a package that another one started.
+  run.refresh([at('A'), at('B'), at('A\\Load')]);
+  assert.deepEqual(optionsOf(run), ['\\Master\\Run\\A', '\\Master\\Run\\A\\Load', '\\Master\\Run\\B']);
+  run.refresh([at('A'), row('\\Prepare', {}, '\\Master\\Else\\A')]);
+  assert.deepEqual(optionsOf(run), ['\\Master\\Run', '\\Master\\Else']);
+  run.refresh([row('\\Prepare', { result: failure }, '\\Master\\Run\\A'), row('\\Prepare', {}, '\\Master\\Run · failed\\A')]);
+  assert.deepEqual(optionsOf(run), ['\\Master\\Run\\A · failed', '\\Master\\Run · failed\\A']);
+});
+
+test('the focus on the choice of a call stays in the view when one call is left', async t => {
+  const run = await mount(t, { rows: [...called('First'), ...called('Second')] }), { document } = run.dom;
+  await run.open(packageText(steps));
+  run.get('call').focus();
+  run.refresh([...called('First'), ...called('Second')]); assert.equal(document.activeElement, run.get('call'));
+  run.refresh(called('First')); assert.equal(document.activeElement, run.get('scroll'));
+});
+
+test('the iteration of a selected step stays while the rows are read again', async t => {
+  const day = (n, changes = {}) => row(`\\Loop[${n}]\\Load`, changes), days = [day(1), day(2)];
+  const run = await mount(t, { rows: days });
+  await run.open(packageText(steps));
+  run.focus('Load');
+  run.tab.render({ ...run.state, page: null, phase: 'loading' }, true, run.data);
+  run.refresh([...days, day(3, { result: failure })]);
+  assert.deepEqual([run.dials(), run.says('Load')], [['2of 3'], ['0 ms', 'Success']]);
+});
+
+test('a read that may still succeed keeps the call and the iteration, a refused one does not', async t => {
+  const day = (n, changes = {}) => row(`\\Loop[${n}]\\Load`, changes, '\\Master\\First\\Load'), days = [day(1), day(2)];
+  const rows = [...called('First'), ...days, ...called('Second', { result: failure })];
+  for (const [status, shown] of [[503, ['\\Master\\First\\Load', ['2of 3']]], [403, ['\\Master\\Second\\Load', []]]]) {
+    const run = await mount(t, { rows }), choice = run.get('call');
+    await run.open(packageText(steps));
+    choice.value = '\\Master\\First\\Load'; choice.dispatchEvent(new Event('change'));
+    run.focus('Load');
+    run.tab.render({ ...run.state, page: null, phase: 'loading' }, true, run.data);
+    run.tab.render({ ...run.state, page: null, phase: 'error', error: new ApiError('http', { status }) }, false, run.data);
+    assert.equal(run.get('diagram').textContent.includes('Success'), false);
+    run.refresh([...rows, day(3)]);
+    assert.deepEqual([choice.value, run.dials()], shown);
+  }
+});
+
+test('rows refused while the view is away take the iteration with them, as well as after a change of tab', async t => {
+  const day = (n, changes = {}) => row(`\\Loop[${n}]\\Load`, changes), days = [day(1), day(2)];
+  for (const [status, shown] of [[503, '2of 3'], [403, '3of 3']]) {
+    const run = await mount(t, { rows: days }), step = changes => run.tab.render({ ...run.state, page: null, ...changes }, false, run.data);
+    await run.open(packageText(steps));
+    run.focus('Load');
+    step({}); press(run.get('to-recorded'));
+    step({ error: new ApiError('http', { status }) });
+    run.refresh([...days, day(3, { result: failure })]);
+    press(run.dom.get('tree-to-file'));
+    assert.deepEqual(run.dials(), [shown]);
+  }
+});
+
+test('the calls stand in the order of the tree, not of the reading', async t => {
+  const start = (id, n) => child(id, { package_name: 'Load.dtsx', package_path: '\\Package', execution_path: `\\Master\\Each[${n}]\\Run\\Load` });
+  const run = await mount(t, { rows: [row('\\Other', { package_name: 'Master.dtsx' }, '\\Master')] });
+  await run.open(packageText(steps));
+  run.refresh([row('\\Other', { package_name: 'Master.dtsx' }, '\\Master')], { calls: childPage([start('12', 10), start('2', 2), start('1', 1)]) });
+  assert.deepEqual([optionsOf(run).map(name => name.match(/\d+/)[0]), run.get('call').value], [['1', '2', '10'], '\\Master\\Each[1]\\Run\\Load']);
+});
+
+test('another file of the same name starts at the first failed call again', async t => {
+  const run = await mount(t, { rows: [...called('First'), ...called('Second', { result: failure })] }), choice = run.get('call');
+  await run.open(packageText(steps));
+  choice.value = '\\Master\\First\\Load'; choice.dispatchEvent(new Event('change'));
+  await run.open(packageText(steps));
+  assert.deepEqual([choice.value, run.says('Prepare')], ['\\Master\\Second\\Load', ['0 ms', 'Failure']]);
+});
+
+test('a file read while the view is away starts at the first failure once it is seen', async t => {
+  const day = (n, changes = {}) => row(`\\Loop[${n}]\\Load`, changes), days = [day(1), day(2)];
+  const run = await mount(t, { rows: days }), held = deferred(), file = packageFile(packageText(steps));
+  file.arrayBuffer = () => held.promise;
+  run.get('input').files = [file]; run.get('input').dispatchEvent(new Event('change'));
+  press(run.get('to-recorded'));
+  held.resolve(await packageFile(packageText(steps)).arrayBuffer()); await settle();
+  run.refresh([...days, day(3, { result: failure }), day(4)]);
+  press(run.dom.get('tree-to-file'));
+  assert.deepEqual(run.dials(), ['3of 4']);
+  // So does the choice of a call.
+  const other = await mount(t, { rows: [...called('First'), ...called('Second')] }), late = deferred(), next = packageFile(packageText(steps));
+  next.arrayBuffer = () => late.promise;
+  other.get('input').files = [next]; other.get('input').dispatchEvent(new Event('change'));
+  press(other.get('to-recorded'));
+  late.resolve(await packageFile(packageText(steps)).arrayBuffer()); await settle();
+  other.refresh([...called('First'), ...called('Second', { result: failure })]);
+  press(other.dom.get('tree-to-file'));
+  assert.deepEqual([other.get('call').value, other.says('Prepare')], ['\\Master\\Second\\Load', ['0 ms', 'Failure']]);
+  // From then on it stays, also where the first look brought nothing new.
+  const third = await mount(t, { rows: [...called('First'), ...called('Second')] }), last = deferred(), file3 = packageFile(packageText(steps));
+  file3.arrayBuffer = () => last.promise;
+  third.get('input').files = [file3]; third.get('input').dispatchEvent(new Event('change'));
+  press(third.get('to-recorded'));
+  last.resolve(await packageFile(packageText(steps)).arrayBuffer()); await settle();
+  press(third.dom.get('tree-to-file'));
+  third.refresh([...called('First'), ...called('Second', { result: failure })]);
+  assert.equal(third.get('call').value, '\\Master\\First\\Load');
+});
+
+test('a loop that opens late starts at its first failure, and then follows as any other', async t => {
+  const day = (n, changes = {}) => row(`\\Loop[${n}]\\Load`, changes), days = [day(1), day(2)], more = [...days, day(3, { result: failure }), day(4)];
+  const run = await mount(t, { rows: days });
+  await run.open(packageText([{ name: 'Loop', type: 'STOCK:FORLOOP', at: [0, 0], open: false, steps: [{ name: 'Load', at: [0, 0] }] }]));
+  run.refresh(more); run.toggle('Loop');
+  assert.deepEqual(run.dials(), ['3of 4']);
+  const other = await mount(t, { rows: days });
+  await other.open(packageText([{ name: 'Loop', type: 'STOCK:FORLOOP', at: [0, 0], open: false, steps: [{ name: 'Load', at: [0, 0] }] }]));
+  other.toggle('Loop'); other.refresh(more);
+  assert.deepEqual(other.dials(), ['4of 4']);
+});
+
+test('what an execution recorded leaves the page with the access to it, also while the view is away', async t => {
+  const rows = [...called('First'), ...called('Second')], texts = run => [run.get('status').title, run.get('call').textContent, run.get('current').textContent, run.get('diagram').textContent].join(' ');
+  for (const [away, last] of [[false, run => run.tab.render({ ...run.state, page: null }, false, null)],
+    [true, run => run.tab.render({ ...run.state, page: null, phase: 'error', error: { message: 'Denied', status: 403, requestId: null } }, false, run.data)],
+    [false, run => run.tab.dispose()]]) {
+    const run = await mount(t, { rows });
+    await run.open(packageText(steps));
+    run.focus('Prepare');
+    assert.match(texts(run), /Master.*Success.*Success/s);
+    if (away) press(run.get('to-recorded'));
+    last(run);
+    assert.doesNotMatch(texts(run), /Master|Success|0 ms/);
+  }
+});
+
+test('a refused read of the package starts takes a call that only they told from a view that is away', async t => {
+  const rows = called('First'), calls = childPage([child('1', { package_name: 'Load.dtsx', package_path: '\\Package', execution_path: '\\Master\\Second\\Load' })]);
+  const run = await mount(t, { rows });
+  await run.open(packageText(steps));
+  run.refresh(rows, { calls });
+  assert.deepEqual(optionsOf(run), ['\\Master\\First', '\\Master\\Second']);
+  press(run.get('to-recorded'));
+  run.refresh(rows, { callsError: new ApiError('http', { status: 403 }) });
+  assert.deepEqual([optionsOf(run), run.get('status').title.includes('End unconfirmed')], [['\\Master\\First'], false]);
+  // One of them that was picked does not come back by itself; one with rows of its own stays.
+  for (const [picked, kept, status] of [['Third', 'Second', 403], ['First', 'First', 403], ['Third', 'Third', 503]]) {
+    const some = [...called('First'), ...called('Second', { result: failure })], third = childPage([child('1', { package_name: 'Load.dtsx',
+      package_path: '\\Package', execution_path: '\\Master\\Third\\Load' })]), other = await mount(t, { rows: some }), choice = other.get('call');
+    await other.open(packageText(steps));
+    other.refresh(some, { calls: third });
+    choice.value = `\\Master\\${picked}\\Load`; choice.dispatchEvent(new Event('change'));
+    press(other.get('to-recorded'));
+    other.refresh(some, { callsError: new ApiError('http', { status }) });
+    other.refresh(some, { calls: third });
+    press(other.dom.get('tree-to-file'));
+    assert.deepEqual([optionsOf(other).length, choice.value], [3, `\\Master\\${kept}\\Load`]);
+    // Nor when the rows came first, and the refusal after them.
+    choice.value = `\\Master\\${picked}\\Load`; choice.dispatchEvent(new Event('change'));
+    const page = pageOf(some), step = changes => other.tab.render({ ...other.state, page, ...changes }, false, other.data);
+    step({ page: null }); step({}); step({ callsError: new ApiError('http', { status }) });
+    step({ page: null }); step({}); step({ calls: third });
+    assert.equal(choice.value, `\\Master\\${kept}\\Load`);
+    // Nor when the other view was on by the time of the refusal.
+    choice.value = `\\Master\\${picked}\\Load`; choice.dispatchEvent(new Event('change'));
+    step({ page: null }); step({});
+    press(other.get('to-recorded'));
+    step({ callsError: new ApiError('http', { status }) }); step({ calls: third });
+    press(other.dom.get('tree-to-file'));
+    assert.equal(choice.value, `\\Master\\${kept}\\Load`);
+  }
+});
+
+test('a refused read empties the details during a press as well', async t => {
+  const run = await mount(t, { rows: loaded });
+  await run.open(packageText(steps));
+  run.focus('Prepare');
+  assert.match(run.get('current').textContent, /Success/);
+  run.get('scroll').dispatchEvent(Object.assign(new Event('mousedown'), { button: 0, buttons: 1 }));
+  run.tab.render({ ...run.state, page: null }, false, null);
+  assert.doesNotMatch(run.get('current').textContent, /Success|0 ms/);
+});
+
+test('a recorded path of thousands of levels is no obstacle', async t => {
+  const deep = '\\A'.repeat(8000), run = await mount(t, { rows: [row(deep)] });
+  await run.open(packageText(steps));
+  assert.equal(run.get('status').textContent, 'Load.dtsx · 5 steps · 1 recorded step is not in this file, which may be another version');
+});
+
+test('steps that share a name, or whose name reads as a path, take no result', async t => {
+  const run = await mount(t, { rows: [row('\\Work', { result: failure }), row('\\Box\\Load')] });
+  const text = packageText([{ name: 'Work' }, { name: 'Unused', disabled: true }, { name: 'Odd' }, { name: 'Box', steps: [{ name: 'Load' }] }])
+    .replace('DTS:ObjectName="Unused"', 'DTS:ObjectName="Work"').replace('DTS:ObjectName="Odd"', 'DTS:ObjectName="Box\\Load"');
+  await run.open(text);
+  assert.deepEqual(['Work', 'Box\\Load', 'Load'].map(name => run.says(name)), [['Not recorded', null], ['Not recorded', null], ['0 ms', 'Success']]);
+});
+
+test('a step with a bracket in its name does not pass for an event handler', async t => {
+  const run = await mount(t, { rows: [row('\\Loop.EventHandlers[OnError]\\Mail', { result: failure })] });
+  await run.open(packageText([{ name: 'Loop.EventHandlers[OnError]', steps: [{ name: 'Mail' }] }]));
+  assert.deepEqual(run.says('Mail'), ['Not recorded', null]);
+});
+
+test('a refresh that changes no size keeps the layout, and says that another file is being read', async t => {
+  const run = await mount(t, { rows: loaded }), held = deferred(), next = packageFile(packageText(steps), 'Next.dtsx');
+  await run.open(packageText(steps));
+  const path = run.get('diagram').children[0].children[0].getAttribute('d'), { left } = run.find('Finish').style;
+  // Finding places for the names is the slow part: it goes back through the parts of each line.
+  const { toReversed } = Array.prototype;
+  let laid = 0;
+  Array.prototype.toReversed = function () { if (this[0]?.upright !== undefined) laid += 1; return toReversed.call(this); };
+  t.after(() => { Array.prototype.toReversed = toReversed; });
+  run.refresh(loaded.map(item => ({ ...item, result: success })));
+  assert.equal(laid, 0);
+  run.toggle('Loop'); run.toggle('Loop');
+  assert.ok(laid > 0);
+  assert.deepEqual([run.get('diagram').children[0].children[0].getAttribute('d'), run.find('Finish').style.left], [path, left]);
+  next.arrayBuffer = () => held.promise;
+  run.get('input').files = [next]; run.get('input').value = 'Next.dtsx'; run.get('input').dispatchEvent(new Event('change'));
+  assert.equal(run.get('input').value, '', 'the page keeps no way to the file');
+  run.refresh(loaded);
+  assert.deepEqual([run.get('status').textContent, run.get('status').title], ['Reading Next.dtsx…', 'Reading Next.dtsx…']);
+  held.resolve(await packageFile(packageText([])).arrayBuffer()); await settle();
+  assert.match(run.get('status').textContent, /^Next\.dtsx · 0 steps/);
 });
 
 test('of several calls of one package the first failed one is on view, and the user picks another', async t => {

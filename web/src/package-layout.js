@@ -8,6 +8,7 @@ const lane = 10;   // between a step and a line that goes around it, enough for 
 // it touches.
 const covering = 1000, ambiguous = 5;
 const besideName = 24;   // in all, left and right of a name between two steps, with the head of the line
+const besideLine = 2 * arrow;   // the least between two steps side by side with a line between them, half of it its head
 
 // The width of a step that shows nothing of what it holds.
 export const stepWidth = ({ size }) => Math.max(leastWidth, Math.min(mostWidth, size[0]));
@@ -15,10 +16,10 @@ export const stepWidth = ({ size }) => Math.max(leastWidth, Math.min(mostWidth, 
 // Each step keeps the place the file gives it. Where a step needs more room than it had there (an open container, a name
 // on several lines), what stood to its right moves right by as much and what stood below it moves down; nothing overlaps.
 // `open` holds the open containers and `heights` the height of each step on view, for an open one that of its head.
-// `names` holds the size of what a line says, by constraint; two steps side by side get room for it. `gaps` holds the least
-// height between two steps, one below the other, by what holds them, and `widths` the width of the steps that need more than
-// the file gives them. The widths do not depend on the heights. Returns the `boxes` by step and the size of the whole, with
-// a margin around it.
+// `names` holds the size of what a line says, by constraint; two steps side by side get room for it, or for the
+// line alone. `gaps` holds the least height between two steps, one below the other, by what holds them, and `widths` the
+// width of the steps that need more than the file gives them. The widths do not depend on the heights. Returns the `boxes`
+// by step and the size of the whole, with a margin around it.
 export function placeSteps(root, open, heights, { margin = 0, names = new Map(), gaps = new Map(), widths = new Map() } = {}) {
   const boxes = new Map();
   function place(owner) {
@@ -29,13 +30,14 @@ export function placeSteps(root, open, heights, { margin = 0, names = new Map(),
       const height = inner ? head + belowHead + inner.height + inset : head;
       const [x, y] = step.at;
       return { step, x, y, right: x + Math.max(fileWidth, 2), bottom: y + Math.max(fileHeight, 1), width, height,
-        room: 0, left: 0, top: 0 };
+        room: 0, left: 0, top: 0, before: new Set() };
     });
     const byStep = new Map(items.map(item => [item.step, item]));
-    for (const constraint of owner.constraints ?? []) if (names.has(constraint)) {
+    for (const constraint of owner.constraints ?? []) {
       const from = byStep.get(constraint.from), to = byStep.get(constraint.to), [near, far] = from.x < to.x ? [from, to] : [to, from];
       const beside = far.x >= near.right && (to.y - from.bottom < turn + arrow || open.has(from.step));
-      if (beside) near.room = Math.max(near.room, names.get(constraint)[0] + besideName - (far.x - near.right));
+      const room = names.has(constraint) ? names.get(constraint)[0] + besideName : besideLine;
+      if (beside) near.room = Math.max(near.room, room - (far.x - near.right)); else to.before.add(from);
     }
     const start = Math.min(...items.map(({ x }) => x)), first = Math.min(...items.map(({ y }) => y));
     // From left to right: how far everything beyond a right edge has moved so far.
@@ -51,7 +53,10 @@ export function placeSteps(root, open, heights, { margin = 0, names = new Map(),
     const above = [];
     for (const item of items.toSorted((a, b) => a.y - b.y || a.x - b.x)) {
       item.top = item.y - first;
-      for (const other of above) if (item.left < other.left + other.width && other.left < item.left + item.width) {
+      for (const other of above) {
+        // A line that leaves below has no room beside its step, should that one grow.
+        const near = item.before.has(other) ? besideLine : 0;
+        if (item.left >= other.left + other.width + near || other.left >= item.left + item.width + near) continue;
         const gap = item.y - other.bottom, least = gaps.get(owner) ?? 0;
         item.top = Math.max(item.top, other.top + other.height + Math.max(least, gap < 0 ? leastGap : Math.min(gap, mostGap)));
       }
@@ -142,9 +147,17 @@ function crosses(points, { left, top, width, height }) {
 // another line or a frame that its line is not in: so it goes to the middle of its own line, or nearer to the step at the
 // end, or beside the line there; where lines share a stretch, to the end, which says whose condition it is. Failing that,
 // where it covers the least; and once more with those names first. Returns the `places` and the lines whose names still
-// cover something, `crowded`.
+// cover something, `crowded`. The work grows with the names times the lines and steps: much of it gets one try (`once`),
+// and more than that none (`rough`), each name then standing on its line without regard to the rest.
+const mostRetried = 2e5, mostTried = 1e6;
 export function placeNames(lines, boxes, frames = []) {
+  const work = lines.filter(({ name }) => name).length * (lines.length + boxes.length);
+  if (work > mostTried) {
+    const places = lines.map(line => line.name ? placesOf(line)[0] : null);
+    return { places: places.map(place => place && [place.x, place.y]), crowded: new Set(), once: true, rough: true };
+  }
   const tried = tryNames(lines, boxes, frames, lines);
+  if (work > mostRetried) return { ...tried, once: true };
   if (!tried.crowded.size) return tried;
   const again = tryNames(lines, boxes, frames, lines.toSorted((a, b) => tried.crowded.has(b) - tried.crowded.has(a)));
   return again.crowded.size < tried.crowded.size ? again : tried;
@@ -172,7 +185,9 @@ function tryNames(lines, boxes, frames, order) {
         const down = Math.min(bottom(place), bottom(thing)) - Math.max(place.top, thing.top) - 1;
         if (across > 0 && down > 0) cost += covering * across * down;
       }
-      cost += [...others, ...outside].filter(part => meet(part, place)).length;
+      if (cost >= least) continue;
+      for (const part of others) if (meet(part, place)) cost += 1;
+      for (const part of outside) if (meet(part, place)) cost += 1;
       if (!last && others.some(part => meet(part, { left: on[0] - 1, top: on[1] - 1, width: 2, height: 2 }))) cost += ambiguous;
       if (cost < least) [best, least] = [place, cost];
       if (!cost) break;
