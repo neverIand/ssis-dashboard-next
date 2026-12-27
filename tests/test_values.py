@@ -57,13 +57,20 @@ class ValueTests(unittest.TestCase):
             # The SQL's four fixed orders: scope or name (case-insensitive here, as a CI catalog collation), each
             # with the ID as tie-break, ascending or descending.
             # A type selection runs its own file with one more parameter, the type mask.
-            last_type, last_name, last, scopes, by_name, descending, *typed = seek
-            self.assertEqual(resource, f'api-values-parameters{"-typed" if typed else ""}-page.sql')
-            types = typed[0] if typed else None
+            # The type order runs a third file, with the type mask always there.
+            by_type, last_text = resource == 'api-values-parameters-by-type-page.sql', None
+            if by_type:
+                last_text, last, scopes, types, descending = seek
+                by_name = 0
+            else:
+                last_type, last_text, last, scopes, by_name, descending, *typed = seek
+                self.assertEqual(resource, f'api-values-parameters{"-typed" if typed else ""}-page.sql')
+                types = typed[0] if typed else None
             scope_bits, type_names = {20: 1, 30: 2, 50: 4}, VALUE_TYPES
-            key = ((lambda r: (r['name'].casefold(), r[identity])) if by_name
+            text = 'sql_type' if by_type else 'name' if by_name else None
+            key = ((lambda r: (r[text].casefold(), r[identity])) if text
                    else (lambda r: (r['object_type'], r[identity])))
-            after = None if last is None else ((last_name.casefold(), last) if by_name else (last_type, last))
+            after = None if last is None else ((last_text.casefold(), last) if text else (last_type, last))
             selected = sorted((r for r in source if r[identity] <= upper
                                and (scopes is None or scope_bits.get(r['object_type'], 0) & scopes)
                                and (types is None or r['sql_type'] in type_names
@@ -188,6 +195,40 @@ class ValueTests(unittest.TestCase):
             self.invalid_cursor({'sort': 'name', 'limit': '1',
                                  'cursor': cursors.seal({**payload, 'sort_key': key, 'last_id': key[1]})})
         self.page({'sort': 'name', 'limit': '1', 'cursor': cursors.seal({**payload, 'sort_key': ['😀' * 64, '2']})})
+
+    def test_parameters_sort_by_data_type_with_or_without_filters_and_continue_in_that_order(self):
+        specs = (('String', 30), ('Int32', 20), ('string', 50), ('Boolean', 30), ('Int32', 50), ('Odd type', 30))
+        self.rows['parameters'] = [row(identifier=i, sql_type=name, object_type=code) for i, (name, code) in enumerate(specs, 1)]
+        whole = ['4', '2', '5', '6', '1', '3']
+        for direction, step in (('asc', 1), ('desc', -1)):
+            for selected, masks, expected in (({}, (None, None), whole), ({'scope':'system'}, (4, None), ['5', '3']),
+                                              ({'sql_type':'Int32,String'}, (None, 64 | 1024), ['2', '5', '1']),
+                                              ({'scope':'project,package', 'sql_type':'Int32'}, (3, 64), ['2'])):
+                with self.subTest(direction=direction, selected=selected):
+                    values, seen, last = {'sort':'sql_type', 'direction':direction, 'limit':'1', **selected}, [], (None, None)
+                    page = self.page(values)
+                    self.assertEqual((page['meta']['sort'], page['meta']['direction']), ('sql_type', direction))
+                    while True:
+                        self.assertEqual(self.query.call_args.args, ('api-values-parameters-by-type-page.sql',
+                                         (42, 2, 6, *last, *masks, int(direction == 'desc'))))
+                        item = page['data'][0]
+                        seen.append(item['execution_parameter_id'])
+                        if not page['meta']['has_more']:
+                            break
+                        self.assertEqual(self.payload(page)['sort_key'], [item['sql_type'], seen[-1]])
+                        last = (item['sql_type'], int(seen[-1]))
+                        page = self.page({**values, 'cursor':page['meta']['next_cursor']})
+                    self.assertEqual(seen, expected[::step])
+        first = self.page({'sort':'sql_type', 'limit':'1'})
+        for changes in ({}, {'sort':'name'}, {'sort':'sql_type', 'direction':'desc'}, {'sort':'sql_type', 'sql_type':'Int32'}):
+            self.invalid_cursor({'limit':'1', **changes, 'cursor':first['meta']['next_cursor']})
+        payload = self.payload(first)
+        for key in ([None, '4'], [30, '4'], ['x' * 129, '4'], ['\U0001f600' * 65, '4'], ['\ud800', '4'], [['Boolean'], '4']):
+            self.invalid_cursor({'sort':'sql_type', 'limit':'1', 'cursor':cursors.seal({**payload, 'sort_key':key})})
+        chosen = {'sort':'sql_type', 'limit':'1', 'sql_type':'Int32,String'}
+        payload = self.payload(self.page(chosen))
+        self.invalid_cursor({**chosen, 'cursor':cursors.seal({**payload, 'sort_key':['Boolean', payload['last_id']]})})
+        self.assertEqual(self.get({'section':'overrides', 'sort':'sql_type'}).status_code, 400)
 
     def test_overrides_sort_by_id_or_path_in_either_direction_and_continue_in_that_order(self):
         self.app.config['API_OVERRIDE_VALUES_ENABLED'] = True

@@ -274,6 +274,90 @@ ORDER BY parameter_name, execution_parameter_id;
             self.cursor.execute('ROLLBACK TRANSACTION parameter_filters;')
         self.assertEqual(self.keys(execution_id, 2**63 - 1), baseline)
 
+    def test_each_parameter_statement_shows_every_value_under_its_own_id_and_no_sensitive_one(self):
+        executions = self.rows("""
+SELECT TOP (1) execution_id FROM catalog.executions
+WHERE status IN (3, 4, 6, 7, 9) ORDER BY execution_id DESC;
+""")
+        self.assertTrue(executions, 'The local SSISDB needs a completed visible execution for this test.')
+        execution_id = executions[0]['execution_id']
+        self.cursor.execute('SAVE TRANSACTION parameter_values;')
+        try:
+            wanted = {}
+            for scope, sensitive, value, shown in (
+                    (20, 0, "N'first 影'", 'first 影'), (30, 0, "CONVERT(float, 0.1)", '1.0000000000000001e-001'),
+                    (50, 0, "CONVERT(real, 1.5)", '1.5000000000000000e+000'), (30, 0, "CONVERT(bigint, 9223372036854775807)", '9223372036854775807'),
+                    (20, 0, "CONVERT(datetime2(3), '2026-12-27T01:02:03.004')", '2026-12-27T01:02:03.004'),
+                    (50, 0, "CONVERT(varbinary(4), 0x00FF10)", '0x00FF10'), (30, 0, "CONVERT(bit, 1)", '1'), (20, 0, "N''", ''),
+                    (30, 0, "NULL", None), (20, 1, "N'synthetic, to be hidden'", None)):
+                self.sequence += 1
+                key = self.rows(f"""
+SET NOCOUNT ON;
+INSERT internal.execution_parameter_values
+    (execution_id, object_type, parameter_data_type, parameter_name, parameter_value, sensitive, [required], value_set, runtime_override)
+VALUES (?, ?, N'String', ?, CONVERT(sql_variant, {value}), ?, 0, 1, 0);
+SELECT CONVERT(bigint, SCOPE_IDENTITY()) AS id;""", (execution_id, scope, f'{self.prefix}_{self.sequence}', sensitive))[0]['id']
+                wanted[key] = shown
+            fence = self.rows(load_query('api-values-parameters-fence.sql'), (execution_id,))[0]['upper_id']
+            # One page takes every parameter of the execution, however many it had.
+            limit = self.rows('SELECT COUNT(*) AS n FROM catalog.execution_parameter_values WHERE execution_id = ?;', (execution_id,))[0]['n']
+            typed = self.rows(load_query('api-values-parameters-by-type-page.sql'), (execution_id, limit + 1, fence, None, None, None, None, 0))
+            for name, rows in (('by scope', self.page(execution_id, limit, fence)), ('by name', self.page(execution_id, limit, fence, by_name=True)),
+                               ('filtered', self.page(execution_id, limit, fence, types=('String',))), ('by type', typed)):
+                with self.subTest(statement=name):
+                    values = {row['execution_parameter_id']: row['value'] for row in rows}
+                    self.assertEqual({key: values[key] for key in wanted}, wanted)
+        finally:
+            self.cursor.execute('ROLLBACK TRANSACTION parameter_values;')
+
+    def test_parameter_pages_by_data_type_walk_both_directions_with_and_without_filters(self):
+        executions = self.rows("""
+SELECT TOP (1) execution_id FROM catalog.executions
+WHERE status IN (3, 4, 6, 7, 9) ORDER BY execution_id DESC;
+""")
+        self.assertTrue(executions, 'The local SSISDB needs a completed visible execution for this test.')
+        execution_id = executions[0]['execution_id']
+        baseline = self.keys(execution_id, 2**63 - 1)
+        self.cursor.execute('SAVE TRANSACTION parameter_types;')
+        try:
+            # Case and a trailing space tie under the collation, so the ID orders those spellings.
+            for round_ in range(2):
+                for index, data_type in enumerate(('String', 'string', 'Int32', 'String ', *PARAMETER_TYPES, 'Object')):
+                    self.insert_parameter(execution_id, (20, 30, 50, 32767)[(index + round_) % 4], data_type=data_type)
+            fence = self.rows(load_query('api-values-parameters-fence.sql'), (execution_id,))[0]['upper_id']
+            later = self.insert_parameter(execution_id, 20, data_type='Boolean')
+            selections = ((None, None), ((30,), None), ((20, 50), None), (None, ('Int32', 'String')), ((20, 30, 50), PARAMETER_TYPES),
+                          ((50,), ('String',)))
+            for (scopes, types), descending in itertools.product(selections, (False, True)):
+                order = 'DESC' if descending else 'ASC'
+                expected = [row for row in self.rows(f"""
+SELECT execution_parameter_id, object_type, parameter_data_type FROM catalog.execution_parameter_values
+WHERE execution_id = ? AND execution_parameter_id <= ?
+ORDER BY parameter_data_type {order}, execution_parameter_id {order};
+""", (execution_id, fence)) if (scopes is None or row['object_type'] in scopes)
+                            and (types is None or row['parameter_data_type'] in types)]
+                self.assertTrue(expected)
+                for limit in (1, 4):
+                    with self.subTest(scopes=scopes, types=types, descending=descending, limit=limit):
+                        actual, last = [], (None, None)
+                        for _ in range(len(expected) + 2):
+                            rows = self.rows(load_query('api-values-parameters-by-type-page.sql'),
+                                             (execution_id, limit + 1, fence, *last,
+                                              None if scopes is None else sum(self.SCOPE_BITS[code] for code in scopes),
+                                              None if types is None else sum(1 << PARAMETER_TYPES.index(name) for name in types),
+                                              int(descending)))
+                            rows = [row for row in rows if not row['page_empty']]
+                            actual += rows[:limit]
+                            if len(rows) <= limit:
+                                break
+                            last = actual[-1]['sql_type'], actual[-1]['execution_parameter_id']
+                        self.assertEqual([(row['execution_parameter_id'], row['sql_type']) for row in actual],
+                                         [(row['execution_parameter_id'], row['parameter_data_type']) for row in expected])
+                        self.assertNotIn(later, [row['execution_parameter_id'] for row in actual])
+        finally:
+            self.cursor.execute('ROLLBACK TRANSACTION parameter_types;')
+        self.assertEqual(self.keys(execution_id, 2**63 - 1), baseline)
+
     SYNTHETIC = object()
 
     def insert_override(self, execution_id, path, sensitive=False, value=SYNTHETIC):

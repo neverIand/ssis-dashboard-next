@@ -9,8 +9,8 @@ from dashboard.validation import InvalidInput
 
 QUERY_PARAMETERS = ('limit', 'cursor', 'section', 'scope', 'sql_type', 'sort', 'direction')
 SECTIONS = {'parameters': 'execution_parameter_id', 'overrides': 'property_id'}
-# Parameters sort by scope (object type) or name, overrides by property ID or path; the ID breaks ties.
-SORTS = {'parameters': ('object_type', 'name'), 'overrides': ('property_id', 'property_path')}
+# Parameters sort by scope (object type), name or data type, overrides by property ID or path; the ID breaks ties.
+SORTS = {'parameters': ('object_type', 'name', 'sql_type'), 'overrides': ('property_id', 'property_path')}
 PARAMETER_SCOPES = {name: code for code, name in wire.PARAMETER_OBJECT_TYPES.items()}
 # The SQL's scope and type masks: one bit per known scope (by code) and per SSIS parameter data type (by name).
 SCOPE_BITS = {20: 1, 30: 2, 50: 4}
@@ -95,7 +95,7 @@ def value_page(value, values, config):
         scope = cursors.scope_digest(config)
         state, upper, last, as_of = paging.continuation(values, resource='v1/values', selection=selection,
                                                         scope=scope, now=now)
-        last_type = last_name = None
+        last_type = last_name = last_data_type = None
         if state is not None:
             key, nulls = state['sort_key'], state['sort_nulls']
             width = 2 if section == 'parameters' else 1
@@ -106,6 +106,14 @@ def value_page(value, values, config):
                 last_type = key[0]
                 if (type(last_type) is not int or not -32768 <= last_type <= 32767
                         or scope_codes and last_type not in scope_codes):
+                    raise cursors.InvalidCursor()
+            elif section == 'parameters' and sort == 'sql_type':
+                last_data_type = key[0]
+                try:
+                    known = wire.catalog_text(last_data_type, 128, units=True) is not None
+                except ValueError:
+                    known = False
+                if not known or types and last_data_type not in types:
                     raise cursors.InvalidCursor()
             elif section == 'parameters':
                 last_name = key[0]
@@ -122,19 +130,25 @@ def value_page(value, values, config):
     identity = SECTIONS[section]
     if upper is not None:
         parameters = (identifier, limit + 1, upper)
+        page = section
         if section == 'parameters':
-            parameters += (last_type, last_name, last,
-                           sum(SCOPE_BITS[code] for code in scope_codes) if scopes else None,
-                           int(sort == 'name'), int(direction == 'desc'))
-            if types:
-                # A type selection has its own statements, so pages without one keep their covered seeks.
-                parameters += (sum(1 << PARAMETER_TYPES.index(name) for name in types),)
+            scope_mask = sum(SCOPE_BITS[code] for code in scope_codes) if scopes else None
+            type_mask = sum(1 << PARAMETER_TYPES.index(name) for name in types) if types else None
+            # The type order and a type selection have their own statements, so the other pages keep their covered seeks.
+            if sort == 'sql_type':
+                page += '-by-type'
+                parameters += (last_data_type, last, scope_mask, type_mask, int(direction == 'desc'))
+            else:
+                parameters += (last_type, last_name, last, scope_mask, int(sort == 'name'), int(direction == 'desc'))
+                if types:
+                    page += '-typed'
+                    parameters += (type_mask,)
         if section == 'overrides':
             parameters += (last, int(config['API_OVERRIDE_VALUES_ENABLED']), int(sort == 'property_path'),
                            int(direction == 'desc'))
         # A path page continues from the last row's path, which the SQL reads by its ID (paths stay out of cursors).
         rows, anchor_missing = paging.observation_rows(
-            query('api-values-' + section + ('-typed' if types else '') + '-page.sql', parameters),
+            query('api-values-' + page + '-page.sql', parameters),
             limit=limit, execution_id=value,
             identity=identity, label='values', flag='anchor_missing' if section == 'overrides' else None)
         if anchor_missing:
@@ -152,7 +166,7 @@ def value_page(value, values, config):
     token = None
     if has_more:
         last_id = data[-1][identity]
-        key = ([data[-1]['object_type']['code'] if sort == 'object_type' else data[-1]['name'], last_id]
+        key = ([data[-1]['object_type']['code'] if sort == 'object_type' else data[-1][sort], last_id]
                if section == 'parameters' else [last_id])
         token = paging.next_cursor(resource='v1/values', selection=selection, scope=scope, as_of=as_of,
                                    upper=upper, last_id=last_id, key=key, nulls=[False] * len(key))
