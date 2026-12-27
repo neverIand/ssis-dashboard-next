@@ -140,23 +140,26 @@ BEGIN
     FROM #execution_page AS p INNER JOIN #page_counts AS recorded ON recorded.execution_id = p.execution_id;
 END;
 
+-- By page row, as the ID page does: the whole view's aggregation checked a per-grant reader's permission on every execution.
 IF @sort <> N'logging_level'
     UPDATE p SET logging_level = l.logging_level, logging_rows = l.logging_rows
     FROM #execution_page AS p
-    INNER JOIN (
-        SELECT v.execution_id, COUNT_BIG(*) AS logging_rows,
+    CROSS APPLY (
+        SELECT COUNT_BIG(*) AS logging_rows,
                MAX(CONVERT(int, CASE WHEN v.object_type = 50 AND v.parameter_name = N'LOGGING_LEVEL' THEN v.parameter_value END)) AS logging_level
         FROM catalog.execution_parameter_values AS v
-        WHERE v.object_type = 50 AND v.parameter_name = N'LOGGING_LEVEL'
-        GROUP BY v.execution_id
-    ) AS l ON l.execution_id = p.execution_id;
+        WHERE v.execution_id = p.execution_id AND v.object_type = 50 AND v.parameter_name = N'LOGGING_LEVEL'
+    ) AS l;
 
--- Recheck public execution visibility when fetching page metadata.
+-- Recheck public execution visibility when fetching page metadata, one page row at a time: as a plain join the view
+-- checked a per-grant reader's permission on every execution there is. TOP (1) keeps the lookup per row.
 SELECT p.*, e.folder_name, e.project_name, e.package_name, e.project_lsn,
        e.environment_folder_name, e.environment_name, e.status,
        e.created_time AS created_at, e.start_time AS started_at, e.end_time AS ended_at
 FROM #execution_page AS p
-INNER JOIN catalog.executions AS e ON e.execution_id = p.execution_id
+CROSS APPLY (SELECT TOP (1) v.folder_name, v.project_name, v.package_name, v.project_lsn, v.environment_folder_name,
+                    v.environment_name, v.status, v.created_time, v.start_time, v.end_time
+             FROM catalog.executions AS v WHERE v.execution_id = p.execution_id) AS e
 ORDER BY sort_null1 ASC,
          CASE WHEN @descending = 0 THEN sort_number END ASC, CASE WHEN @descending = 1 THEN sort_number END DESC,
          CASE WHEN @descending = 0 THEN p.execution_id END ASC, CASE WHEN @descending = 1 THEN p.execution_id END DESC;
