@@ -1,6 +1,6 @@
-import { pathFits } from './events.js';
 import { drawIcon, mountFrame } from './diagram-frame.js';
 import { createDisplay, errorLabel } from './display.js';
+import { mountErrorsButton } from './errors-button.js';
 import { mountDial } from './iteration-dial.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { mountParts } from './mount-parts.js';
@@ -147,13 +147,9 @@ export function mountTree(root, { metadata, actions }) {
     const badge = element('span', 'result-badge'), list = element('dl');
     fields.Path.group.className = 'tree-path';
     list.append(...Object.values(fields).map(field => field.group));
-    // The errors recorded at the selected step, or in what it holds, where a failure is.
-    const errors = element('button', 'tree-errors'), outcome = element('span');
-    const canShowErrors = metadata.capabilities.events && metadata.event_kinds.includes('errors');
-    errors.type = 'button';
-    errors.textContent = 'Show errors';
-    listen(errors, 'click', () => { fill(false); actions.errors(errors.dataset.path); });
-    fields.Result.value.append(outcome, errors);
+    const outcome = element('span'), errors = own(mountErrorsButton(document, { metadata,
+      open(path) { fill(false); actions.errors(path); }, leave: () => scroll.focus({ preventScroll: true }) }));
+    fields.Result.value.append(outcome, errors.node);
     details.replaceChildren(list);
     own(() => details.replaceChildren());
     function describe(row) {
@@ -173,10 +169,7 @@ export function mountTree(root, { metadata, actions }) {
       text(fields.ID.value, seen === null ? dash : start ? seen.observation_id : seen.statistics_id);
       text(fields.Path.value, row ? (seen === null ? row.node?.key : seen.execution_path) ?? '—' : '');
       const step = row?.node, failed = row?.leaf ? resultKey(tree, seen) === '1' : step?.failed;
-      const known = Boolean(step && failed && canShowErrors && pathFits(step.key));
-      if (!known && document.activeElement === errors) scroll.focus({ preventScroll: true });
-      errors.hidden = !known;
-      if (known) errors.dataset.path = step.key; else delete errors.dataset.path;
+      errors.show(step && failed ? step.key : null);
       showDetails(row && records.get(row.key).node);
     }
     describe(null);

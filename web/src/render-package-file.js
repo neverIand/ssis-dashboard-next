@@ -1,11 +1,12 @@
 import { transient } from './api.js';
 import { drawIcon, mountFrame } from './diagram-frame.js';
 import { createDisplay } from './display.js';
+import { mountErrorsButton } from './errors-button.js';
 import { mountDial } from './iteration-dial.js';
 import { mountParts } from './mount-parts.js';
 import { PackageFileError, readPackageFile } from './package-file.js';
 import { placeNames, placeSteps, route } from './package-layout.js';
-import { callFailed, packageCalls, resultsOf, strangers, unmatched } from './package-results.js';
+import { callFailed, failedIn, packageCalls, resultsOf, strangers, unmatched } from './package-results.js';
 import { typeOf } from './package-types.js';
 import { createMark, resultKey, resultText } from './result-mark.js';
 import { buildTree, ownObservation } from './tree.js';
@@ -52,7 +53,7 @@ export function runsAfter({ after }) {
 // execution on view recorded for them. An execution can call one package several times: the steps then stand for one call.
 // One step is the focus stop, as in the recorded tree: Up, Down and the Page keys go through the steps on view in reading
 // order, Right and Left open and close a container.
-export function mountPackageFile(root, { metadata }) {
+export function mountPackageFile(root, { metadata, actions }) {
   return mountParts((own, disposeParts) => {
     const document = root.ownerDocument, window = document.defaultView, get = key => root.querySelector(`[data-file-${key}]`);
     const panel = get('panel'), scroll = get('scroll'), canvas = get('diagram'), details = get('current'), status = get('status');
@@ -92,6 +93,9 @@ export function mountPackageFile(root, { metadata }) {
     }));
     fields.Path.group.className = 'tree-path';
     const list = element('dl', 'package-fields'), badge = element('span', 'result-badge');
+    const outcome = element('span'), errors = own(mountErrorsButton(document, { metadata,
+      open(path) { frame.fill(false); actions.errors(path); }, leave: () => scroll.focus({ preventScroll: true }) }));
+    fields.Result.value.append(outcome, errors.node);
     list.append(...Object.values(fields).map(({ group }) => group));
     details.replaceChildren(list);
     own(() => details.replaceChildren());
@@ -112,15 +116,17 @@ export function mountPackageFile(root, { metadata }) {
       if (seen) {
         badge.dataset.result = resultKey(tree, seen);
         text(badge, resultText(tree, seen));
-        fields.Result.value.replaceChildren(badge);
+        outcome.replaceChildren(badge);
       } else {
-        text(fields.Result.value, !step || !call ? ''
+        text(outcome, !step || !call ? ''
           : total ? `${count(total, 'row', 'rows')}, see Recorded` : missing());
       }
       text(fields.Started.value, seen ? display.tableTimestamp(seen.started_at, data.execution.started_at) : dash);
       text(fields.Ended.value, seen ? display.tableTimestamp(seen.ended_at, data.execution.started_at) : dash);
       text(fields.Duration.value, seen ? display.duration(seen.duration_seconds) : dash);
       text(fields.Path.value, step ? seen?.execution_path ?? step.path : '');
+      const place = results.get(step)?.place;
+      errors.show(place && failedIn(tree, call, place) ? place.key : null);
       frame.showDetails(step && headOf(step));
     }
     // Nothing for a step, in all of the recorded rows or in the part of them that was read.

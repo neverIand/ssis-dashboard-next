@@ -17,10 +17,12 @@ export function packageCalls(tree, fileName) {
   return calls;
 }
 
+const isFailure = ({ result }) => result?.code === 1 && result.name !== 'unknown';
+
 // Whether a call failed: what is recorded for the package itself, or without that a failure of any step in it.
 export function callFailed(call) {
-  const result = ownObservation(call)?.result;
-  return result ? result.code === 1 && result.name !== 'unknown' : call.failed;
+  const row = ownObservation(call);
+  return row?.result ? isFailure(row) : call.failed;
 }
 
 // The rows that name this file while their paths put them into none of these `calls` of it, so that they cannot be given to a
@@ -33,6 +35,20 @@ export function unmatched(tree, calls, rows, fileName) {
 
 // The executables recorded at a place for a step of the package that starts at `call`.
 const own = (tree, call, place) => place.observations.filter(row => tree.owners.get(row) === call.key);
+
+// Whether a failure is recorded for the step at `place` of the call or for what it holds, packages called from there
+// included. A failed row counts where its paths prove that it belongs to this call or to such a package: the start of its
+// package is then the call, or lies beneath the step and so has the longer key.
+export function failedIn(tree, call, place) {
+  const pending = [place];   // no recursion, as below
+  const counts = row => isFailure(row) && (key => key === call.key || key?.length > place.key.length)(tree.owners.get(row));
+  while (pending.length) {
+    const item = pending.pop();
+    if (item.observations.some(counts)) return true;
+    for (const child of item.children) if (child.failed) pending.push(child);
+  }
+  return false;
+}
 
 // What is recorded for each step of a package file in one `call` of the package, as a map by step. `rows` are its
 // executables, `unsure` those at its place that may belong to it or not: the `loose` ones, unmatched above, and any that has

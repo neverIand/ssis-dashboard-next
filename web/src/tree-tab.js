@@ -60,7 +60,7 @@ export function mountTreeTab(root, { metadata, actions, load = () => import('./r
       return own;
     }
     const tree = part(recorded, load, module => module.mountTree(root, { metadata, actions }), 'Loading the tree…');
-    const files = part(file, loadFile, module => module.mountPackageFile(root, { metadata }), 'Loading this view…');
+    const files = part(file, loadFile, module => module.mountPackageFile(root, { metadata, actions }), 'Loading this view…');
     function render(state, busy, execution) {
       last = [state, busy, execution];
       const closed = !state.open || execution === null, focused = root.ownerDocument.activeElement;
