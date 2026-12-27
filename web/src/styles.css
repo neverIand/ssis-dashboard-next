@@ -448,7 +448,7 @@ main {
 .toolbar-meta > .inline-status { flex: 0 1 auto; margin: 0; }
 /* What is said of a package file, and that recorded rows are missing, is read in full. */
 .toolbar-meta > :is([data-file-status], [data-missing]) { white-space: normal; overflow-wrap: anywhere; }
-/* A failed read gets its own full-width line under the controls instead of squeezing them. */
+/* An error stated in full in the toolbar gets its own full-width line instead of squeezing the controls. */
 .table-toolbar:has(> .toolbar-meta > .inline-status[data-error]) { flex-wrap: wrap; }
 .toolbar-meta:has(> .inline-status[data-error]) { order: 1; flex-basis: 100%; overflow: visible; }
 .inline-status[data-error] { white-space: normal; overflow-wrap: anywhere; color: var(--sd-error); user-select: text; }

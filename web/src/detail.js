@@ -241,6 +241,11 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     }
     active = job;
     const refreshing = base && (previous !== null || failedRefresh);
+    // A section that shows only its last failure loads from here on, not once the execution has been read: its old
+    // request ID goes, and a second failure is a change of its status.
+    if (base) for (const key of job.queue) {
+      if (state[key].error && state[key].page === null) updateSection(key, { phase: 'loading', error: null });
+    }
     emit({ phase: 'loading', error: null, stale: base && previous !== null, refreshing,
       operation: base ? state.operation : 'section', sectionBusy: only });
     try {

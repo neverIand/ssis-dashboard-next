@@ -353,6 +353,31 @@ test('after a failed base refresh a newly opened section offers Retry, which rel
   assert.equal(dom.childBody.children.length, 1);
 });
 
+test('retrying a failed base read drops the old failure of a section without rows until the next one', async t => {
+  const dom = detailDOM(), next = deferred(), first = 'a'.repeat(32), second = 'b'.repeat(32);
+  let requestId = null;
+  dom.window.location.hash = '#executables';
+  const view = mount(dom, metadata(), async resource => {
+    if (requestId === second) return next.promise;
+    if (requestId) throw new ApiError('http', { status: 503, requestId });
+    return reply(resource);
+  });
+  t.after(view.dispose); await flush();
+  requestId = first; click(dom.get('detail-refresh')); await flush();
+  click(dom.get('children-toggle')); await flush();
+  const status = dom.get('children-status');
+  assert.equal(status.textContent, '⚠ Request failed.');
+  assert.match(dom.childBody.textContent, /Request ID: a{32}$/);
+  requestId = second; click(dom.get('children-retry')); await flush();
+  assert.equal(status.textContent, 'Retrying…');
+  assert.doesNotMatch(status.title + dom.childBody.textContent, /a{32}/);
+  assert.equal(dom.get('children-retry').hidden, false);
+  next.reject(new ApiError('http', { status: 503, requestId: second })); await flush();
+  assert.equal(status.textContent, '⚠ Request failed.');
+  assert.match(dom.childBody.textContent, /Request ID: b{32}$/);
+  assert.match(status.title, /Request ID: b{32}$/);
+});
+
 test('a section page move that fails temporarily keeps its target for Retry and refresh; Latest and lasting failures drop it', async t => {
   let fail = null;
   const at = { undefined: 1, c2: 2, c3: 3 };
