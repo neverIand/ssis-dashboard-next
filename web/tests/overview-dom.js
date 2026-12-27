@@ -85,7 +85,7 @@ export function overviewDOM() {
     createTextNode: text => new Node(document, '#text', text) });
   const root = new Node(document, 'root');
   const elements = new Map();
-  for (const key of [...['toggle','panel','bucket','choice','retry','scroll','status','scope','chart','values','selected','scale','zero','table','x-axis','y-axis','drill'].map(key=>`timeline-${key}`), 'executions-status', 'list-retry', 'cohort-tip-window',
+  for (const key of [...['toggle','panel','day','hour','choice','retry','scroll','status','scope','chart','values','selected','scale','zero','table','x-axis','y-axis','drill'].map(key=>`timeline-${key}`), 'executions-status', 'list-retry', 'cohort-tip-window',
     'app-status', 'executions-previous', 'executions-next', 'executions-latest', 'page-notice', 'overview-refresh', 'summary',
     'poll-toggle', 'poll-status', 'summary-other-note']) {
     const node = new Node(document, key.includes('retry') || ['overview-refresh', 'poll-toggle',
@@ -117,10 +117,7 @@ export function overviewDOM() {
   timelineTable.querySelector=selector=>selector==='tbody'?timelineBody:null;
   elements.get('[data-timeline-scroll]').append(timelineTable);
   const timelinePanel=elements.get('[data-timeline-panel]');
-  timelinePanel.append(...['bucket','choice','retry','scroll','status','scope','chart','values','selected','scale','zero','x-axis','y-axis','drill'].map(key=>elements.get(`[data-timeline-${key}]`)));
-  const bucket=elements.get('[data-timeline-bucket]'),bucketOptions=['day','hour'].map(value=>Object.assign(new Node(document,'option'),{value}));
-  bucket.append(...bucketOptions);
-  bucket.querySelector=selector=>bucketOptions.find(option=>selector===`option[value="${option.value}"]`)??null;
+  timelinePanel.append(...['day','hour','choice','retry','scroll','status','scope','chart','values','selected','scale','zero','x-axis','y-axis','drill'].map(key=>elements.get(`[data-timeline-${key}]`)));
   root.querySelector = selector => elements.get(selector) ?? null;
   return { root, document, window, scroll, body, timelineBody, get: key => elements.get(`[data-${key}]`) };
 }

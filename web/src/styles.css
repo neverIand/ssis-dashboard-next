@@ -1000,6 +1000,8 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 /* A replacement read clears the chart rows; keep the data-table row where it was. */
 .timeline-panel[data-loading]:not([hidden]) { display: flex; flex-direction: column; }
 .timeline-panel[data-loading] > details { margin-top: auto; }
+/* Interval reads like the label of the list beside it. */
+.timeline-panel .filter-presets > span { color: var(--sd-secondary); font-size: var(--sd-font-xs); font-weight: 600; }
 .timeline-choice { min-width: 5rem; max-width: 28rem; flex: 1 1 auto; }
 .timeline-choice select { width: 100%; }
 .timeline-panel .toolbar-meta { flex: 0 1 12rem; }

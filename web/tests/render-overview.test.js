@@ -982,7 +982,7 @@ test('an Overview mount missing a node throws and leaves no listener behind', t 
     ['[data-executions-latest]', /Missing overview markup/], ['[data-status-card="other"]', /Missing overview markup/],
     ['[data-summary]', /Missing overview markup/], ['[data-executions-toolbar]', /Missing overview markup/],
     ['[data-timeline-table]', /Missing timeline markup/], ['[data-timeline-retry]', /Missing timeline markup/],
-    ['[data-timeline-scope]', /Missing timeline markup/]]) {
+    ['[data-timeline-scope]', /Missing timeline markup/], ['[data-timeline-hour]', /Missing timeline markup/]]) {
     const dom = overviewDOM(), query = dom.root.querySelector;
     dom.root.querySelector = selector => selector === missing ? null : query(selector);
     const before = count();
@@ -990,9 +990,8 @@ test('an Overview mount missing a node throws and leaves no listener behind', t 
       error, missing);
     assert.equal(count(), before, `${missing}: every listener is removed`);
   }
-  // The Hour option the first render needs, and a registration that fails after other listeners attached.
-  const late = [['hour option', dom => { dom.get('timeline-bucket').querySelector = () => null; }, /Missing timeline markup/],
-    ['timeline retry', dom => { dom.get('timeline-retry').addEventListener = () => { throw new Error('late'); }; }, /late/],
+  // A registration that fails after other listeners attached.
+  const late = [['timeline retry', dom => { dom.get('timeline-retry').addEventListener = () => { throw new Error('late'); }; }, /late/],
     ['list retry', dom => { dom.get('list-retry').addEventListener = () => { throw new Error('late'); }; }, /late/],
     ['chart keydown', dom => {
       const chart = dom.get('timeline-chart'), add = chart.addEventListener.bind(chart);

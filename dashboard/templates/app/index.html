@@ -145,7 +145,7 @@
             </div>
             <section class="timeline-panel" id="creation-timeline" data-timeline-panel aria-label="Creation timeline" hidden>
                 <div class="table-toolbar">
-                    <label>Interval<select data-timeline-bucket><option value="day">Day</option><option value="hour">Hour</option></select></label>
+                    <div class="toolbar-filters filter-presets" role="group" aria-label="Interval"><span>Interval</span><button type="button" data-timeline-day aria-pressed="true">Day</button><button type="button" data-timeline-hour aria-pressed="false">Hour</button></div>
                     <label class="timeline-choice">Bucket<select data-timeline-choice></select></label>
                     <div class="duration-legend"><span data-chart-status="7">Succeeded</span><span data-chart-status="4">Failed</span><span data-chart-status="other">Other</span></div>
                     <span class="info-tip"><button type="button" class="info-trigger" aria-label="About timeline counts" aria-describedby="timeline-tip"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="8"/><path d="M10 9v6 M10 5v1"/></svg></button><span class="info-text" popover="manual" id="timeline-tip" role="tooltip"><span data-timeline-scope></span> Starts and current outcomes belong to each execution's creation bucket. Edge buckets include only the selected range. Failures are drawn at least 4 px high; the counts are exact. Hover or focus for values; Left/Right or Home/End to move; Enter or double click shows that bucket in the list.</span></span>

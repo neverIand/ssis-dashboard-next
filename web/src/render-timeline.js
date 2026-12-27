@@ -15,13 +15,12 @@ export function mountTimeline(root, options) {
 
 function buildTimeline(root, { metadata, actions }, own) {
   const document = root.ownerDocument, get = (key) => root.querySelector(`[data-timeline-${key}]`);
-  const controls = Object.fromEntries(['toggle', 'bucket', 'choice', 'retry', 'scroll'].map((key) => [key, get(key)]));
-  const { toggle, bucket, choice, retry, scroll } = controls;
+  const controls = Object.fromEntries(['toggle', 'day', 'hour', 'choice', 'retry', 'scroll'].map((key) => [key, get(key)]));
+  const { toggle, day, hour, choice, retry, scroll } = controls;
   const panel = get('panel'), status = get('status'), scope = get('scope'), svg = get('chart'), values = get('values');
   const xAxis = get('x-axis'), yAxis = get('y-axis'), drill = get('drill'), table = get('table');
   requireNodes('timeline', ...Object.values(controls), panel, status, scope, svg, values, xAxis, yAxis, drill, table,
-    table?.querySelector('tbody'), get('selected'), get('scale'), get('zero'), bucket?.querySelector('option[value="hour"]'));
-  const hour = bucket.querySelector('option[value="hour"]');
+    table?.querySelector('tbody'), get('selected'), get('scale'), get('zero'));
   function hideDrill() {
     if (!drill || drill.hidden) return;
     const focused = document.activeElement === drill;
@@ -235,13 +234,8 @@ function buildTimeline(root, { metadata, actions }, own) {
     if (retry.getAttribute('aria-disabled') !== 'true') { retrying = true; retryScope = current?.scope ?? null; }
     actions.retry();
   });
-  listen(bucket, 'change', () => {
-    if (busy) {
-      if (current) bucket.value = current.bucket;
-      return;
-    }
-    actions.bucket(bucket.value);
-  });
+  listen(day, 'click', () => actions.bucket('day'));
+  listen(hour, 'click', () => actions.bucket('hour'));
   listen(choice, 'change', () => {
     selected = choice.value;
     mark();
@@ -264,11 +258,17 @@ function buildTimeline(root, { metadata, actions }, own) {
       panel.hidden = !state.open || selection === null || !page && !busy;
       toggle.setAttribute('aria-expanded', String(!panel.hidden));
       const hourFits = !page || hourBucketsFit(page, metadata);
-      hour.disabled = !hourFits;
+      // A range that hours cannot fill is read by day, once its counts are in.
+      const byHour = state.bucket === 'hour' && hourFits;
+      day.setAttribute('aria-pressed', String(!byHour));
+      hour.setAttribute('aria-pressed', String(byHour));
+      if (!hourFits && focused === hour) day.focus({ preventScroll: true });
+      hour.disabled = panel.hidden || !hourFits;
       hour.title = hourFits ? '' : `Hour needs a period of ${display.count(metadata.limits.max_timeline_buckets)} hours or less.`;
-      bucket.value = state.bucket;
-      bucket.disabled = retry.disabled = panel.hidden;
-      bucket.setAttribute('aria-disabled', String(busy));
+      day.disabled = retry.disabled = panel.hidden;
+      for (const node of [day, hour]) {
+        if (node.disabled) node.removeAttribute('aria-disabled'); else node.setAttribute('aria-disabled', String(busy));
+      }
       retry.setAttribute('aria-disabled', String(busy));
       if (!isBusy || state.scope !== retryScope) retrying = false;
       // Without its executions the timeline is not read; Retry reads them first.
