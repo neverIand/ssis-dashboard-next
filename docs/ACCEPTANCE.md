@@ -227,6 +227,28 @@ Separate untimed calls with the same SQL and parameters capture actual plans, ro
 
 Larger-scale fixtures (20,000–100,000 executions, child pairing, aggregates and history) used connection-local temporary sources and the harnesses under `.local/backend-validation/tools/`; the C8.2c resource and concurrency replay used fake-driver waves and native WSGI and loopback HTTP against the local SSISDB; their full protocols are at `718fb00:docs/API_ACCEPTANCE.md`.
 
+#### Plan age of a slow Parameters page
+
+The Parameters page sometimes takes over 400 ms on the real machine (the user, 22 December). Locally the same data took 17–29 ms with cached plans and about 620–670 ms when SQL Server had to compile them again, so a new compilation is the suspect; the real machine has not been checked. Right after a slow page, run this in SSMS on the server the dashboard uses. It only reads and needs `VIEW SERVER STATE`. Keep the result.
+
+```sql
+SELECT DATEDIFF(second, s.creation_time, GETDATE()) AS plan_age_s,
+       s.execution_count AS runs,
+       CONVERT(decimal(12, 1), s.total_elapsed_time / 1000.0 / s.execution_count) AS avg_ms,
+       CONVERT(decimal(12, 1), s.max_elapsed_time / 1000.0) AS max_ms,
+       LEFT(LTRIM(REPLACE(REPLACE(SUBSTRING(t.text, s.statement_start_offset / 2 + 1,
+            (CASE s.statement_end_offset WHEN -1 THEN DATALENGTH(t.text) ELSE s.statement_end_offset END
+             - s.statement_start_offset) / 2 + 1), CHAR(13), ' '), CHAR(10), ' ')), 90) AS statement_start,
+       (SELECT sqlserver_start_time FROM sys.dm_os_sys_info) AS server_started
+FROM sys.dm_exec_query_stats AS s CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) AS t
+WHERE t.text LIKE N'%catalog.execution_parameter_values%' AND t.text LIKE N'%@execution_id bigint%'
+  AND t.text NOT LIKE N'%dm_exec_query_stats%'
+ORDER BY s.creation_time DESC;
+```
+
+- A small `plan_age_s` (seconds since the statement was compiled) with a small `avg_ms` (its run time without compiling): the time went into compiling. The next question is why the server does not keep the plans, for example too little memory for the plan cache.
+- A large `plan_age_s`, or a high `avg_ms` or `max_ms`: the statement itself was slow. Note its `statement_start`.
+
 ### Stream latency run
 
 `tools/stream_latency.py` measures ordinary API latency with and without open change streams (budget 18). Everything runs on the machine that serves the dashboard, because the stream admits only loopback peers:

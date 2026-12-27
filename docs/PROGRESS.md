@@ -40,6 +40,7 @@ Phase 6 is complete locally and merged into `dev-next` (22–26 December): the r
 
 | Decision | Context |
 | --- | --- |
+| **Slow Parameters page: run one query (the user asked for this reminder, 27 December)** | The next time the page is slow on the real machine, run the query under [plan age](ACCEPTANCE.md#plan-age-of-a-slow-parameters-page) in SSMS right away and bring the result. No SQL change until then: one visibility check less saved only 34–54 ms of about 640 ms, and sending only the needed branches saved nothing measurable (`.local/reports/backend/20261227-parameter-compile/`). |
 | Full-project review fixes | From the 12 December review: batch F and the rest of B ([next actions](#next-actions)). Everything from the 21 December review is done. |
 | Full-review leftovers | R-14 at cutover (the native event-kind tuple and two legacy links). R-05/D7 is done: since 22 December the local `SSISDEV` instance has `min server memory` 4 GB and `max server memory` 8 GB, which took package calls from 2.5–3.0 s, compiling each time, to 63–66 ms; earlier local timings can include plan evictions. Records: `.local/reports/reviews/20261109-full-review-claude-opus-5-5/decisions.md`, `.local/reports/reviews/20261110-full-review-claude-fable-5-2/decisions.md`. |
 | Named stream frames | Frames stay anonymous; a comparison of anonymous and named frames comes later. Authorization expiry waits for the hosting policy. |
