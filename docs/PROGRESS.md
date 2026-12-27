@@ -42,12 +42,22 @@ Phase 6 is complete locally and merged into `dev-next` (22–26 December): the r
 | Decision | Context |
 | --- | --- |
 | **Slow Parameters page: run one query (the user asked for this reminder, 27 December)** | The next time the page is slow on the real machine, run the query under [plan age](ACCEPTANCE.md#plan-age-of-a-slow-parameters-page) in SSMS right away and bring the result. No SQL change until then: one visibility check less saved only 34–54 ms of about 640 ms, and sending only the needed branches saved nothing measurable (`.local/reports/backend/20261227-parameter-compile/`). |
+| Message type of errors in the office: checks **Show errors**, and would allow a faster list of all errors | **Show errors** lists the errors of a step by message type 120; an `OnError` event of another type would be missing there, though counted. All 16 here have 120. Run the query below this table in the office. With no rows, the list of all errors can ask for the type too: a reader who is no administrator waited about 4 s for 10,000 events with 200 errors on the local SSISDB, and 0.2 s with the type. An administrator account is not affected. |
 | Full-project review fixes | From the 12 December review: batch F and the rest of B ([next actions](#next-actions)). Everything from the 21 December review is done. |
 | Full-review leftovers | R-14 at cutover (the native event-kind tuple and two legacy links). R-05/D7 is done: since 22 December the local `SSISDEV` instance has `min server memory` 4 GB and `max server memory` 8 GB, which took package calls from 2.5–3.0 s, compiling each time, to 63–66 ms; earlier local timings can include plan evictions. Records: `.local/reports/reviews/20261109-full-review-claude-opus-5-5/decisions.md`, `.local/reports/reviews/20261110-full-review-claude-fable-5-2/decisions.md`. |
 | Named stream frames | Frames stay anonymous; a comparison of anonymous and named frames comes later. Authorization expiry waits for the hosting policy. |
 | Chart library (J5/L3) | On hold: a lightweight library with interactive legends. The user judged ECharts too heavy (7 December); small features such as interactive legends favour a specialised library, since adding them to in-house chart code adds maintenance (repeated 21 December, for later). Axis design and selecting narrow bars on long ranges remain open. A candidate that needs a lazy chunk also needs its load/failure state and previous-build asset retention. |
 | Accessibility batch (K8, N-10) | High contrast was tried in the office on 25 November and closed for now. Reduced motion and the forced-colors row marker passed local Chrome emulation. Screen-reader checks including the live status line and refresh-progress announcements remain open. Office checks with reduced motion on and off are low priority: Windows animations lag on the user's CPU-only VDI (7 December). |
 | `.local` leftovers | 11 Codex scratch folders under `.local/tmp/p53f-20261203-01/` that this account cannot read; they need an administrator, at the next `/local-tidy`. The root `.venv`, `collab-access/` and the stale launch entry were removed on 22 December; `npm-cache/` stays. |
+
+To check the message type of errors in the office (no rows: safe to change):
+
+```sql
+SELECT TOP (10) event_name, message_type, COUNT_BIG(*) AS events
+FROM catalog.event_messages
+WHERE event_name = N'OnError' AND message_type <> 120
+GROUP BY event_name, message_type;
+```
 
 ## Next actions
 
@@ -164,6 +174,7 @@ Since 4 November:
 | `/ui-smells` skill, a sweep against the article "LLM UI Smells", kept with it. Codex gpt-6.2-sol accepted in round 3 with wording changes, applied (`.local/reports/reviews/20261226-ui-smells-skill-sol/`) | the commit that adds `.claude/skills/ui-smells/` |
 | One control height (proposal 6 of the design study): 33 px for a control on a page, 24 px for a small one inside a line, both as tokens, instead of about ten heights; the arrow of the filter buttons is drawn in CSS. The theme choice and Copy keep their smaller text. On a touch screen the filter buttons, breadcrumbs and status choices keep their 44 px targets. Measured in headless Chrome on synthetic data: 20 pages and states at 1400, 900 and 420 px, nine of them with touch emulation as well, three pages with text at twice the size and four failed reads with their Retry at 1280 px; not on a real touch screen. Codex gpt-6.2-sol accepted in round 3 (`.local/reports/reviews/20261227-control-height-sol/`) | the commit that adds `--sd-control-height` |
 | Steps of a package on a line, in place of frames: results as nodes, indentation for what a step holds, a small node for a step without a row of its own. Checked in headless Chrome on synthetic data at 1240, 420 and 320 px in both themes, with nine levels, loops with rows of their own and 3,001 rows (style and layout as before, about 97 ms); not on real data, in other browsers or on a touch screen | the commit that adds `--rail` |
+| From a failed step to its errors: **Show errors** in the Tree tab opens Events with the errors of that step (API parameter `path`, with `kind=errors`). Measured on the local SSISDB with 100,000 synthetic events, 2,000 of them errors, rolled back, fence and page together: one step about 0.25 s as administrator and 0.15 s as the restricted reader, a loop with all errors 0.3 s and 1.3–2.7 s. The list of all errors is as before: the same reads (9,081 and 33,047 pages) and, in nine turns each, medians of 320 and 331 ms as administrator and 1.10 and 1.12 s as the reader. A page of 50 errors is 26 KB of JSON, one error 0.5 KB; compiling the page statement took 0.1–0.3 s once and 1–2 ms after that. Remaining: an execution with the office's message sizes and permissions, the message type query [above](#waiting-on-the-user), and the reader's plan, which the account may not see (`.local/reports/backend/20261227-step-errors/`). Codex gpt-6.2-sol accepted in round 3 (`.local/reports/reviews/20261227-step-errors-sol/`) | the commit that adds `tests/native/test_event_queries.py` |
 
 Styling, layout and office-feedback rounds are not indexed; they are in Git and in `718fb00:docs/PROGRESS.md`.
 

@@ -102,7 +102,7 @@ The Tree tab draws the recorded executables of the execution as a diagram.
   - What you open or close in one iteration is open or closed in the others too, and the selected step stays selected in the next one if it is there, so its details can be compared. A loop that opened at its newest iteration, or was turned to it, follows new ones as they arrive, unless one of its steps is selected or you are turning the dial; one that opened at a failure stays there.
 - The round button at the right of a package's header closes the package to its header, with the packages called from its steps. The step that calls a package does not close it: the box stays on view as long as that step does.
 - **Collapse all** closes everything but the package at the top; **Expand packages** opens packages and containers again, not the loops you left closed; with **Failed iterations only** it also opens the way to each failure. **Failed iterations only**, offered once a failed iteration is loaded, opens the way to each failure, new ones included when the tab refreshes, and hides the other iterations; what you close there stays closed; everything else stays as you had it, and switching it off brings your own view back.
-- Select a step to see its result, times, ID and full path above the diagram; nothing stands there without a selection. The result icons on the line: ✓ success, ✕ in a filled circle failure, a slash cancelled, a dot completion, a question mark a result the dashboard does not know, an empty circle no result recorded, a small circle a step or an iteration without a row of its own. The tooltips of the results say so too.
+- Select a step to see its result, times, ID and full path above the diagram; nothing stands there without a selection. **Show errors**, on a step with a failure recorded at it or in what it holds, opens the errors of that step in Events; a path stands for all its rows, so the errors of repeated runs at one path are listed together. The result icons on the line: ✓ success, ✕ in a filled circle failure, a slash cancelled, a dot completion, a question mark a result the dashboard does not know, an empty circle no result recorded, a small circle a step or an iteration without a row of its own. The tooltips of the results say so too.
 - The diagram is at most as high as the browser window leaves room for while the page is not scrolled, and at least 300 px where it has that much to show. **Expand view** lets it fill the window; **Restore view** or Escape brings the page back. Drag with the mouse to move a diagram larger than its frame; to copy a name, select the step and copy it above the diagram. With the keyboard, Up and Down go through all steps, Right opens a step or goes to the package it calls, and Left closes it or goes back.
 - The steps in a box are ordered by the earliest start recorded at or beneath them. The line does not say that a step waited for the one above it: steps can run in parallel.
 - **No row loaded**: the loaded data holds something beneath the step and nothing for the step itself, so it shows no time or result; there may be more in the catalog. It does not say that the step runs, or how it ended.
@@ -129,8 +129,9 @@ The Tree tab draws the recorded executables of the execution as a diagram.
 ### Events
 
 - **Search** is literal (no wildcards) and matches the whole message, even when only its beginning is shown.
-- The earliest-error line appears only after the first Errors page is read with no search and oldest first. It is hidden when some errors have no public ID.
-- Search text stays out of the URL and browser history.
+- Opened with **Show errors** in the Tree tab, the list holds only the errors of that step and of what it holds, and names the step above the table. Search works within it; **All steps**, another category or **Reset** lifts it.
+- The earliest-error line appears only after the first Errors page of the whole execution is read, with no search or step and oldest first. It is hidden once a list of errors reports that some have no public ID.
+- Search text and the step stay out of the URL and browser history.
 
 ### Parameters and overrides
 

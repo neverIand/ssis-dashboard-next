@@ -7,7 +7,7 @@ from dashboard.timestamps import sql_timestamp, utc_now
 from dashboard.validation import EVENT_QUERIES, InvalidInput
 
 
-QUERY_PARAMETERS = ('limit', 'cursor', 'sort', 'direction', 'kind', 'q')
+QUERY_PARAMETERS = ('limit', 'cursor', 'sort', 'direction', 'kind', 'q', 'path')
 KINDS = tuple(EVENT_QUERIES)
 
 
@@ -18,6 +18,12 @@ def _search(value):
     if len(value) > 512:
         raise InvalidInput('Search text is too long.')
     return value
+
+
+def _path(value, kind):
+    if value is not None and kind != 'errors':
+        raise InvalidInput('Only errors can be selected by path.')
+    return None if value is None else inputs.catalog_name(value, utf16_units=4000)
 
 
 def _seek(state, sort):
@@ -68,11 +74,12 @@ def event_page(value, values, config):
         identifier = inputs.identifier(value)
         selection = {'execution_id': value, 'limit': inputs.integer(values['limit']) if 'limit' in values else 50,
                      'sort': values.get('sort', 'message_time'), 'direction': values.get('direction', 'asc'),
-                     'kind': values.get('kind', 'all'), 'q': values.get('q')}
+                     'kind': values.get('kind', 'all'), 'q': values.get('q'),
+                     'path': values.get('path')}
         if (selection['sort'] not in ('message_time', 'event_id') or selection['direction'] not in ('asc', 'desc')
                 or selection['kind'] not in KINDS):
             raise InvalidInput('Unsupported event selection.')
-        search = _search(selection['q'])
+        search, path = _search(selection['q']), _path(selection['path'], selection['kind'])
         selection_digest, scope = cursors.digest(selection), cursors.scope_digest(config)
         state, upper, last, as_of = paging.continuation(values, resource='v1/events', selection=selection_digest,
                                                         scope=scope, now=now)
@@ -82,13 +89,13 @@ def event_page(value, values, config):
     query = catalog_query(config)
     kind = KINDS.index(selection['kind'])
     if state is None:
-        upper, unidentified = paging.fence(query, 'api-events-fence.sql', (identifier, kind, search), scoped=True,
+        upper, unidentified = paging.fence(query, 'api-events-fence.sql', (identifier, kind, search, path), scoped=True,
                                            flag='has_unidentified_events')
     rows = []
     if upper is not None:
         rows, unidentified = paging.observation_rows(
             query('api-events-page.sql', (identifier, selection['limit'] + 1, upper, last, last_time,
-                  int(selection['sort'] == 'message_time'), int(selection['direction'] == 'desc'), kind, search)),
+                  int(selection['sort'] == 'message_time'), int(selection['direction'] == 'desc'), kind, search, path)),
             limit=selection['limit'], execution_id=value, identity='event_id', label='event',
             flag='has_unidentified_events')
     serialized = paging.unique([_serialize(r, value, upper) for r in rows], 'event_id', 'Duplicate event ID.')

@@ -106,7 +106,7 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
     // diagram stays where it was as far as it can scroll, but does not leave beneath them a step that was on view.
     function showDetails(node) {
       if (!node) {
-        if (document.activeElement === details) scroll.focus({ preventScroll: true });
+        if (details.contains(document.activeElement)) scroll.focus({ preventScroll: true });
         details.hidden = true;
         return;
       }

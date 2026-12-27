@@ -15,7 +15,7 @@ import { errorRow, mountedFailure, tabScreen as screen } from './detail-screen-f
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const metadata = eventMetadata(), display = createDisplay({ timeZone: metadata.display_timezone });
-const query = { sort: 'message_time', direction: 'asc', limit: 50, kind: 'all', q: null };
+const query = { sort: 'message_time', direction: 'asc', limit: 50, kind: 'all', q: null, path: null };
 function setup(t, get, options = {}) {
   const calls = [], states = [];
   const owner = createDetailLoader({ api: { get(resource, options) { calls.push({ resource, ...options }); return get(resource, options); } },
@@ -35,6 +35,16 @@ test('event selection preserves literal queries, code points and exact whitespac
   for (const changes of [{ q: 'x'.repeat(513) }, { q: '😀'.repeat(513) }, { q: 'x\0y' }, { q: '\ud800' },
     { q: 1 }, { kind: 'unknown' }, { sort: 'started_at' }, { direction: 'sideways' }, { limit: 201 }]) {
     assert.throws(() => eventQuery({ ...query, ...changes }, metadata));
+  }
+});
+
+test('a path is kept as it is with errors alone, up to what the API takes', () => {
+  const errors = { ...query, kind: 'errors' };
+  for (const path of ['\\Main\\Load 影狼 ', 'x'.repeat(4000), '😀'.repeat(2000)]) assert.equal(eventQuery({ ...errors, path }, metadata).path, path);
+  for (const kind of ['all', 'warnings']) assert.equal(eventQuery({ ...errors, kind, path: 'x' }, metadata).path, null);
+  assert.equal(eventQuery({ ...query, path: undefined }, metadata).path, null);
+  for (const path of ['', 'x'.repeat(4001), '😀'.repeat(2001), 'x\0y', '\ud800', 1]) {
+    assert.throws(() => eventQuery({ ...errors, path }, metadata), TypeError, String(path).slice(0, 5));
   }
 });
 

@@ -3,13 +3,20 @@ import { formatId } from './display.js';
 import { codePointCount, observationOrder, observationQuery, readObservationMeta, observationText } from './observation-page.js';
 import { timestampTicks } from './selection.js';
 
+const longestPath = 4000;   // UTF-16 units, as the API takes
+export const pathFits = path => typeof path === 'string' && path !== '' && path.length <= longestPath
+  && !path.includes('\0') && path.isWellFormed();
+
 export function eventQuery(value, metadata) {
   const query = observationQuery(value, metadata, ['message_time']);
   const q = value.q === '' || value.q === undefined ? null : value.q;
   if (!metadata.event_kinds.includes(value.kind) || (q !== null &&
       (typeof q !== 'string' || q.includes('\0') || q.length > metadata.limits.max_search_characters * 2))) throw new TypeError();
   observationText(q, metadata.limits.max_search_characters);
-  return { ...query, kind: value.kind, q };
+  const path = value.path ?? null;
+  if (path !== null && !pathFits(path)) throw new TypeError();
+  // The API takes a path with errors alone, so another category lifts it.
+  return { ...query, kind: value.kind, q, path: value.kind === 'errors' ? path : null };
 }
 
 // SSIS stores messages as "<source name>:<text>". The source already has its own column, so the
