@@ -34,8 +34,7 @@ function mountValueTable(root, { metadata, actions }, resource) {
     const { get, rows, element, text, display, controls } = view;
     if (!parameter) requireNodes('override policy', get('policy'));
     const onPress = (button, changes) => view.listen(button, 'click', () => {
-      if (view.panel.hidden || !view.state?.open) return;
-      picker.dismiss();
+      if (!view.state?.open || !picker.preset(button)) return;
       // The press may not have focused the button (Safari), and a refused Custom choice no longer applies.
       button.focus({ preventScroll: true });
       view.notice.textContent = '';
@@ -236,7 +235,7 @@ function mountValueTable(root, { metadata, actions }, resource) {
         return custom ? 'No parameters match this filter.' : `No ${label}.`;
       },
       hide: () => picker?.close({ commit: false }),
-      afterStatus: () => picker?.position(),
+      afterStatus: () => picker?.settled(),
       beforeDispose: () => picker?.dispose(),
       availability() {
         if (!parameter) get('policy').hidden = !enabled || metadata.capabilities.override_values;
