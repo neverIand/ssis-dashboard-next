@@ -57,11 +57,13 @@ test('the override reader leaves path order to the catalog collation and checks 
   for (const direction of ['asc', 'desc']) {
     assert.doesNotThrow(() => read([['2', '\\b'], ['1', '\\B '], ['3', '\\a']], 'property_path', direction));
   }
-  // Identical paths separated by a collation-equal one still go by ID.
-  assert.doesNotThrow(() => read([['1', 'same'], ['3', 'Same'], ['2', 'same']], 'property_path', 'asc'));
+  // What stands between two identical paths ties with them, so all of them go by ID; so do paths that differ by a space at the end.
+  assert.throws(() => read([['1', 'same'], ['3', 'Same'], ['2', 'same']], 'property_path', 'asc'), ApiError);
+  assert.throws(() => read([['2', 'a'], ['1', 'a ']], 'property_path', 'asc'), ApiError);
+  assert.doesNotThrow(() => read([['1', 'same'], ['2', 'Same'], ['3', 'same']], 'property_path', 'asc'));
   assert.throws(() => read([['1', 'same'], ['3', 'Same'], ['2', 'same']], 'property_path', 'desc'), ApiError);
   assert.throws(() => read([['2', 'same'], ['3', 'Same'], ['1', 'same']], 'property_path', 'asc'), ApiError);
-  assert.doesNotThrow(() => read([['2', 'same'], ['3', 'Same'], ['1', 'same']], 'property_path', 'desc'));
+  assert.doesNotThrow(() => read([['3', 'same'], ['2', 'Same'], ['1', 'same']], 'property_path', 'desc'));
   assert.throws(() => read([['1', 'same'], ['3', 'same']], 'property_path', 'desc'), ApiError);
   assert.doesNotThrow(() => read([['1', 'same'], ['3', 'same']], 'property_path', 'asc'));
   for (const meta of [{ sort: 'property_id' }, { direction: 'desc' }]) {

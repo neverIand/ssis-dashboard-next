@@ -1,6 +1,6 @@
 import { badResponse } from './api.js';
 import { formatId } from './display.js';
-import { codePointCount, observationText, readObservationMeta } from './observation-page.js';
+import { codePointCount, observationOrder, observationText, readObservationMeta } from './observation-page.js';
 
 const identities = { parameters: 'execution_parameter_id', overrides: 'property_id' };
 const parameterTypes = { 20: 'project', 30: 'package', 50: 'system' };
@@ -18,11 +18,12 @@ function selection(value, vocabulary) {
 }
 
 // Each value section's orders, declared once: the query check, the initial order (the first, ascending) and the
-// header buttons use them. Scope orders by its code (project, package, system); ties within a scope, name or path
-// go by the row's ID. The Property column shows the path and its ID; its header sorts by path. The API's
+// header buttons use them. Scope orders by its code (project, package, system); ties within a scope, name, type or
+// path go by the row's ID. The Property column shows the path and its ID; its header sorts by path. The API's
 // property-ID order has no column, so the screen does not use it.
 export const valueSorts = {
-  parameters: [{ key: 'object_type', header: true }, { key: 'name', header: true }],
+  parameters: [{ key: 'object_type', header: true }, { key: 'name', header: true },
+    { key: 'sql_type', header: true }],
   overrides: [{ key: 'property_path', header: true }],
 };
 const sortKeys = section => valueSorts[section].map(item => item.key);
@@ -52,12 +53,10 @@ function readValuePage(response, query, metadata, display, section) {
     const parameter = section === 'parameters';
     readObservationMeta(response, query, metadata, display, { availability: false });
     if (response.meta.section !== section) throw new TypeError();
-    // Scope order is checked here. Name and path order follow the catalog's collation, which the browser
-    // cannot reproduce; identical names or paths tie under every collation, so their IDs must follow the direction.
-    const descending = query.direction === 'desc', byType = parameter && query.sort === 'object_type';
+    // Names, data types and paths follow the catalog's collation, scopes their code.
+    const byScope = parameter && query.sort === 'object_type';
+    const order = observationOrder(query.direction === 'desc', { collated: !byScope });
     const scopes = query.scope?.split(','), types = query.sql_type?.split(',');
-    const lastIdByName = new Map(), lastIdByPath = new Map();
-    let previous = null, previousType = null;
     const seen = new Set();
     for (const row of response.data) {
       if (row[identity] === null) throw new TypeError();
@@ -71,12 +70,6 @@ function readValuePage(response, query, metadata, display, section) {
         if (!Number.isSafeInteger(code) || code < -32768 || code > 32767
             || row.object_type.name !== (parameterTypes[code] ?? 'unknown')
             || scopes && !scopes.includes(row.object_type.name)) throw new TypeError();
-        if (byType && previous !== null && (descending ? code > previousType || code === previousType && id >= previous
-          : code < previousType || code === previousType && id <= previous)) throw new TypeError();
-        const sameName = lastIdByName.get(row.name);
-        if (!byType && sameName !== undefined && (descending ? id >= sameName : id <= sameName)) throw new TypeError();
-        lastIdByName.set(row.name, id);
-        previousType = code;
         for (const field of ['name', 'sql_type']) {
           if (row[field] === null) throw new TypeError();
           observationText(row[field], 128, true);
@@ -85,14 +78,11 @@ function readValuePage(response, query, metadata, display, section) {
         for (const field of ['required', 'value_set', 'runtime_override']) if (typeof row[field] !== 'boolean') throw new TypeError();
       } else {
         if (typeof row.property_path !== 'string' || !row.property_path || row.property_path.includes('\0')) throw new TypeError();
-        const samePath = lastIdByPath.get(row.property_path);
-        if (samePath !== undefined && (descending ? id >= samePath : id <= samePath)) throw new TypeError();
-        lastIdByPath.set(row.property_path, id);
         observationText(row.property_path, 4000, true);
         if (!metadata.capabilities.override_values && !row.sensitive
             && (!row.redacted || row.redaction_reason !== 'policy')) throw new TypeError();
       }
-      previous = id;
+      order(id, byScope ? row.object_type.code : row[parameter ? query.sort : 'property_path']);
       if (row.sensitive && (!row.redacted || row.redaction_reason !== 'sensitive')) throw new TypeError();
       if (row.redacted) {
         // Never inspect or stringify text supplied in violation of sensitivity or policy.

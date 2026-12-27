@@ -35,7 +35,7 @@ function screen(t, get, { hash = '', ...options } = {}) {
 
 test('parameter queries validate their section, order, bounded size and optional scope', () => {
   assert.deepEqual(parameterQuery({ ...query, section: undefined, limit: 8 }, metadata), { ...query, limit: 8 });
-  for (const sort of ['object_type', 'name']) {
+  for (const sort of ['object_type', 'name', 'sql_type']) {
     for (const direction of ['asc', 'desc']) {
       assert.deepEqual(parameterQuery({ ...query, sort, direction }, metadata), { ...query, sort, direction });
     }
@@ -92,19 +92,20 @@ test('Parameters renders the scope presets before the table with All initially p
 const click = node => node.dispatchEvent(new Event('click'));
 const scopeButton = (dom, scope) => dom.get(`parameters-scope-${scope}`);
 
-test('Parameter and Scope headers sort by name or scope, toggle direction, and survive a scope preset', async t => {
+test('Parameter, Scope and Type headers sort by name, scope or type, toggle direction, and survive a scope preset', async t => {
   const codes = { project: 20, package: 30, system: 50 };
   const dom = screen(t, async (resource, { params }) => resource.endsWith('/values')
     ? parameterPage([parameterRow('1', { object_type: { code: codes[params.scope ?? 'package'], name: params.scope ?? 'package' } })],
       params) : response(resource));
   await flush(); click(dom.get('parameters-toggle')); await flush();
-  const name = dom.get('parameters-header-name'), scope = dom.get('parameters-header-object_type');
-  const sorted = () => [name, scope].map(header => header.parentElement.getAttribute('aria-sort'));
+  const name = dom.get('parameters-header-name'), scope = dom.get('parameters-header-object_type'), type = dom.get('parameters-header-sql_type');
+  const sorted = () => [name, scope, type].map(header => header.parentElement.getAttribute('aria-sort'));
   assert.deepEqual(dom.calls.at(-1).params, query);
-  assert.deepEqual(sorted(), [null, 'ascending']);
-  for (const [header, sort, direction, expected] of [[name, 'name', 'asc', ['ascending', null]],
-    [name, 'name', 'desc', ['descending', null]], [scope, 'object_type', 'asc', [null, 'ascending']],
-    [scope, 'object_type', 'desc', [null, 'descending']], [name, 'name', 'asc', ['ascending', null]]]) {
+  assert.deepEqual(sorted(), [null, 'ascending', null]);
+  for (const [header, sort, direction, expected] of [[name, 'name', 'asc', ['ascending', null, null]],
+    [name, 'name', 'desc', ['descending', null, null]], [type, 'sql_type', 'asc', [null, null, 'ascending']],
+    [type, 'sql_type', 'desc', [null, null, 'descending']], [scope, 'object_type', 'asc', [null, 'ascending', null]],
+    [scope, 'object_type', 'desc', [null, 'descending', null]], [name, 'name', 'asc', ['ascending', null, null]]]) {
     header.focus(); click(header); await flush();
     assert.deepEqual(dom.calls.at(-1).params, { ...query, sort, direction });
     assert.deepEqual(sorted(), expected);
@@ -118,7 +119,7 @@ test('Parameter and Scope headers sort by name or scope, toggle direction, and s
   assert.equal(dom.parameterBody.children[0].dataset.scope, 'system');
   click(scopeButton(dom, 'all')); await flush();
   assert.deepEqual(dom.calls.at(-1).params, { ...query, sort: 'name', direction: 'desc' });
-  assert.deepEqual(sorted(), ['descending', null]);
+  assert.deepEqual(sorted(), ['descending', null, null]);
   assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameters');
   assert.equal(dom.parameterBody.children[0].dataset.scope, 'package');
 });
@@ -151,6 +152,13 @@ test('the reader checks scope order in either direction and leaves name order to
   assert.throws(() => read([['1', 30, 'Alpha'], ['2', 20, 'alpha'], ['3', 50, 'Alpha']], 'name', 'desc'), ApiError);
   assert.doesNotThrow(() => read([['1', 30, 'Alpha'], ['2', 20, 'alpha'], ['3', 50, 'Alpha']], 'name', 'asc'));
   assert.doesNotThrow(() => read([['3', 30, 'Alpha'], ['2', 20, 'alpha'], ['1', 50, 'Alpha']], 'name', 'desc'));
+  // Data types the same way, whatever the names say.
+  const typed = (specs, direction) => readParameterPage(parameterPage(specs.map(([id, sql_type, name = 'same']) => parameterRow(id, { sql_type, name })),
+    { sort: 'sql_type', direction }), '17', { ...query, sort: 'sql_type', direction }, metadata, display);
+  assert.doesNotThrow(() => typed([['4', 'Boolean'], ['2', 'String'], ['3', 'string'], ['5', 'String']], 'asc'));
+  assert.doesNotThrow(() => typed([['5', 'String'], ['3', 'string'], ['2', 'String'], ['4', 'Boolean']], 'desc'));
+  assert.throws(() => typed([['5', 'String', 'a'], ['2', 'String', 'b']], 'asc'), ApiError);
+  assert.throws(() => typed([['2', 'String', 'a'], ['5', 'String', 'b']], 'desc'), ApiError);
   for (const meta of [{ sort: 'object_type' }, { direction: 'desc' }]) {
     assert.throws(() => read(ascending, 'name', 'asc', meta), ApiError);
   }

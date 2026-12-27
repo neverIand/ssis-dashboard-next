@@ -391,8 +391,8 @@ paths:
     get:
       operationId: listValues
       summary: One bounded parameter or property-override section
-      description: Implemented in C6. Disabled by default; deny before SQL. Parameters page by object_type (the default) or
-        name, then execution_parameter_id, ascending by default or descending, and may filter by scopes and data types; overrides page by
+      description: Implemented in C6. Disabled by default; deny before SQL. Parameters page by object_type (the default),
+        name or sql_type, then execution_parameter_id, ascending by default or descending, and may filter by scopes and data types; overrides page by
         property_id (the default) or property_path, then property_id, in either direction. Both select bounded keys before
         value projection and retain an ID upper-bound fence. Override values default to NULL/policy-redacted; sensitive values are
         always redacted in SQL and serialization. Original parameter type labels and display strings are preserved.
@@ -1938,7 +1938,7 @@ components:
               - {$ref: '#/components/schemas/UtcTimestamp'}
               - {type: 'null'}
             limit: {type: integer, minimum: 1, maximum: 200}
-            sort: {type: string, enum: [object_type, name]}
+            sort: {type: string, enum: [object_type, name, sql_type]}
             direction:
               type: string
               enum: [asc, desc]
@@ -2249,13 +2249,13 @@ components:
       name: sort
       in: query
       required: false
-      description: Parameters sort by object_type (the default) or name (the catalog collation), each with
+      description: Parameters sort by object_type (the default), name or sql_type (both in the catalog collation), each with
         execution_parameter_id as tie-break in the same direction. Overrides sort by property_id (the default) or
         property_path (the catalog collation, property_id as tie-break). A continuation must keep the order; a key of
         the other section returns 400.
       schema:
         type: string
-        enum: [object_type, name, property_id, property_path]
+        enum: [object_type, name, sql_type, property_id, property_path]
     ValueDirection:
       name: direction
       in: query
@@ -2310,7 +2310,7 @@ components:
       name: section
       in: query
       required: false
-      description: One bounded values section; parameters order by object_type (default) or name, then
+      description: One bounded values section; parameters order by object_type (default), name or sql_type, then
         execution_parameter_id, in the requested direction (ascending by default); overrides by property_id (default)
         or property_path, then property_id, in either direction;
         each with its own query/cursor and ID upper-bound fence. Unknown object_type codes sort numerically. Override values are policy-redacted by default.
