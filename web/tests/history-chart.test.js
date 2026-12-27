@@ -59,6 +59,28 @@ test('missing actual duration never becomes observed elapsed or estimate, while 
   assert.equal(dom.get('history-chart-selected').textContent, '#1 · 2026-10-17 17:00:00 · Succeeded · Unavailable');
 });
 
+test('failed and unexpectedly ended runs have a mark of one size under the baseline, whatever their duration',async t=>{
+  const status=(code,name)=>({status:{code,name}});
+  let rows=[historyRow('9',{...status(4,'failed'),duration_seconds:100}),historyRow('8',{...status(6,'halted'),duration_seconds:0.001}),
+    historyRow('7',{...status(4,'failed'),duration_seconds:0}),historyRow('6',{...status(6,'halted'),ended_at:null,duration_seconds:null,elapsed_seconds:5}),
+    historyRow('5',{...status(7,'succeeded')}),historyRow('4',{...status(3,'cancelled')}),
+    historyRow('3',{...status(2,'running'),ended_at:null,duration_seconds:null,elapsed_seconds:5}),historyRow('2',{...status(9,'completed')})];
+  const dom=screen(t,async()=>historyPage(rows));await open(dom);
+  const mark=id=>group(dom,id).children.find(node=>node.dataset.failed),marked=()=>groups(dom).filter(node=>mark(node.dataset.executionId)
+    .getAttribute('display')==='inline').map(node=>node.dataset.executionId).sort();
+  assert.deepEqual(marked(),['6','7','8','9']);
+  for(const id of marked()){
+    assert.deepEqual(['y','height','width'].map(key=>mark(id).getAttribute(key)),['163.5','5',group(dom,id).children[1].getAttribute('width')]);
+    assert.equal(mark(id).getAttribute('x'),group(dom,id).children[1].getAttribute('x'));
+  }
+  assert.ok(groups(dom).every(node=>node.children.at(-1).dataset.chartHit),'the hit area stays on top');
+  assert.match(group(dom,'6').getAttribute('aria-label'),/ · Ended unexpectedly · 5 s elapsed$/);
+  // A refresh that changes the status moves the mark.
+  rows=rows.map(row=>row.execution_id==='9'?{...row,...status(7,'succeeded')}:row.execution_id==='5'?{...row,...status(4,'failed')}:row);
+  click(dom,'detail-refresh');await flush();
+  assert.deepEqual(marked(),['5','6','7','8']);
+});
+
 test('finite huge and sub-millisecond durations keep finite plot geometry and separate exact returned estimates',async t=>{
   // The longest duration the times allow (about 3.2e11 s), also as an estimate (a mean of such durations).
   const longest=Number(`${timestampTicks('9999-12-31T23:59:59.9999999Z')-timestampTicks('0001-01-01T00:00:00.0000000Z')}e-7`);
@@ -81,6 +103,26 @@ test('empty and unavailable-duration pages have explicit text without invented z
     assert.match(dom.get('history-chart-empty').textContent,rows.length?/No durations are available/:/No executions/);
     assert.equal(plot(dom).getAttribute('data-empty'),'true');
   }
+});
+
+test('a page without any durations still shows the marks of failed runs, with the notice and without a time scale',async t=>{
+  const missing=(id,code,name,more)=>historyRow(id,{status:{code,name},duration_seconds:null,estimate:null,...more});
+  let rows=[];const dom=screen(t,async()=>historyPage(rows));
+  const shown=()=>groups(dom).filter(node=>node.children.find(part=>part.dataset.failed).getAttribute('display')==='inline').map(node=>node.dataset.executionId);
+  const check=(expected,empty)=>{
+    assert.deepEqual(shown(),expected);assert.equal(plot(dom).getAttribute('data-empty'),String(empty));
+    assert.equal(dom.get('history-chart-empty').hidden,false);assert.match(dom.get('history-chart-empty').textContent,/No durations are available/);
+    assert.equal(dom.get('history-chart-scale').textContent,'');assert.equal(dom.get('history-chart-y-axis').children.length,0);
+  };
+  rows=[missing('1',6,'halted',{ended_at:null,elapsed_seconds:30})];await open(dom);check(['1'],false);
+  assert.match(dom.get('history-chart-selected').textContent,/ · Ended unexpectedly · 30 s elapsed$/);
+  assert.ok(groups(dom)[0].children.slice(1,5).every(part=>part.dataset.failed||part.getAttribute('display')==='none'),'no bar, estimate or zero dot');
+  rows=[missing('2',4,'failed',{started_at:null,elapsed_seconds:null}),missing('1',7,'succeeded',{started_at:null,ended_at:null,elapsed_seconds:null})];
+  click(dom,'detail-refresh');await flush();check(['2'],false);
+  rows=[missing('1',7,'succeeded',{started_at:null,ended_at:null,elapsed_seconds:null})];click(dom,'detail-refresh');await flush();check([],true);
+  // A duration on the page brings the time scale back.
+  rows=[missing('2',4,'failed',{started_at:null,elapsed_seconds:null}),historyRow('1',{duration_seconds:10})];click(dom,'detail-refresh');await flush();
+  assert.equal(dom.get('history-chart-empty').hidden,true);assert.equal(dom.get('history-chart-y-axis').children.length,3);assert.deepEqual(shown(),['2']);
 });
 
 test('live estimate removal updates keyed chart values while current choice, table scroll and moved focus survive',async t=>{

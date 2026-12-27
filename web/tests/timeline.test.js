@@ -412,14 +412,17 @@ test('zero markers show up to 31 buckets and stop at 32',async t=>{
   const longer=markers(await timelineScreen(t,rows(32),wide));assert.equal(longer.length,32);assert.ok(longer.every(value=>value==='none'));
 });
 
-test('timeline shows succeeded/failed/other stacks, chronological labels and the latest non-empty default',async t=>{
+const heights=group=>group.children.slice(1,4).map(node=>Number(Number(node.getAttribute('height')).toFixed(6)));
+const tops=group=>group.children.slice(1,4).map(node=>Number(Number(node.getAttribute('y')).toFixed(6)));
+
+test('timeline shows failed/succeeded/other stacks from the baseline, chronological labels and the latest non-empty default',async t=>{
   const rows=[emptyBucket(14),timelineBucket(stamp(15),stamp(16),{created_count:10,started_count:9,succeeded_count:6,failed_count:3}),
     timelineBucket(stamp(16),stamp(17),{created_count:3,started_count:3,succeeded_count:2,failed_count:1}),emptyBucket(17)];
   const dom=await timelineScreen(t,rows),groups=dom.get('timeline-chart').children;
   assert.deepEqual(groups.map(row=>row.dataset.bucketStart),rows.map(row=>row.start));assert.equal(dom.get('timeline-choice').value,stamp(16));
-  assert.deepEqual(groups[1].children.slice(1,4).map(node=>node.dataset.chartStatus),['7','4','other']);
-  assert.deepEqual(groups[1].children.slice(1,4).map(node=>Number(node.getAttribute('height'))),[90,45,15]);
-  assert.deepEqual(groups[1].children.slice(1,4).map(node=>Number(node.getAttribute('y'))),[70,25,10]);
+  assert.deepEqual(groups[1].children.slice(1,4).map(node=>node.dataset.chartStatus),['4','7','other']);
+  assert.deepEqual(heights(groups[1]),[45,90,15]);
+  assert.deepEqual(tops(groups[1]),[115,25,10]);
   assert.equal(dom.timelineBody.children[1].children[6].textContent,'1');assert.equal(dom.timelineBody.children[2].children[6].textContent,'0');
   assert.deepEqual(dom.get('timeline-y-axis').children.map(node=>node.textContent),['10','5','0']);
   assert.match(dom.get('timeline-x-axis').textContent,/2026-10-14.*2026-10-17/s);
@@ -436,9 +439,32 @@ test('timeline shows succeeded/failed/other stacks, chronological labels and the
 test('timeline counts ended-unexpectedly runs (halted_count) with Failed in the bar, table and description',async t=>{
   const rows=[timelineBucket(stamp(15),stamp(16),{created_count:10,started_count:10,succeeded_count:6,failed_count:1,halted_count:2})];
   const dom=await timelineScreen(t,rows),group=dom.get('timeline-chart').children[0];
-  assert.deepEqual(group.children.slice(1,4).map(node=>Number(node.getAttribute('height'))),[90,45,15],'failed 1 + halted 2');
+  assert.deepEqual(heights(group),[45,90,15],'failed 1 + halted 2');
   assert.equal(dom.timelineBody.children[0].children[5].textContent,'3');
   assert.match(group.firstChild.textContent,/ · 10 created: 6 succeeded, 3 failed, 1 other$/);
+});
+
+test('a small failed part stays visible inside the height of its total, and every number stays exact',async t=>{
+  const bucket=(day,created,succeeded,failures,halted=0)=>timelineBucket(stamp(day),stamp(day+1),{created_count:created,started_count:created,
+    succeeded_count:succeeded,failed_count:failures,halted_count:halted});
+  // One failure of 1,000; one halted run alone; one of ten in a small bucket; all failed; none failed.
+  const rows=[bucket(12,1000,990,1),bucket(13,1,0,0,1),bucket(14,10,9,1),bucket(15,500,0,500),bucket(16,500,500,0)];
+  const dom=await timelineScreen(t,rows),groups=dom.get('timeline-chart').children;
+  const rounded=values=>values.map(value=>Number(value.toFixed(6)));
+  assert.deepEqual(heights(groups[0]),rounded([4.2,145.8*990/999,145.8*9/999]),'the others make room');
+  assert.equal(tops(groups[0])[2],10,'the bar ends at the height of its total');
+  assert.deepEqual(heights(groups[1]),[4.2,0,0]);assert.deepEqual(tops(groups[1]),[155.8,155.8,155.8]);
+  assert.deepEqual(heights(groups[2]),[4.2,0,0],'a total lower than the least height shows the failure');
+  assert.deepEqual(heights(groups[3]),[75,0,0]);assert.deepEqual(heights(groups[4]),[0,75,0]);
+  for(const group of groups){
+    for(const bar of group.children.slice(1,4))assert.ok(Number(bar.getAttribute('y'))>=9.999999&&Number(bar.getAttribute('height'))>=0);
+    assert.equal(Number((160-Math.min(...tops(group))).toFixed(5)),Number(heights(group).reduce((sum,value)=>sum+value,0).toFixed(5)),'no gap or overlap');
+  }
+  assert.match(groups[0].getAttribute('aria-label'),/ · 1,000 created: 990 succeeded, 1 failed, 9 other$/);
+  assert.match(groups[1].getAttribute('aria-label'),/ · 1 created: 1 failed$/);
+  assert.match(groups[2].getAttribute('aria-label'),/ · 10 created: 9 succeeded, 1 failed$/);
+  assert.deepEqual(dom.timelineBody.children.map(row=>row.children[5].textContent),['1','1','1','500','0']);
+  assert.deepEqual(dom.get('timeline-y-axis').children.map(node=>node.textContent),['1,000','500','0']);
 });
 
 test('timeline click and keyboard select complete bucket values locally and keep focused keyed groups on refresh',async t=>{
@@ -471,7 +497,7 @@ test('timeline single-count and maximum-safe outlier scales have finite geometry
     const dom=await timelineScreen(t,[timelineBucket(stamp(15),stamp(16),{created_count:total,started_count:total,succeeded_count:total,failed_count:0})]);
     const group=dom.get('timeline-chart').firstChild;
     for(const bar of group.children.slice(1,4))for(const key of ['x','y','width','height'])assert.ok(Number.isFinite(Number(bar.getAttribute(key))));
-    assert.equal(group.children[1].getAttribute('height'),'150');
+    assert.equal(group.children[2].getAttribute('height'),'150');
     if(total===1)assert.deepEqual(dom.get('timeline-y-axis').children.map(node=>node.textContent),['1','0']);
   }
 });

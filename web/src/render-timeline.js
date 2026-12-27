@@ -5,6 +5,9 @@ import { reserveLoadingSpace } from './loading-space.js';
 import { timestampTicks } from './selection.js';
 import { mountParts, requireNodes } from './mount-parts.js';
 
+// The least height of a bucket's failed part: about 4 px of the 11rem plot, which is 170 units high.
+const minimumFailed = 4.2;
+
 // Every node is checked before anything listens, and a mount that still throws releases what it already holds.
 export function mountTimeline(root, options) {
   return mountParts(own => buildTimeline(root, options, own));
@@ -99,14 +102,15 @@ function buildTimeline(root, { metadata, actions }, own) {
     let index = 0;
     for (const start of order) {
       const row = rows.get(start);
-      let cumulative = 0;
-      for (const [bar, value] of [
-        [row.bars[0], row.item.succeeded_count],
-        [row.bars[1], failed(row.item)],
-        [row.bars[2], other(row.item)]
-      ]) {
-        cumulative += value;
-        const height = maximum === 0 ? 0 : value / maximum * 150, y = 160 - (maximum === 0 ? 0 : cumulative / maximum * 150);
+      // Failures stand on the baseline, at least minimumFailed high. What that adds comes off the other parts, so the
+      // bar keeps the height of its total, except where the total itself is lower. Every number stays the real one.
+      const { created_count: created, succeeded_count: succeeded } = row.item, failures = failed(row.item);
+      const total = maximum === 0 ? 0 : created / maximum * 150;
+      const failedHeight = failures === 0 ? 0 : Math.max(minimumFailed, failures / maximum * 150);
+      const share = value => value === 0 ? 0 : Math.max(0, total - failedHeight) * (value / (created - failures));
+      let y = 160;
+      for (const [bar, height] of [[row.bars[0], failedHeight], [row.bars[1], share(succeeded)], [row.bars[2], share(other(row.item))]]) {
+        y -= height;
         for (const [key, value] of Object.entries({ x: (index + .5) * step - width / 2, y, width, height })) attribute(bar, key, value);
       }
       for (const [key, value] of Object.entries({
@@ -148,7 +152,7 @@ function buildTimeline(root, { metadata, actions }, own) {
         node.append(...cells);
         const option = element('option');
         option.value = item.start;
-        const group = shape('g'), title = shape('title'), bars = ['7', '4', 'other'].map((code) => {
+        const group = shape('g'), title = shape('title'), bars = ['4', '7', 'other'].map((code) => {
           const bar = shape('rect');
           bar.dataset.chartStatus = code;
           return bar;

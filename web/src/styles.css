@@ -15,6 +15,7 @@
   --sd-action-soft: light-dark(#dfe4f2, #26304a);
   --sd-success: light-dark(#2f6649, #7dbf98);
   --sd-success-soft: light-dark(#dfe9e2, #1f3128);
+  --sd-chart-succeeded: light-dark(#7fa68f, #4d7a62);
   --sd-error: light-dark(#954240, #e09790);
   --sd-error-soft: light-dark(#f0e0de, #3a2524);
   --sd-warning: light-dark(#7a5618, #d6b26e);
@@ -77,14 +78,14 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 
 /* Status colours: each execution status maps once to a tone and its soft background, which status badges,
-   summary dots, chart groups and their bars, and chart legends read. Unknown codes use the Other tone. */
+   summary dots, chart groups and their bars, and chart legends read. Unknown codes use the Other tone. In charts a success is paler, so that failures
+   stand out, also for red-green colour blindness. */
 .status-badge, .chart-frame g, [data-chart-status], .metric-other { --sd-tone: var(--sd-status-other); --sd-tone-soft: var(--sd-status-other-soft); }
 :is(.status-badge, .chart-frame g)[data-status="2"], [data-chart-status="2"], .metric-running {
   --sd-tone: var(--sd-status-running); --sd-tone-soft: var(--sd-status-running-soft);
 }
-:is(.status-badge, .chart-frame g)[data-status="7"], [data-chart-status="7"], .metric-succeeded {
-  --sd-tone: var(--sd-status-succeeded); --sd-tone-soft: var(--sd-status-succeeded-soft);
-}
+.status-badge[data-status="7"], .metric-succeeded { --sd-tone: var(--sd-status-succeeded); --sd-tone-soft: var(--sd-status-succeeded-soft); }
+.chart-frame g[data-status="7"], [data-chart-status="7"] { --sd-tone: var(--sd-chart-succeeded); }
 :is(.status-badge, .chart-frame g):is([data-status="4"], [data-status="6"]), [data-chart-status="4"], .metric-failed {
   --sd-tone: var(--sd-status-failed); --sd-tone-soft: var(--sd-status-failed-soft);
 }
@@ -1219,6 +1220,8 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 /* History plot series. They come before the chart frame rules: a zero-duration dot is also an actual-series
    element, and the frame's [data-zero] fill must win the equal-specificity tie. */
 .history-duration-plot [data-series="actual"] { fill: var(--sd-tone); }
+/* A mark under the baseline of each failed run. The stroke keeps it visible where the bars are narrower than a pixel. */
+.history-duration-plot [data-failed] { fill: var(--sd-tone); stroke: var(--sd-tone); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .history-duration-plot [data-series="estimate"] { stroke: var(--sd-text); stroke-width: 2; stroke-dasharray: 4 2; vector-effect: non-scaling-stroke; }
 /* Both charts: plot, axes and selectable groups. Bars and dots take their group's status tone. */
 .chart-frame {
@@ -1231,6 +1234,8 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   }
   & g { cursor: pointer; }
   & [data-zero] { fill: var(--sd-surface); stroke: var(--sd-tone); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  /* The thin outline of a zero-duration dot needs the full green. */
+  & g[data-status="7"] [data-zero] { stroke: var(--sd-status-succeeded); }
   & [data-chart-hit] { fill: transparent; stroke: transparent; vector-effect: non-scaling-stroke; }
   & g[data-selected="true"] [data-chart-hit], & g:focus [data-chart-hit] { stroke: var(--sd-text); stroke-width: 2; }
   & g:not([data-selected="true"]):hover [data-chart-hit] { stroke: var(--sd-secondary); stroke-width: 1; stroke-dasharray: 3 2; }
@@ -1254,7 +1259,6 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 .chart-empty { margin: 0.6rem; }
 .duration-legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; font-size: var(--sd-font-xs); }
 [data-duration-key]::before { content: ''; display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.4rem; }
-[data-duration-key="actual"]::before { background: var(--sd-secondary); }
 [data-duration-key="estimate"]::before { height: 0; border-top: 2px dashed var(--sd-text); vertical-align: middle; }
 /* Timeline bars fill with their status tone; legend swatches show it. */
 [data-chart-status] { fill: var(--sd-tone); }

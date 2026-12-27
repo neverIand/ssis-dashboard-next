@@ -88,23 +88,24 @@ function buildHistoryChart(root, { metadata, remember = false, openExecution = n
     const wanted = new Set(), maximum = Math.max(0, ...data.flatMap((item) => [item.duration_seconds ?? 0,
       item.estimate?.duration_seconds ?? 0]));
     const step = 1e3 / Math.max(1, data.length);
-    let groupAnchor = svg.firstChild, index = 0, available = 0;
+    let groupAnchor = svg.firstChild, index = 0, available = 0, marked = 0;
     for (const item of data) {
       const id = item.execution_id;
       wanted.add(id);
       let row = rows.get(id);
       if (!row) {
         const group = shape('g'), title = shape('title'), actual = shape('rect'), estimate = shape('line'), zero = shape('circle'),
-          hit = shape('rect');
+          failed = shape('rect'), hit = shape('rect');
         group.dataset.executionId = id;
         attribute(group, 'role', 'option');
         actual.dataset.series = 'actual';
         estimate.dataset.series = 'estimate';
         zero.dataset.series = 'actual';
         zero.dataset.zero = 'true';
+        failed.dataset.failed = 'true';
         hit.dataset.chartHit = 'true';
-        group.append(title, actual, estimate, zero, hit);
-        row = { group, title, actual, estimate, zero, hit, item: null };
+        group.append(title, actual, estimate, zero, failed, hit);
+        row = { group, title, actual, estimate, zero, failed, hit, item: null };
         rows.set(id, row);
       }
       row.item = item;
@@ -134,8 +135,18 @@ function buildHistoryChart(root, { metadata, remember = false, openExecution = n
         r: 2,
         display: actual === 0 ? 'inline' : 'none'
       })) attribute(row.zero, key, value);
+      // Failed includes status 6 (ended unexpectedly), as on the Failed card. The mark has one size whatever the duration.
+      const failed = [4, 6].includes(item.status.code);
+      for (const [key, value] of Object.entries({
+        x: (index + .15) * step,
+        y: 163.5,
+        width: step * .7,
+        height: 5,
+        display: failed ? 'inline' : 'none'
+      })) attribute(row.failed, key, value);
       for (const [key, value] of Object.entries({ x: index * step, y: 0, width: step, height: 170 })) attribute(row.hit, key, value);
       if (actual !== null || estimate !== null) available++;
+      if (failed) marked++;
       if (row.group !== groupAnchor) svg.insertBefore(row.group, groupAnchor);
       groupAnchor = row.group.nextSibling;
       index++;
@@ -155,10 +166,12 @@ function buildHistoryChart(root, { metadata, remember = false, openExecution = n
       text: data.length < 7 ? `#${item.execution_id}` : `${display.timestamp(item.created_at).slice(0, 10)}\n#${item.execution_id}`,
       title: `${display.timestamp(item.created_at)} · #${item.execution_id}`
     })), maximum, (value) => durationTick(value, display));
+    // Without any duration the marks of failed runs still show, but there is no time scale.
+    if (!available) yAxis.replaceChildren();
     empty.hidden = available !== 0;
     empty.textContent = page.data.length ? 'No durations are available on this loaded history page.'
       : 'No executions on this loaded history page.';
-    attribute(svg, 'data-empty', available === 0);
+    attribute(svg, 'data-empty', !available && !marked);
     mark();
   }
   function render(context) {

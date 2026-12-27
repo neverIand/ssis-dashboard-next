@@ -144,13 +144,20 @@ test('wide content cap, auto-fit summary strip, shared status tokens and lighter
   const checks = [['.status-badge', tone], ['.chart-frame g', tone], ['[data-chart-status]', tone], ['.metric-other', tone],
     ['.metric-running', { '--sd-tone': 'running' }],
     ['.metric-succeeded', { '--sd-tone': 'succeeded' }], ['.metric-failed', { '--sd-tone': 'failed' }]];
-  for (const [status, token] of [[2, 'running'], [7, 'succeeded'], [4, 'failed'], [6, 'failed'], [5, 'pending'], [8, 'pending']]) {
+  for (const [status, token] of [[2, 'running'], [4, 'failed'], [6, 'failed'], [5, 'pending'], [8, 'pending']]) {
     const mapped = { '--sd-tone': token, '--sd-tone-soft': `${token}-soft` };
     checks.push([`.status-badge[data-status="${status}"]`, mapped], [`.chart-frame g[data-status="${status}"]`, mapped]);
   }
-  for (const status of [2, 4, 5, 7]) {
-    checks.push([`[data-chart-status="${status}"]`, { '--sd-tone': { 2: 'running', 4: 'failed', 5: 'pending', 7: 'succeeded' }[status] }]);
+  checks.push(['.status-badge[data-status="7"]', { '--sd-tone': 'succeeded', '--sd-tone-soft': 'succeeded-soft' }]);
+  for (const [status, token] of [[2, 'running'], [4, 'failed'], [5, 'pending']]) checks.push([`[data-chart-status="${status}"]`, { '--sd-tone': token }]);
+  // Charts alone show a success paler; the thin outline of a zero-duration dot keeps the full green.
+  for (const selector of ['.chart-frame g[data-status="7"]', '[data-chart-status="7"]']) {
+    await expectStyle(assert, sheet, selector, '--sd-tone', 'var(--sd-chart-succeeded)');
   }
+  await expectStyle(assert, sheet, ['.chart-frame [data-zero]', '.chart-frame g[data-status="7"] [data-zero]'], 'stroke', 'var(--sd-status-succeeded)');
+  await expectStyle(assert, sheet, '.history-duration-plot [data-failed]', 'vector-effect', 'non-scaling-stroke');
+  for (const property of ['fill', 'stroke']) await expectStyle(assert, sheet, '.history-duration-plot [data-failed]', property, 'var(--sd-tone)');
+  assert.doesNotMatch(readTemplate('history-panel.html'), /Actual</, 'no bar is drawn in a colour of its own for actual');
   for (const [selector, expected] of checks) {
     for (const [property, token] of Object.entries(expected)) {
       await expectStyle(assert, sheet, selector, property, `var(--sd-status-${token})`);
@@ -581,7 +588,8 @@ test('a zero-duration History dot keeps the surface fill: the [data-zero] rule f
   // Those of the iteration dial stand in the Tree tab alone.
   assert.deepEqual([...new Set(sheet.setting('fill').map(rule => `${rule.media} ${rule.selector}`.trim()))]
     .filter(selector => !selector.startsWith('.dial-')).sort(), [
-    '.chart-frame [data-chart-hit]', '.chart-frame [data-zero]', '.history-duration-plot [data-series="actual"]',
+    '.chart-frame [data-chart-hit]', '.chart-frame [data-zero]', '.history-duration-plot [data-failed]',
+    '.history-duration-plot [data-series="actual"]',
     '.tree-lines path[data-heads]', '.tree-result[data-result="1"] path:first-child', '[data-chart-status]']);
   // The dot matches both rules: at every width the surface fill wins.
   for (const width of [420, 900, 1400]) {

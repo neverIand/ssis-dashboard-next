@@ -183,7 +183,7 @@ class FrontendShellTests(unittest.TestCase):
                        'Creation timeline', 'data-timeline-toggle disabled', 'data-timeline-panel aria-label="Creation timeline" hidden',
                        'data-timeline-chart', 'data-timeline-table', 'Selected bucket values', 'Data table',
                        'class="table-toolbar" data-executions-toolbar',
-                       'About timeline counts', 'Edge buckets include only the selected range.']:
+                       'About timeline counts', 'Edge buckets include only the selected range. Failures are drawn at least 4 px high; the counts are exact.']:
             self.assertIn(markup, html)
         references = re.findall(r'(?:href|src)="([^"]+)"', html)
         self.assertEqual(set(references), {
@@ -294,7 +294,7 @@ class FrontendShellTests(unittest.TestCase):
                                    'aria-label="Override pages"', '<button type="button" data-overrides-header-property_path>Property</button> / ID',
                                    'data-history-toggle role="tab"', 'data-history-panel hidden', 'data-history-table',
                                    'Duration comparison', 'data-history-chart-panel aria-label="Duration comparison" hidden', 'data-history-chart-plot',
-                                   'Selected execution values', 'Shows this page of the table.', 'Circle: zero duration. No bar or circle: no actual duration.',
+                                   'Selected execution values', 'Shows this page of the table.', 'Red mark at the bottom: failed or unexpected end. Circle: zero duration. No bar or circle: no actual duration.',
                                    # The same sentence in two places: the Typical run title and the History tip.
                                    'title="Mean duration of up to five visible successful runs of this package '
                                    'that ended at or before the start of this one">Typical run</dt>',
