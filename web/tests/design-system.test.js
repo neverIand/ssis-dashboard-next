@@ -362,13 +362,49 @@ test('Overview sorts in run column order and History has a separate trailing Sta
 
 const source = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
+test('one height for a control and one for a small control inside a line', async () => {
+  const sheet = await loadStylesheet(), one = 'var(--sd-control-height)', small = 'var(--sd-control-height-small)';
+  await expectStyle(assert, sheet, ':root', '--sd-control-height', '2.2rem');
+  await expectStyle(assert, sheet, ':root', '--sd-control-height-small', '1.6rem');
+  // Filters, tabs, the History form, the theme choice and the buttons of a popover have no height of their own.
+  for (const [tag, own] of [['button', '.filter-trigger'], ['button', '.button-quiet'], ['button', '.detail-tab-list button'],
+    ['button', '.creation-presets > button'], ['button', '.catalog-choice'], ['input', '.history-scope input'],
+    ['select', '.history-scope select'], ['select', '.theme-choice']]) {
+    await expectStyle(assert, sheet, [tag, own], 'min-height', one);
+    assert.equal(await sheet.get(own, 'height'), undefined, own);
+    for (const property of ['padding', 'padding-block', 'padding-top', 'padding-bottom']) {
+      assert.equal(await sheet.get(own, property), undefined, `${own} ${property}`);
+    }
+    assert.match(await sheet.get([tag, own], 'font-size'), /^var\(--sd-font-x?s\)$/, own);
+  }
+  // One line of the largest control text, 1.5 × 0.9333rem, and this padding stay below the height, so that it applies.
+  await expectStyle(assert, sheet, 'button', 'padding', '0.2rem 0.6667rem');
+  // The button beside the chosen bucket's values stays on one line; the values give way.
+  await expectStyle(assert, sheet, '.chart-selection-row > button', 'flex', 'none');
+  for (const own of ['.info-trigger', '.toolbar-meta > button', '.choice-actions button', '.copy-message']) {
+    await expectStyle(assert, sheet, ['button', own], 'min-height', small);
+    // Any block padding could make the text's line higher than that.
+    assert.equal(await sheet.get(own, 'padding-block'), undefined, own);
+    for (const side of ['padding-top', 'padding-bottom']) await expectStyle(assert, sheet, own, side, '0');
+  }
+  // Also in a table header, where only the sort buttons give up their height.
+  await expectStyle(assert, sheet, ['button', '.info-trigger', '.detail-table th button', '.detail-table th .info-trigger'], 'min-height', small);
+  await expectStyle(assert, sheet, '.detail-table th .info-trigger', 'margin-block', '-0.2rem');
+  // A touch screen keeps its larger targets in the filters, and the title beside such buttons takes their height.
+  await expectStyle(assert, sheet, '.parameter-filter-popover legend', 'line-height', '44px', { media: '(pointer: coarse)' });
+  await expectStyle(assert, sheet, ['button', '.choice-actions button', '.filter-popover button'], 'min-height', '44px', { media: '(pointer: coarse)' });
+  // The arrow of a filter button is drawn: a character sits low in the line and differs between fonts.
+  await expectStyle(assert, sheet, '.chevron', 'border-width', '1.5px 1.5px 0 0');
+  const arrows = [...source('../../dashboard/templates/app/index.html').matchAll(/<span class="chevron" aria-hidden="true">([^<]*)<\/span>/g)];
+  assert.deepEqual(arrows.map(match => match[1]), ['', '']);
+});
+
 test('compact toolbar controls, inline Retry, aligned titles and grouped pagers', async () => {
   const sheet = await loadStylesheet();
   await expectStyle(assert, sheet, '.toolbar-meta > .inline-status', 'flex', '0 1 auto');
   for (const control of ['.table-toolbar > button', '.toolbar-filters button:not(.info-trigger)', '.table-toolbar select',
     '.table-toolbar input']) {
-    await expectStyle(assert, sheet, control, 'height', '2.2rem');
-    await expectStyle(assert, sheet, control, 'min-height', '2.2rem');
+    await expectStyle(assert, sheet, control, 'height', 'var(--sd-control-height)');
   }
   // The History name suggestions lie over the page beneath their field.
   await expectStyle(assert, sheet, '.suggestions', 'position', 'absolute');
@@ -379,7 +415,7 @@ test('compact toolbar controls, inline Retry, aligned titles and grouped pagers'
   }
   await expectStyle(assert, sheet, '.detail-title', 'display', 'flex');
   await expectStyle(assert, sheet, '.detail-title', 'align-items', 'baseline');
-  await expectStyle(assert, sheet, '.detail-table th button', 'min-height', '0');
+  await expectStyle(assert, sheet, ['.detail-table th button', '.detail-table th button:not(.info-trigger)'], 'min-height', '0');
   await expectStyle(assert, sheet, '.table-paging', 'display', 'flex');
   await expectStyle(assert, sheet, '.table-paging', 'margin-inline-start', 'auto');
   // With large text on a narrow screen the toolbar's select shrinks and the paging controls wrap.

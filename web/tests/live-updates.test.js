@@ -177,15 +177,15 @@ test('the dot takes its tone: green when live or polling, amber while waiting, r
 test('beside the Refresh button the state is a label of the button height, tinted by its tone', async () => {
   const sheet = await loadStylesheet();
   const label = '.page-heading > .section-actions > .refresh-status[data-tone]';
-  for (const [property, value] of [['height', '2.2rem'], ['justify-self', 'end'], ['max-width', '100%'],
-    ['line-height', 'calc(2.2rem - 2px)'], ['background', 'var(--sd-tone-soft)'], ['color', 'var(--sd-tone)'],
+  for (const [property, value] of [['height', 'var(--sd-control-height)'], ['justify-self', 'end'], ['max-width', '100%'],
+    ['line-height', 'calc(var(--sd-control-height) - 2px)'], ['background', 'var(--sd-tone-soft)'], ['color', 'var(--sd-tone)'],
     ['border', '1px solid var(--sd-border)'], ['border-radius', 'var(--sd-radius-small)']]) {
     await expectStyle(assert, sheet, label, property, value);
   }
-  await expectStyle(assert, sheet, '.icon-button', 'height', '2.2rem');
+  await expectStyle(assert, sheet, '.icon-button', 'height', 'var(--sd-control-height)');
   // An ended execution has no Pause button: the label keeps the first column, Refresh the second.
   await expectStyle(assert, sheet, '.page-heading > .section-actions:has(> [data-detail-poll-toggle][hidden])',
-    'grid-template-columns', 'minmax(0, 1fr) 2.2rem');
+    'grid-template-columns', 'minmax(0, 1fr) var(--sd-control-height)');
 });
 
 test('the refresh state and its buttons share the title row at every width, below full-width breadcrumbs', async () => {
