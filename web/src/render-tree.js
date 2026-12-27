@@ -1,3 +1,4 @@
+import { pathFits } from './events.js';
 import { drawIcon, mountFrame } from './diagram-frame.js';
 import { createDisplay, errorLabel } from './display.js';
 import { mountDial } from './iteration-dial.js';
@@ -146,16 +147,23 @@ export function mountTree(root, { metadata, actions }) {
     const badge = element('span', 'result-badge'), list = element('dl');
     fields.Path.group.className = 'tree-path';
     list.append(...Object.values(fields).map(field => field.group));
+    // The errors recorded at the selected step, or in what it holds, where a failure is.
+    const errors = element('button', 'tree-errors'), outcome = element('span');
+    const canShowErrors = metadata.capabilities.events && metadata.event_kinds.includes('errors');
+    errors.type = 'button';
+    errors.textContent = 'Show errors';
+    listen(errors, 'click', () => { fill(false); actions.errors(errors.dataset.path); });
+    fields.Result.value.append(outcome, errors);
     details.replaceChildren(list);
     own(() => details.replaceChildren());
     function describe(row) {
       const seen = row?.observation ?? null, start = seen !== null && tree.isStart(seen), dash = row ? '—' : '';
       text(fields.Step.value, row ? row.unplaced || row.leaf ? rowName(row) : fullName(row) : '');
-      if (seen === null) text(fields.Result.value, dash);
+      if (seen === null) text(outcome, dash);
       else {
         badge.dataset.result = resultKey(tree, seen);
         text(badge, resultText(tree, seen));
-        fields.Result.value.replaceChildren(badge);
+        outcome.replaceChildren(badge);
       }
       for (const [label, key] of [['Started', 'started_at'], ['Ended', 'ended_at']]) {
         text(fields[label].value, seen === null ? dash : display.tableTimestamp(seen[key], execution.started_at));
@@ -164,6 +172,11 @@ export function mountTree(root, { metadata, actions }) {
       text(fields.ID.term, start ? 'Event ID' : 'Statistics ID');
       text(fields.ID.value, seen === null ? dash : start ? seen.observation_id : seen.statistics_id);
       text(fields.Path.value, row ? (seen === null ? row.node?.key : seen.execution_path) ?? '—' : '');
+      const step = row?.node, failed = row?.leaf ? resultKey(tree, seen) === '1' : step?.failed;
+      const known = Boolean(step && failed && canShowErrors && pathFits(step.key));
+      if (!known && document.activeElement === errors) scroll.focus({ preventScroll: true });
+      errors.hidden = !known;
+      if (known) errors.dataset.path = step.key; else delete errors.dataset.path;
       showDetails(row && records.get(row.key).node);
     }
     describe(null);

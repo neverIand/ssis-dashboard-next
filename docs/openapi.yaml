@@ -365,6 +365,7 @@ paths:
       - {$ref: '#/components/parameters/Cursor'}
       - {$ref: '#/components/parameters/EventKind'}
       - {$ref: '#/components/parameters/Search'}
+      - {$ref: '#/components/parameters/EventPath'}
       - {$ref: '#/components/parameters/EventSort'}
       - {$ref: '#/components/parameters/AscendingDirection'}
       responses:
@@ -2296,6 +2297,15 @@ components:
         then exact BIN2 comparison. Accent-sensitive; wildcard characters have no special meaning. Bound before
         paging, even for truncated display text.
       schema: {type: string, maxLength: 512, minLength: 1, x-sql-max-utf16-units: 1024}
+    EventPath:
+      name: path
+      in: query
+      required: false
+      description: Execution path of a step, a container or an iteration; only with kind=errors. Only errors recorded at
+        exactly this path or beneath it (after a backslash or an opening bracket), case- and space-sensitive. With a path, an error is an OnError event
+        of message type 120, the type SSISDB gives errors; without one, any OnError event. has_unidentified_events is
+        about the same selection.
+      schema: {type: string, maxLength: 4000, minLength: 1, x-sql-max-utf16-units: 4000}
     Bucket:
       name: bucket
       in: query

@@ -24,6 +24,9 @@ fixture.
 `test_navigation_queries.py` pages the package-list SQL (History suggestions) in both sorts and directions at
 several page sizes and compares each chain with an independent query under the catalog collation, including
 case and trailing-space ties, wide names, same-named projects in other folders and the ID fence.
+`test_event_queries.py` pages the event SQL within a step's path and compares it with an independent selection:
+the errors of the step, of what it holds and of its iterations, against longer names, other case and spaces at
+the end, in every order and with a search.
 `test_change_queries.py` runs the P5.1 detector seed and poll SQL over a
 connection-local catalog and checks that a replica built from the emitted events
 equals the source after inserts, late lower IDs, status transitions, deletions

@@ -99,7 +99,8 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       badge, titleId, endedNote, ...Object.values(breadcrumb), ...Object.values(countLabels),
       ...(firstError ? [firstErrorLink, firstErrorMessage] : []));
     const executableView = own(mountObservationTable(root, { metadata, actions: actionsFor('executables') }));
-    const treeView = own(mountTreeTab(root, { metadata, actions: actionsFor('tree') }));
+    const treeView = own(mountTreeTab(root, { metadata, actions: { ...actionsFor('tree'),
+      errors: path => tabView.follow({ tab: 'events', kind: 'errors', path }, { focus: true }) } }));
     const childView = own(mountObservationTable(root, { metadata, resource: 'children',
       actions: actionsFor('children') }));
     const eventView = own(mountEvents(root, { metadata,
@@ -144,8 +145,9 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       firstErrorLink.textContent = firstErrorMessage.textContent = '';
       firstErrorLink.removeAttribute('href');
     }
-    // Only a successfully read, unsearched, time-ascending first Errors page names the earliest recorded error,
+    // Only a successfully read, unsearched, time-ascending first Errors page of the whole execution names the earliest recorded error,
     // and only when it covers every matching error: unpageable matches may be earlier, so the summary stays hidden.
+    // A list of errors of any scope that reports such matches takes the line away until a page like that names it again.
     // A page is judged once, when it arrives, so a stale page under a reset page number never qualifies.
     function showEarliestError(events, counts) {
       const query = events.query, page = events.page;
@@ -153,7 +155,8 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       if (!counts?.errors || denied) { hideEarliestError(); return; }
       if (page && !inspected.has(page) && events.phase === 'ready' && events.error === null) {
         inspected.add(page);
-        if (query.kind === 'errors' && query.q === null && query.sort === 'message_time' && query.direction === 'asc'
+        if (query.kind === 'errors' && page.meta.has_unidentified_events) earliestError = null;
+        if (query.kind === 'errors' && query.q === null && query.path === null && query.sort === 'message_time' && query.direction === 'asc'
             && events.pageNumber === 1) {
           const row = page.meta.has_unidentified_events ? null : page.data[0] ?? null, shown = row && eventMessage(row);
           // Array.from copies the clipped text, so the excerpt does not keep the full message string alive.

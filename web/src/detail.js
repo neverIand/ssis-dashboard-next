@@ -89,7 +89,7 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
       limit: metadata.limits.default_limit }
     : key === 'tree' ? { sort: 'statistics_id', direction: 'asc', limit: Math.min(200, metadata.limits.max_limit) }
     : { sort: key === 'events' ? 'message_time' : 'started_at', direction: 'asc',
-      limit: metadata.limits.default_limit, ...(key === 'events' ? { kind: 'all', q: null } : {}) },
+      limit: metadata.limits.default_limit, ...(key === 'events' ? { kind: 'all', q: null, path: null } : {}) },
     phase: 'idle', page: null, error: null, stale: false, notice: '',
     ...(key === 'tree' ? noCalls : {}) });
   let paths = Object.fromEntries(keys.map(key => [key, emptyPath()]));
@@ -257,7 +257,7 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
           // A category asked for by name shows all of it, as when the execution is on view.
           if (target.tab === 'events') {
             paths.events = emptyPath();
-            updateSection('events', { query: eventQuery({ ...state.events.query, kind: target.kind, q: null }, metadata) });
+            updateSection('events', { query: eventQuery({ ...state.events.query, kind: target.kind, q: null, path: null }, metadata) });
           }
           state = { ...state, activeTab: target.tab };
           tabInitialized = true;
@@ -307,6 +307,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
       if (!disposed && current === generation) {
         const failure = error instanceof ApiError ? error : new ApiError('invalid_response');
         const retained = previous !== null && transient(failure);
+        // The step comes from the execution's own rows, so it goes with them.
+        if (!retained) updateSection('events', { query: { ...state.events.query, path: null } });
         for (const key of keys) {
           // Rows of a path reset before this read (Latest, a new order) are not that path's page one.
           const page = retained && paths[key].cohort !== null ? state[key].page : null;
@@ -399,7 +401,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     if (!state.response) { initialTab = target; tabInitialized = false; return; }
     const key = target.tab;
     if (state[key].open && state.activeTab === key) {
-      return key === 'events' && target.kind !== undefined ? applySection(key, { kind: target.kind, q: null }) : undefined;
+      return key === 'events' && target.kind !== undefined
+        ? applySection(key, { kind: target.kind, q: null, path: target.path ?? null }) : undefined;
     }
     const needsBase = state.phase === 'error' || state.stale;
     let cycle = null;
@@ -418,7 +421,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     }
     if (key === 'events' && target.kind !== undefined) {
       paths.events = emptyPath();
-      updateSection('events', { query: eventQuery({ ...state.events.query, kind: target.kind, q: null }, metadata) });
+      updateSection('events', { query: eventQuery({ ...state.events.query, kind: target.kind, q: null,
+        path: target.path ?? null }, metadata) });
     }
     tabInitialized = true;
     state = { ...state, activeTab: key };

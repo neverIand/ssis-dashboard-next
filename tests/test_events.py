@@ -20,7 +20,7 @@ class EventTests(DetailSectionTests, unittest.TestCase):
     route, schema = 'events', 'EventsResponse'
     id_field, time_field, flag = 'event_id', 'message_time', 'has_unidentified_events'
     config = {'API_EVENTS_ENABLED':True}
-    default_parameters = (42,51,251,None,None,1,0,0,None)
+    default_parameters = (42,51,251,None,None,1,0,0,None,None)
     cursor_changes = ({'kind':'warnings'},{'q':'secret'})
     other_resources = ('v1/executions','v1/children','v1/executables')
     invalid_extra = {'kind':'invalid'}
@@ -36,7 +36,7 @@ class EventTests(DetailSectionTests, unittest.TestCase):
 
     def query_fixture(self,resource,parameters,**settings):
         identifier = parameters[0]
-        kind,pattern = parameters[1:3] if resource.endswith('fence.sql') else parameters[-2:]
+        kind,pattern,path = parameters[1:4] if resource.endswith('fence.sql') else parameters[-3:]
         text = pattern
         source=[]
         for r in self.rows:
@@ -46,11 +46,14 @@ class EventTests(DetailSectionTests, unittest.TestCase):
             match = (kind==0 or kind==1 and name=='OnError' or kind==2 and name=='OnWarning'
                      or kind==3 and name=='OnWarning' and message is not None and 'duplicate' in message.lower()
                      or kind==4 and name=='OnInformation' and message is not None and 'memory allocation' in message.lower())
+            place = r['execution_path']
+            match = match and (path is None or r['message_type']==120 and place is not None
+                               and (place==path or place.startswith((path+'\\',path+'['))))
             if match and (text is None or message is not None and text.lower() in message.lower()):
                 source.append(r)
         if resource=='api-events-fence.sql':
             return {'upper_id':max((r['event_id'] for r in source),default=None),'has_unidentified_events':self.unidentified}
-        _,take,upper,last,last_time,by_time,descending,_,_ = parameters
+        _,take,upper,last,last_time,by_time,descending,_,_,_ = parameters
         candidates,compare = self.ordered([r for r in source if r['event_id']<=upper],by_time,descending)
         if last is not None:
             boundary = {'event_id':last,'message_time':parse_timestamp(last_time) if last_time else None}
@@ -126,7 +129,33 @@ class EventTests(DetailSectionTests, unittest.TestCase):
         self.assertEqual([r['event_id'] for r in page['data']],['1'])
         self.assertTrue(page['data'][0]['truncated'])
         self.assertEqual(page['data'][0]['message'],'x'*16384)
-        self.assertEqual(self.query.call_args.args[1][-1],'needle%_[~+*東京')
+        self.assertEqual(self.query.call_args.args[1][-2:],('needle%_[~+*東京',None))
+
+    def test_a_path_narrows_the_page_and_reaches_sql_as_it_was_sent(self):
+        step = '\\Main\\Load 東京 '
+        self.rows=[event(i,execution_path=path,event_name='OnError',message_type=120) for i,path in
+                   enumerate((step,step+'[2]\\Copy','\\Main',None),start=1)]
+        self.rows.append(event(5,execution_path=step,event_name='OnError',message_type=110))
+        page = self.page({'path':step,'kind':'errors','sort':'event_id','limit':'1'})
+        self.assertEqual([r['event_id'] for r in page['data']],['1'])
+        for name,position in (('fence',(1,3)),('page',(7,9))):
+            call = next(c.args for c in reversed(self.query.call_args_list) if c.args[0]==f'api-events-{name}.sql')
+            self.assertEqual((call[1][position[0]],call[1][position[1]]),(1,step))
+        follow = {'kind':'errors','sort':'event_id','limit':'1','cursor':page['meta']['next_cursor']}
+        self.assertEqual([r['event_id'] for r in self.page({**follow,'path':step})['data']],['2'])
+        for other in ({},{'path':'\\Main'},{'path':step+'[2]'}):
+            self.invalid_cursor({**follow,**other})
+
+    def test_a_path_goes_with_errors_alone_and_as_long_as_sql_holds_it(self):
+        self.rows=[event(1,execution_path='x'*4000,event_name='OnError',message_type=120)]
+        self.assertEqual(len(self.page({'path':'x'*4000,'kind':'errors'})['data']),1)
+        self.visible.reset_mock(); self.query.reset_mock()
+        for path in ('x'*4001,'😀'*2001,''):
+            self.assertEqual(self.get({'path':path,'kind':'errors'}).status_code,400)
+        for kind in ({},{'kind':'all'},{'kind':'warnings'},{'kind':'duplicate-warnings'},{'kind':'memory-warnings'}):
+            self.assertEqual(self.get({'path':'x',**kind}).status_code,400)
+        self.visible.assert_not_called()
+        self.query.assert_not_called()
 
     def test_search_size_unicode_and_cursor_mismatch_fail_without_sql(self):
         for text in ('x'*513,'😀'*513):

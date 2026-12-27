@@ -23,12 +23,13 @@ export function mountEvents(root, { metadata, actions }) {
       'q',
       'apply',
       'reset',
+      'all',
       'scroll'
     ],
     sorts: [{ key: 'message_time', header: true }]
   }, view => {
     const { get, controls, rows, display, element, text, listen, notice, status } = view;
-    const { kind, q, apply, reset } = controls;
+    const { kind, q, apply, reset, all } = controls;
     const window = root.ownerDocument.defaultView;
     const clipboard = window.navigator?.clipboard;
     const copyStatus = get('copy-status');
@@ -52,7 +53,8 @@ export function mountEvents(root, { metadata, actions }) {
       copyTimer = window.setTimeout(resetCopy, 2000);
     }
     const form = get('filters');
-    requireNodes('events filter', copyStatus, form);
+    const step = get('step'), path = get('path');
+    requireNodes('events filter', copyStatus, form, step, path);
     let applied = null;
     const literal = (value) => value === null ? '—' : value === '' ? '(empty)' : String(value);
     const label = (value) => value === 'all' ? 'All events' : value.charAt(0).toUpperCase() + value.slice(1).replaceAll('-', ' ');
@@ -181,9 +183,15 @@ export function mountEvents(root, { metadata, actions }) {
       q.value = '';
       actions.apply({ kind: 'all', q: null });
     });
+    // The step chosen in the tree. Its button goes with it, so the focus moves on to the category.
+    listen(all, 'click', () => {
+      if (!view.state?.open || !enabled) return;
+      kind.focus({ preventScroll: true });
+      actions.apply({ path: null });
+    });
     return {
       paintRow,
-      disabled: [kind, q, apply, reset],
+      disabled: [kind, q, apply, reset, all],
       loading: 'Loading events…',
       notLoaded: 'No events loaded.',
       previousPage: 'Previous event page shown.',
@@ -196,6 +204,8 @@ export function mountEvents(root, { metadata, actions }) {
         if (!applied || applied.q !== state.query.q) q.value = state.query.q ?? '';
         applied = state.query;
         showReset(reset, kind, applied.kind !== 'all' || applied.q !== null);
+        step.hidden = applied.path === null;
+        text(path, applied.path ?? '');
         showDraft();
       },
       pageInfo(page, state) {
@@ -205,7 +215,8 @@ export function mountEvents(root, { metadata, actions }) {
           + (page.meta.has_unidentified_events ? ' · Some matching events have no event ID and are not listed' : '') + coverage;
       },
       clearStatus() {
-        status.textContent = notice.textContent = q.value = status.title = '';
+        status.textContent = notice.textContent = q.value = status.title = path.textContent = '';
+        step.hidden = true;
       },
       beforeDispose() {
         disposed = true;
