@@ -6,6 +6,10 @@ import { preprocessCSS, resolveConfig } from 'vite';
 // always flattened (Features.Nesting = 1), so selectors, media conditions and values each have one spelling:
 // a lookup asks which value a selector gets, not how the rule is written, grouped, nested or ordered.
 export const stylesheetPath = fileURLToPath(new URL('../src/styles.css', import.meta.url));
+// The shared sheet, and the one that the Tree tab loads with its views; `styles` has both in the order the browser gets them.
+export const sharedStyles = readFileSync(stylesheetPath, 'utf8');
+export const treeStyles = readFileSync(new URL('../src/tree.css', import.meta.url), 'utf8');
+export const styles = `${sharedStyles}\n${treeStyles}`;
 const targets = { chrome: 143 << 16, firefox: 146 << 16, safari: (26 << 16) | (2 << 8) };
 let config;
 async function print(code) {
@@ -224,7 +228,7 @@ for (const box of ['padding', 'margin']) {
 const wins = (a, b) => a.important !== b.important ? a.important
   : compareSpecificity(a.specificity, b.specificity) ? compareSpecificity(a.specificity, b.specificity) > 0 : a.order > b.order;
 
-export async function stylesheet(source = readFileSync(stylesheetPath, 'utf8')) {
+export async function stylesheet(source = styles) {
   const rules = parse(await print(source)).filter(rule => !rule.context.some(prelude => prelude.startsWith('@keyframes')));
   const selector = async text => parse(await print(`${text} { --probe: 0 }`))[0].selectors[0].text;
   const media = async text => parse(await print(`@media ${text} { x { --probe: 0 } }`))[0].media;
@@ -272,7 +276,7 @@ export async function stylesheet(source = readFileSync(stylesheetPath, 'utf8')) 
   };
 }
 
-// One parsed copy of styles.css for all tests in a file.
+// One parsed copy of the styles for all tests in a file.
 let shared;
 export const loadStylesheet = () => shared ??= stylesheet();
 

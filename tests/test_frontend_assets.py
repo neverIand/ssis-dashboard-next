@@ -100,8 +100,9 @@ class PackagedFrontendTests(unittest.TestCase):
         stylesheets = {name for chunk in self.manifest.values() for name in chunk.get('css', [])}
         self.assertEqual(stylesheets, {path.relative_to(ASSET_ROOT).as_posix() for path in ASSET_ROOT.rglob('*.css')},
                          'every built stylesheet is a manifest stylesheet')
-        self.assertEqual(len(stylesheets), 1, 'one shared stylesheet')
-        self.assertRegex(stylesheets.pop(), r'\Aassets/styles-[\w-]+\.css\Z')
+        self.assertEqual(len(stylesheets), 2, 'the shared stylesheet and that of the Tree tab')
+        for filename in stylesheets:
+            self.assertRegex(filename, r'\Aassets/styles-[\w-]+\.css\Z')
         for key in SHELL_ENTRIES.values():
             entry = self.manifest[key]
             self.assertTrue(entry['isEntry'])

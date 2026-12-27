@@ -5,11 +5,11 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { stylesheet, stylesheetPath } from '../../../web/tests/css-rules.js';
+import { sharedStyles, styles, stylesheet } from '../../../web/tests/css-rules.js';
 
 const root = new URL('../../../', import.meta.url);
 const path = relative => new URL(relative, root);
-const source = readFileSync(stylesheetPath, 'utf8');
+const source = styles;   // styles.css, then tree.css
 const sheet = await stylesheet(source);
 const rules = sheet.rules;
 const out = [];
@@ -20,13 +20,18 @@ const list = (title, items, limit = 60) => {
   items.slice(0, limit).forEach(item => say(`- ${item}`));
   if (items.length > limit) say(`- … ${items.length - limit} more`);
 };
-// Line of the first occurrence of a selector's first simple name in the source, as a hint for the reader.
+// Where a place in the source is: its file and line.
+const place = index => {
+  const lines = text => text.split('\n').length, before = lines(source.slice(0, index)), first = lines(sharedStyles);
+  return before > first ? `tree.css:${before - first}` : `styles.css:${before}`;
+};
+// Place of the first occurrence of a selector's first simple name in the source, as a hint for the reader.
 const line = selector => {
   const name = selector.match(/[.#][\w-]+|\[[\w-]+/)?.[0];
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   let index = source.search(new RegExp(`(^|[\\s,{}])${escaped}\\s*[,{]`, 'm'));
   if (index < 0 && name) index = source.indexOf(name);
-  return index < 0 ? '?' : source.slice(0, index).split('\n').length;
+  return index < 0 ? '?' : place(index);
 };
 const where = rule => rule.media || 'top level';
 const strip = text => text.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -39,7 +44,7 @@ try {
   const files = readdirSync(dir).filter(name => name.endsWith('.css'));
   packaged = files.map(name => `${name}: ${gzipSync(readFileSync(new URL(name, dir)), { level: 9 }).length} B gzip-9`).join(', ');
 } catch { /* not built */ }
-say(`# CSS survey of web/src/styles.css\n`);
+say(`# CSS survey of web/src/styles.css and web/src/tree.css\n`);
 say(`- ${source.split('\n').length} lines, ${Buffer.byteLength(source)} B (${comments} B in comments), ${rules.length} parsed rules.`);
 say(`- Packaged: ${packaged}.`);
 
@@ -48,7 +53,7 @@ const dead = [];
 rules.forEach((rule, position) => rule.selectors.forEach(item => rule.declarations.forEach(declaration => {
   const later = rules.slice(position + 1).find(next => next.media === rule.media && next.selectors.some(other => other.text === item.text)
     && next.declarations.some(entry => entry.property === declaration.property && (entry.important || !declaration.important)));
-  if (later) dead.push(`\`${item.text}\` ${declaration.property}: ${declaration.value} — overridden later (${where(rule)}; source ≈ line ${line(item.text)})`);
+  if (later) dead.push(`\`${item.text}\` ${declaration.property}: ${declaration.value} — overridden later (${where(rule)}; ≈ ${line(item.text)})`);
 })));
 list('Overridden declarations (same selector, same context, later rule wins)', dead);
 
@@ -59,7 +64,7 @@ rules.forEach(rule => rule.selectors.forEach(item => {
   repeats.set(key, (repeats.get(key) ?? 0) + 1);
 }));
 list('Selectors declared in more than one rule of the same context', [...repeats].filter(([, count]) => count > 1)
-  .map(([key, count]) => { const [media, text] = key.split('\u0000'); return `\`${text}\` ×${count} (${media}; ≈ line ${line(text)})`; }));
+  .map(([key, count]) => { const [media, text] = key.split('\u0000'); return `\`${text}\` ×${count} (${media}; ≈ ${line(text)})`; }));
 
 // 4. Identical declaration blocks under different selectors in one context: candidates for one selector list.
 const blocks = new Map();
@@ -94,7 +99,7 @@ for (const rule of rules) for (const item of rule.declarations.filter(entry => !
 }
 list('Literal values equal to a token', literals);
 list('Colour literals outside custom properties', colours);
-const leadingDot = [...strip(source).matchAll(/[\s:(,/-]\.\d+[a-z%]*/g)].map(match => `\`${match[0].trim()}\` at line ${source.slice(0, match.index).split('\n').length}`);
+const leadingDot = [...strip(source).matchAll(/[\s:(,/-]\.\d+[a-z%]*/g)].map(match => `\`${match[0].trim()}\` at ${place(match.index)}`);
 list('Numbers without a leading zero (the sheet writes 0.75rem)', leadingDot);
 
 // 7. Status colours set outside the tone mapping (the sheet maps each status once to --sd-tone/--sd-tone-soft).
@@ -125,14 +130,14 @@ const mentioned = name => name.startsWith('.') ? corpus.includes(name.slice(1))
   : corpus.includes(name) || corpus.includes(name.replace(/^data-/, '').replace(/-(\w)/g, (_, letter) => letter.toUpperCase()));
 const unused = [...names].filter(name => !built(name) && !mentioned(name));
 list('Names not found literally in web/src or the native templates (check for built names before removing)',
-  unused.map(name => `\`${name}\` (≈ line ${line(name.startsWith('.') ? name : `[${name}`)})`));
+  unused.map(name => `\`${name}\` (≈ ${line(name.startsWith('.') ? name : `[${name}`)})`));
 
 // 9. Tests that still read the stylesheet text instead of the parsed-rule helper (N-07).
 const testDir = path('web/tests/');
 const textReaders = readdirSync(testDir).filter(name => name.endsWith('.test.js')).filter(name => {
   const text = readFileSync(new URL(name, testDir), 'utf8');
-  return /styles\.css/.test(text) && /readFileSync/.test(text);
+  return /styles\.css|sharedStyles|treeStyles/.test(text);
 });
-list('Tests that read styles.css as text (allowed only for how tokens are written)', textReaders.map(name => `web/tests/${name}`));
+list('Tests that read the stylesheets as text (allowed only for how tokens are written)', textReaders.map(name => `web/tests/${name}`));
 
 console.log(out.join('\n'));

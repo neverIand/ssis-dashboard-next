@@ -1,6 +1,7 @@
 // Computed-style A/B for the css-tidy skill (docs/ACCEPTANCE.md#computed-style-comparison).
 // Paste this file's text into the in-app browser's javascript_tool once per page load; it defines window.cssAB.
-//   1. await cssAB.load('<baseline sheet URL>')   fetch the baseline first, in its own call (CSP: same origin only)
+//   1. await cssAB.load(['<baseline of styles.css>', '<baseline of tree.css>'])   fetch both first, in a call of their own
+//      (CSP: same origin only), in this order; a page that has not loaded the Tree tab's sheet is compared without it
 //   2. cssAB.compare({ theme: 'light' })          one synchronous snapshot/swap/snapshot/restore
 //      cssAB.compare({ theme: 'dark', control: true })  adds a positive control that must show up on <body>
 // Fetching between the two snapshots would let auto refresh change the page, so compare() never awaits.
@@ -26,19 +27,22 @@ window.cssAB = (() => {
       return Object.fromEntries(names(style).map(name => [name, style.getPropertyValue(name)]));
     }));
   }
-  // `edit` may change the fetched text, e.g. to rename one rule's selector and prove the comparison catches it.
-  async function load(url, edit = text => text) {
-    const response = await fetch(url, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`Baseline sheet: HTTP ${response.status}`);
-    baseline = edit(await response.text());
-    return `${baseline.length} characters loaded`;
+  // `edit` may change the fetched texts, e.g. to rename one rule's selector and prove the comparison catches it.
+  async function load(urls, edit = text => text) {
+    baseline = await Promise.all([urls].flat().map(async url => {
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`Baseline sheet ${url}: HTTP ${response.status}`);
+      return edit(await response.text());
+    }));
+    return `${baseline.map(text => text.length).join(' + ')} characters loaded`;
   }
   function compare({ theme, control = false, limit = 40 } = {}) {
-    if (baseline === null) throw new Error('Call cssAB.load(url) first');
+    if (baseline === null) throw new Error('Call cssAB.load(urls) first');
+    const links = [...document.querySelectorAll('link[rel="stylesheet"]')].filter(link => !link.disabled);
+    if (links.length > baseline.length) throw new Error(`The page has ${links.length} stylesheets, the baseline ${baseline.length}`);
     const root = document.documentElement;
     const previousTheme = root.dataset.theme;
     if (theme) root.dataset.theme = theme;
-    const links = [...document.querySelectorAll('link[rel="stylesheet"]')].filter(link => !link.disabled);
     // adoptedStyleSheets is a live array: copy it, or restoring it would keep the baseline sheet attached and
     // every later comparison would compare the baseline with itself.
     const adopted = [...document.adoptedStyleSheets];
@@ -46,10 +50,11 @@ window.cssAB = (() => {
     const elements = [root, document.body, ...document.body.querySelectorAll('*')];
     const started = performance.now();
     const candidate = snapshot(elements);
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(control ? `${baseline}\nhtml body { outline: 3px dotted rgb(1, 2, 3); }` : baseline);
+    const sheets = baseline.slice(0, links.length);
+    if (control) sheets.push('html body { outline: 3px dotted rgb(1, 2, 3); }');
+    const adopt = sheets.map(text => { const sheet = new CSSStyleSheet(); sheet.replaceSync(text); return sheet; });
     links.forEach(link => { link.disabled = true; });
-    document.adoptedStyleSheets = [...adopted, sheet];
+    document.adoptedStyleSheets = [...adopted, ...adopt];
     let before;
     try { before = snapshot(elements); }
     finally {

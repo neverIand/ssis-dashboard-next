@@ -147,10 +147,10 @@ Regression checks for each screen, at root and under a prefix, about 1280/800/37
 
 ### Computed-style comparison
 
-For a `web/src/styles.css` change meant to look the same (the `/css-tidy` skill automates this):
+For a change to `web/src/styles.css` or `web/src/tree.css` meant to look the same (the `/css-tidy` skill automates this):
 
-1. Build the baseline and keep its stylesheet outside the build folder; build the candidate; copy the baseline sheet into the ignored `dashboard/static/app/` and reload.
-2. On each page and state, fetch the baseline sheet first, then in one synchronous step record `getComputedStyle` for every element and its `::before`/`::after`, disable the page's stylesheet, adopt the baseline (`CSSStyleSheet.replaceSync`, `document.adoptedStyleSheets`), record again and restore.
+1. Build the baseline and keep its two stylesheets outside the build folder; build the candidate; copy the baseline sheets into the ignored `dashboard/static/app/` and reload.
+2. On each page and state, fetch the baseline sheets first, then in one synchronous step record `getComputedStyle` for every element and its `::before`/`::after`, disable the page's stylesheets, adopt the baseline of those that the page has loaded, in their order (the Tree tab's comes with its views; `CSSStyleSheet.replaceSync`, `document.adoptedStyleSheets`), record again and restore.
 3. Prove the method with a positive control rule appended to the baseline.
 4. Cover Overview (timeline, disclosures, a picker open), every detail tab with disclosures open, and History (chart and suggestions open), at about 420, 700, 790, 1067 and 1400 px in both themes (`data-theme`).
 5. Repeat Overview with `prefers-reduced-motion: reduce`, `forced-colors: active`, during a slowed refresh, and with a coarse pointer.
