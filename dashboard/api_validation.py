@@ -29,10 +29,11 @@ def query_arguments(raw, allowed):
 
 
 def integer(value, *, minimum=1, maximum=200):
-    if (not isinstance(value, str) or len(value) > len(str(maximum))
-            or re.fullmatch(r'[0-9]+', value) is None):
+    # Leading zeros do not count: 0050 is 50. The length check keeps int() away from a very long text.
+    if (not isinstance(value, str) or re.fullmatch(r'[0-9]+', value) is None
+            or len(value.lstrip('0')) > len(str(maximum))):
         raise InvalidInput('Invalid integer parameter.')
-    result = int(value)
+    result = int(value.lstrip('0') or '0')
     if not minimum <= result <= maximum:
         raise InvalidInput('Integer parameter is out of range.')
     return result
