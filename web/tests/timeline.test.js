@@ -231,9 +231,39 @@ test('a window longer than the hour-bucket cap disables Hour and reads Day inste
   await roomy.owner.setTimelineBucket('hour');assert.equal(roomy.calls.at(-1).params.bucket,'hour');
   for(const [max,disabled] of [[18,true],[19,false]]){
     const dom=screen(t,undefined,{metadata:capped(max)});await dom.view.apply(selection());click(dom,'timeline-toggle');await flush();
-    const hour=dom.get('timeline-bucket').querySelector('option[value="hour"]');assert.equal(hour.disabled,disabled);
+    const hour=dom.get('timeline-hour');assert.equal(hour.disabled,disabled);
     assert.equal(hour.title,disabled ? 'Hour needs a period of 18 hours or less.' : '');
   }
+});
+
+test('Day and Hour are two buttons: one press reads, the pressed one says which, and the focus never lands on a disabled one', async t => {
+  // Another range that hours cannot fill, while the focus is on Hour.
+  let to = '2026-10-17T18:00:00.0000000Z', wait = null;
+  const from = '2026-10-17T00:00:00.0000000Z', settings = { ...metadata, limits: { ...metadata.limits, max_timeline_buckets: 24 } };
+  const dom = screen(t, async (resource, { params }) => {
+    const bounds = { from, to };
+    if (resource === 'executions') return overviewPage(bounds);
+    if (wait) await wait.promise;
+    if (resource === 'metrics/summary') return timelineSummary(bounds);
+    return timelinePage([timelineBucket(from, to)], { ...bounds, bucket: params.bucket });
+  }, { metadata: settings });
+  const day = dom.get('timeline-day'), hour = dom.get('timeline-hour'), pressed = () => [day, hour].map(node => node.getAttribute('aria-pressed'));
+  await dom.view.apply(selection()); click(dom, 'timeline-toggle'); await flush();
+  assert.deepEqual(pressed(), ['false', 'true']);
+  const reads = dom.calls.length; click(dom, 'timeline-hour'); await flush();
+  assert.equal(dom.calls.length, reads, 'the pressed one reads nothing');
+  wait = deferred(); day.focus(); click(dom, 'timeline-day'); await flush();
+  assert.deepEqual([...pressed(), day.disabled, day.getAttribute('aria-disabled')], ['true', 'false', false, 'true']);
+  assert.equal(dom.document.activeElement, day);
+  click(dom, 'timeline-hour'); wait.resolve(); wait = null; await flush();
+  assert.deepEqual([dom.calls.length, dom.calls.at(-1).params.bucket, ...pressed()], [reads + 1, 'day', 'true', 'false'], 'one read at a time');
+  click(dom, 'timeline-hour'); await flush(); hour.focus();
+  // Already while the counts of the new range are read, before the timeline is.
+  to = '2026-10-19T00:00:00.0000000Z'; wait = deferred();
+  const refresh = dom.view.refresh(), settled = () => [hour.disabled, hour.getAttribute('aria-disabled'), ...pressed(), dom.document.activeElement === day];
+  await flush(); assert.deepEqual(settled(), [true, null, 'true', 'false', true]);
+  wait.resolve(); wait = null; await refresh;
+  assert.deepEqual([...settled(), dom.calls.at(-1).params.bucket], [true, null, 'true', 'false', true, 'day']);
 });
 
 test('a timeline Retry keeps its button and says Retrying… until the read ends',async t=>{
@@ -286,8 +316,7 @@ test('a repeated-hour timeline selection, open data table, focus and scroll surv
     return timelinePage(params.bucket === 'hour' ? rows : [day], { ...bounds, bucket: params.bucket });
   };
   const dom=screen(t,get);await dom.view.apply(selection());click(dom,'timeline-toggle');await flush();
-  const grain = dom.get('timeline-bucket');
-  for (const value of ['day', 'hour']) { grain.value = value; grain.dispatchEvent(new Event('change')); await flush(); }
+  for (const value of ['day', 'hour']) { click(dom, `timeline-${value}`); await flush(); }
   const first=dom.get('timeline-choice').children[0],second=dom.get('timeline-choice').children[1];assert.notEqual(first.textContent,second.textContent);
   assert.equal(first.textContent,'2026-10-25 01:00:00 (UTC+01:00) → 2026-10-25 01:00:00 (UTC+00:00)');
   assert.equal(second.textContent,'2026-10-25 01:00:00 (UTC+00:00) → 2026-10-25 02:00:00');
@@ -322,8 +351,7 @@ test('timeline renders the full advertised 1000-bucket maximum without truncatin
   const dom = screen(t, get, { metadata: settings });
   await dom.view.apply(selection());
   click(dom, 'timeline-toggle'); await flush();
-  const grain = dom.get('timeline-bucket');
-  grain.value = 'hour'; grain.dispatchEvent(new Event('change')); await flush();
+  click(dom, 'timeline-hour'); await flush();
   assert.equal(dom.get('timeline-chart').children.length,1000);assert.equal(dom.timelineBody.children.length,1000);assert.equal(dom.get('timeline-choice').children.length,1000);
   const longer=stamp(1001),read=page=>readTimeline(page,selection(),overviewPage({from,to:page.meta.to}),'hour',settings,display);
   assert.equal(read(timelinePage(rows,{from,to})).data.length,1000);
@@ -367,7 +395,7 @@ test('a timeline whose executions cannot be read says so and offers Retry', asyn
   const dom = screen(t, async (...args) => { if (down) throw new ApiError('http', { status: 503 }); return response(...args); });
   await dom.view.apply(selection()); click(dom, 'timeline-toggle'); await flush();
   down = true; await dom.view.refresh();
-  dom.get('timeline-bucket').value = 'day'; dom.get('timeline-bucket').dispatchEvent(new Event('change')); await flush();
+  click(dom, 'timeline-day'); await flush();
   const status = dom.get('timeline-status'), retry = dom.get('timeline-retry');
   assert.deepEqual([status.textContent, retry.hidden], ['Timeline not loaded, as the executions could not be read.', false]);
   down = false; click(dom, 'timeline-retry'); await flush(); await flush();
@@ -386,7 +414,7 @@ test('the focus comes back to its bucket when a refresh moves the window, unless
   await dom.view.apply(selection()); click(dom, 'timeline-toggle'); await flush();
   const plot = dom.get('timeline-chart'), current = () => plot.children.find(node => node.getAttribute('aria-selected') === 'true');
   const document = dom.get('timeline-panel').ownerDocument, second = '2026-10-17T00:00:00.000000';
-  for (const [index, elsewhere] of ['', 'timeline-bucket', 'timeline-toggle', 'timeline-choice'].entries()) {
+  for (const [index, elsewhere] of ['', 'timeline-day', 'timeline-toggle', 'timeline-choice'].entries()) {
     (elsewhere === 'timeline-choice' ? dom.get(elsewhere) : current()).focus(); const { bucketStart } = current().dataset;
     from = `${second}${index + 2}Z`; wait = deferred();
     const refresh = dom.view.refresh(); await flush();
@@ -649,10 +677,10 @@ for (const scenario of ['empty retained start', 'non-empty retained start', 'all
     } } });
     t.after(view.dispose);
     await view.apply(defaultSelection(metadata)); clickNode(dom.get('timeline-toggle')); await flush();
-    dom.get('timeline-bucket').value = 'day'; dom.get('timeline-bucket').dispatchEvent(new Event('change')); await flush();
+    click(dom, 'timeline-day'); await flush();
     assert.equal(dom.get('timeline-choice').value, hour(0));
     const before = calls.length;
-    dom.get('timeline-bucket').value = 'hour'; dom.get('timeline-bucket').dispatchEvent(new Event('change')); await flush();
+    click(dom, 'timeline-hour'); await flush();
     assert.equal(calls.length, before + 1);
     assert.equal(calls.at(-1).params.bucket, 'hour');
     assert.equal(dom.get('timeline-choice').value, hour(scenario === 'all zero' ? 23 : scenario === 'empty retained start' ? 17 : 0));
@@ -706,10 +734,10 @@ test('timeline grain fallback survives a failed intermediate grain without claim
   t.after(view.dispose);
   await view.apply(defaultSelection(metadata)); clickNode(dom.get('timeline-toggle')); await flush();
   assert.equal(dom.get('timeline-choice').value, day(0));
-  dom.get('timeline-bucket').value = 'hour'; dom.get('timeline-bucket').dispatchEvent(new Event('change')); await flush();
+  click(dom, 'timeline-hour'); await flush();
   assert.equal(dom.get('timeline-chart').children.length, 0);
   changed = true;
-  dom.get('timeline-bucket').value = 'day'; dom.get('timeline-bucket').dispatchEvent(new Event('change')); await flush();
+  click(dom, 'timeline-day'); await flush();
   assert.equal(dom.get('timeline-choice').value, day(1));
   clickNode(dom.get('timeline-toggle'));
   assert.equal(dom.get('timeline-panel').hidden, true);
