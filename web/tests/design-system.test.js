@@ -515,18 +515,43 @@ test('a container opens with a button on a line of its own, and the line to a ca
   }
 });
 
-test('containers have frames, rows have fine lines between them, and a selected header still shows it', async () => {
-  const sheet = await loadStylesheet(), frame = '.tree-frame', plain = '.tree-frame[data-plain]', selected = '.tree-row[aria-selected="true"]';
-  await expectStyle(assert, sheet, frame, 'border-left-width', '1px');
-  await expectStyle(assert, sheet, [frame, plain], 'border-left-width', '0');
-  await expectStyle(assert, sheet, [frame, plain], 'margin-left', '0');
-  await expectStyle(assert, sheet, ':is(.tree-row, .tree-frame[data-plain]) + :is(.tree-row, .tree-frame[data-plain]):not(:nth-child(2))', 'border-top', '1px solid var(--sd-tree-rule)');
-  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:hover'], 'background-color', 'var(--sd-subtle)');
-  for (const [head, colour] of [[':where(.tree-box) > .tree-row:first-child', 'var(--sd-tree-head)'],
-    [':where(.tree-frame:not([data-plain])) > .tree-row:first-child', 'var(--sd-tree-frame-head)']]) {
-    await expectStyle(assert, sheet, ['.tree-row:hover', head], 'background-color', colour);
-    await expectStyle(assert, sheet, ['.tree-row:hover', head, selected], 'background-color', 'var(--sd-action-soft)');
-  }
+test('the results of the steps are the nodes of a line, which runs on past a frame to the step after it', async () => {
+  const sheet = await loadStylesheet(), mark = '.tree-row > .tree-result', head = '.tree-frame > .tree-row:first-child';
+  const last = '.tree-frame:last-child > .tree-row:first-child', ends = ':has(+ .tree-dial:last-child)';
+  await expectStyle(assert, sheet, mark, 'position', 'absolute');
+  await expectStyle(assert, sheet, mark, 'background', 'var(--ground)');
+  await expectStyle(assert, sheet, [mark, ':where(.tree-box) > .tree-row:first-child > .tree-result'], 'position', 'static');
+  // The steps of a package file keep the mark in their head, in the place it takes there.
+  assert.equal(await sheet.get('.tree-result', 'position'), undefined);
+  // A frame is not seen, and the rows in it stand one level further in than its own.
+  assert.equal(await sheet.get('.tree-frame', 'border-left-width'), undefined);
+  await expectStyle(assert, sheet, '.tree-row', '--level', 'var(--tree-depth, 0)');
+  await expectStyle(assert, sheet, ['.tree-row', head], '--level', 'calc(var(--tree-depth) - 1)');
+  // The last step ends the line, unless it is open: then the line leads to what it holds. Past a frame before it the frame draws it.
+  await expectStyle(assert, sheet, '.tree-row', '--to', '100%');
+  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:last-child'], '--to', 'var(--node)');
+  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:last-child', head], '--to', '0px');
+  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:last-child', head, last], '--to', 'var(--node)');
+  await expectStyle(assert, sheet, ['.tree-row', head, last, `${last}[aria-expanded="true"]:not(:last-child, ${ends})`], '--to', '100%');
+  // Nor does it lead to a dial with nothing beneath it.
+  await expectStyle(assert, sheet, ['.tree-row', `.tree-row:not(:first-child)${ends}`], '--to', 'var(--node)');
+  await expectStyle(assert, sheet, '.tree-frame > .tree-dial:last-child', 'background', 'none');
+  await expectStyle(assert, sheet, '.tree-frame:not(:last-child)::after', 'content', "''");
+  assert.equal(await sheet.get('.tree-frame::after', 'content'), undefined);
+  // The bend at the header of an inner frame belongs to the frame around it, not to its own.
+  const inner = '.tree-frame > .tree-frame > .tree-row:first-child';
+  await expectStyle(assert, sheet, [inner, '.tree-frame:last-child > .tree-frame > .tree-row:first-child'], '--stem', '100%');
+  await expectStyle(assert, sheet, inner, '--stem', '0px');
+});
+
+test('a row shows the pointer and its selection behind its line, and the header of a package only its selection', async () => {
+  const sheet = await loadStylesheet(), head = ':where(.tree-box) > .tree-row:first-child', selected = '.tree-row[aria-selected="true"]';
+  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:hover'], '--ground', 'var(--sd-subtle)');
+  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:hover', selected], '--ground', 'var(--sd-action-soft)');
+  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:hover', head], 'background-color', 'var(--sd-tree-head)');
+  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:hover', head, selected], 'background-color', 'var(--ground)');
+  // The colour alone: the line is a picture in the background.
+  assert.equal(await sheet.get(selected, 'background-image'), undefined);
 });
 
 test('the dial of a loop leaves vertical swipes to the page, hides its input from view alone and shows the focus on its face', async () => {

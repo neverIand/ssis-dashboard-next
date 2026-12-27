@@ -332,7 +332,10 @@ export function mountTree(root, { metadata, actions }) {
       const title = rowTitle(row);
       if (node.title !== title) node.title = title;
       // A row without a result is shown as such: it does not say that the step is still running.
-      record.mark.node.hidden = record.duration.hidden = !observation;
+      // The mark of a step is its node on the line, so it stays.
+      record.duration.hidden = !observation;
+      record.mark.node.hidden = !observation && isHead;
+      record.mark.node.toggleAttribute('data-none', !observation);
       text(record.duration, observation ? display.duration(observation.duration_seconds) : '');
       record.mark.set(tree, observation);
       return node;
@@ -372,8 +375,8 @@ export function mountTree(root, { metadata, actions }) {
         notes: rowNotes({ node: pass, observation: null, box: row.box }, []).filter(note => note !== failureRecorded).join(' · ') });
       return record.dial.node;
     }
-    // A row that holds others in its box has a frame around it and them, closed or open, so that opening it moves no row
-    // that is on view. A closed iteration, one of many, looks like any other row (`data-plain`).
+    // A row that holds others in its box stands in a frame with them, closed or open. The frame is not seen as such: it
+    // tells the stylesheet how deep its rows stand and where their line ends. A closed iteration is `data-plain`.
     function arrangeRows(box, { rows: [head, ...rows] }, turned) {
       const top = { level: head.level, depth: 0, node: box, items: [paintRow(head, turned)] }, all = [top], around = [top];
       if (head.dial) top.dial = paintDial(head, turned);
@@ -516,8 +519,7 @@ export function mountTree(root, { metadata, actions }) {
       const sizes = new Map(drawn.map(box => {
         const record = boxes.get(box.key), frame = record.size = record.box.getBoundingClientRect(), measure = from => {
           const row = records.get(from).node.getBoundingClientRect();
-          return { from, start: row.top - frame.top + Math.min(row.height / 2, 16),
-            inset: frame.left + frame.width - row.left - row.width, end: 0, lane: 1, boxes: 0 };
+          return { from, start: row.top - frame.top + Math.min(row.height / 2, 16), end: 0, lane: 1, boxes: 0 };
         };
         return [box.key, { height: frame.height, head: measure(box.key).start,
           lines: [...new Set(box.boxes.map(called => called.from))].map(measure) }];
@@ -564,13 +566,7 @@ export function mountTree(root, { metadata, actions }) {
             + `V${to.top + sizes.get(called.key).head}H${to.left}`);
           // Lines that share their way out of one row, or lie too close together, take no result's colour; the boxes show each.
           record.line.dataset.result = line.boxes > 1 || size.step < colourWidth ? '' : resultOf(called.rows[0]);
-          const caller = records.get(called.from);
-          attribute(caller.node, 'data-calls', record.line.dataset.result);
-          // The dot goes to the edge of the box as measured: the zoom of the page rounds the borders of the frames between.
-          if (caller.inset !== line.inset) {
-            caller.inset = line.inset;
-            caller.node.style.setProperty('--tree-inset', `${line.inset}px`);
-          }
+          attribute(records.get(called.from).node, 'data-calls', record.line.dataset.result);
         }
       }
       markPannable();

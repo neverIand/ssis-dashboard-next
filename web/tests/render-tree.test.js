@@ -74,7 +74,7 @@ async function mount(t, get = async () => treePage(loop), { base = () => detailR
     // The text of the button that opens a row, or null without one.
     holds(label) { const button = part(this.find(label), 'tree-toggle'); return button.hidden ? null : button.textContent; },
     figures: label => ['tree-duration', 'tree-result'].map(key => part(rows().find(node => name(node) === label), key))
-      .map(node => node.hidden ? null : node.textContent),
+      .map(node => node.hidden || node.getAttribute('data-none') !== null ? null : node.textContent),
     refresh: async () => { dom.get('detail-refresh').dispatchEvent(new Event('click')); await settle(); },
     key(value, extra = {}) {
       const event = Object.assign(new Event('keydown', { cancelable: true }), extra);
@@ -117,6 +117,17 @@ test('partial data is stated above the tree, apart from the status line, and bes
   assert.match(dom.treeDiagram.textContent, /3 iterations · 1 failedpartial data/);
   tab.render({ ...state, page: treePage(loop) }, false, detailResponse('17').data);
   assert.deepEqual([dom.get('tree-partial').hidden, dom.get('tree-partial').textContent], [true, '']);
+});
+
+test('a step without a row of its own keeps a node on the line, without words; the header of a package has none', async t => {
+  const run = await mount(t, async () => treePage([row('1', '\\Package\\Prepare\\Copy')]));
+  const node = label => part(run.find(label), 'tree-result'), look = label => {
+    const { hidden, title, textContent } = node(label);
+    return [hidden, node(label).getAttribute('data-none') !== null, title, textContent];
+  };
+  assert.deepEqual([look('Package'), look('Prepare'), look('Copy')], [[true, true, '', ''], [false, true, '', ''], [false, false, 'Success', 'Success']]);
+  run.serve([row('1', '\\Package\\Prepare\\Copy'), row('2', '\\Package\\Prepare', { result: failure })]); await run.refresh();
+  assert.deepEqual(look('Prepare'), [false, false, 'Failure', 'Failure']);
 });
 
 test('a recorded row without a result never says Running, even while the execution runs', async t => {
@@ -1258,26 +1269,22 @@ test('the height of the diagram is held until the last of two dials is let go', 
 
 // A layout as the stylesheet makes it: boxes of 300 px with a border of 1 px, rows of 28.5 px, or 44 px with a detail
 // line, 52 px between a box and those it calls, 18 px between two boxes; the margins are the ones the view sets. A frame
-// within a box has a margin of 8 px and a border of 1 px, a plain one neither.
+// within a box takes no room of its own.
 function layOut(dom) {
   const margin = (node, side) => parseFloat(node.style[side]) || 0, rects = new Map(), scroll = dom.get('tree-scroll'), layout = { width: 300, text: 1, grown: null, reads: 0 };
   dom.window.getComputedStyle = () => ({ rowGap: '18px', columnGap: '52px' });
   const place = (branch, left, top) => {
     const [box, calls] = branch.children;
     let end = top + 1;
-    const stack = (items, inset) => {
+    const stack = items => {
       for (const item of items) {
-        if (item.dataset.treeRow !== '') {
-          const edge = item.getAttribute('data-plain') === null ? 9 : 0;
-          end += edge; stack(item.children, inset + edge); end += edge;
-          continue;
-        }
+        if (item.dataset.treeRow !== '') { stack(item.children); continue; }
         const height = part(item, 'cell-detail').hidden && !part(item, 'tree-toggle').textContent ? 28.5 * layout.text : 44 * layout.text + (item === layout.grown ? 19.5 : 0);
-        rects.set(item, { left: left + 1 + inset, top: end, width: layout.width - 2 - 2 * inset, height });
+        rects.set(item, { left: left + 1, top: end, width: layout.width - 2, height });
         end += height;
       }
     };
-    stack(box.children, 0);
+    stack(box.children);
     rects.set(box, { left, top, width: layout.width, height: end + 1 - top });
     let bottom = top;
     for (const [index, child] of (calls?.children ?? []).entries()) {
@@ -1366,21 +1373,6 @@ test('the lines of many calls stay within 320 px, and are drawn again when the b
   layout.text = 1.5; run.resize(box);
   const starts = run.rows().filter(node => node.getAttribute('data-calls') !== null).map(node => middle(layout.rect(node)));
   assert.deepEqual(pathsOf(dom).map(path => path[1]), starts); assert.notEqual(starts[1], before[1][1]);
-});
-
-test('the dot of a call stands on the edge of the box from any depth, as far as measured there', async t => {
-  const run = await mount(t, async () => treePage([])), { dom } = run, layout = layOut(dom);
-  t.after(layout.restore);
-  const calls = ['Run 0', 'Box 1\\Run 1', 'Box 1\\Box 2\\Run 2'];
-  run.serve(calls.flatMap((path, n) => [row(String(n * 2 + 1), `\\Main\\${path}`), row(String(n * 2 + 2), `\\Main\\${path}\\C`, childOf('C'))]));
-  await run.refresh();
-  const insets = () => [0, 1, 2].map(n => run.find(`Run ${n}`).style['--tree-inset']);
-  assert.deepEqual(insets(), ['1px', '10px', '19px']);
-  // The zoom of the page makes the borders between thinner than 1 px.
-  const { rect } = layout, proto = Object.getPrototypeOf(dom.treeDiagram), before = proto.getBoundingClientRect;
-  proto.getBoundingClientRect = function () { const at = rect(this); return this.dataset.treeRow === '' ? { ...at, width: at.width + 0.5 } : at; };
-  layout.width = 300.1; run.resize(boxesOf(dom)[0]); proto.getBoundingClientRect = before;
-  assert.deepEqual(insets(), ['0.5px', '9.5px', '18.5px']);
 });
 
 test('a row that grows in a box beside a taller one takes the lines beneath it along; closed and cleared boxes are watched no more', async t => {
