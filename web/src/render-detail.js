@@ -174,7 +174,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       visible: document.visibilityState !== 'hidden', publish(state) {
       const currentPosition = rendered !== null ? position() : null;
       const focused = document.activeElement;
-      const protectedFocus = content.contains(focused);
+      const protectedFocus = content.contains(focused) || Object.values(breadcrumb).includes(focused);
       content.setAttribute('aria-busy', String(state.busy));
       refresh.disabled = false;
       toggle.disabled = state.terminal;

@@ -949,8 +949,8 @@ test('a drag keeps its pointer when it leaves the dial; a press does not take it
 
 test('the box of a package that each iteration calls stays the same from one to the next', async t => {
   const run = await mount(t, async () => treePage([1, 2, 3].map(n => row(String(n), `\\Main\\Loop[${n}]\\Run\\A`, childOf('A'))))); click(run.find('Loop'));
-  const [, box] = boxesOf(run.dom), step = run.find('A'); assert.ok(box); dialIn(run, 'Loop').turn(1);
-  assert.equal(boxesOf(run.dom).length, 2); assert.ok(boxesOf(run.dom)[1] === box); assert.ok(run.find('A') === step);
+  const [, box] = boxesOf(run.dom), step = run.find('A.dtsx'); assert.ok(box); assert.ok(step); dialIn(run, 'Loop').turn(1);
+  assert.equal(boxesOf(run.dom).length, 2); assert.ok(boxesOf(run.dom)[1] === box); assert.ok(run.find('A.dtsx') === step);
 });
 
 test('a dial that goes leaves its focus to a row and no listener behind', async t => {

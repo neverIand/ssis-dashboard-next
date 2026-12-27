@@ -241,11 +241,9 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     }
     active = job;
     const refreshing = base && (previous !== null || failedRefresh);
-    // A section that shows only its last failure loads from here on, not once the execution has been read: its old
-    // request ID goes, and a second failure is a change of its status.
-    if (base) for (const key of job.queue) {
-      if (state[key].error && state[key].page === null) updateSection(key, { phase: 'loading', error: null });
-    }
+    // A section that shows its last failure loads from here on, not once the execution has been read: its old request ID
+    // goes, and a second failure is a change of its status. Rows it kept stay, as the previous ones.
+    if (base) for (const key of job.queue) if (state[key].error) updateSection(key, { phase: 'loading', error: null });
     emit({ phase: 'loading', error: null, stale: base && previous !== null, refreshing,
       operation: base ? state.operation : 'section', sectionBusy: only });
     try {
@@ -256,7 +254,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
         if (initialTab !== null && !tabInitialized) {
           const target = defaultDetailTab(initialTab, detail.data.status, metadata);
           for (const key of keys) updateSection(key, { open: key === target.tab });
-          if (target.tab === 'events' && target.kind !== state.events.query.kind) {
+          // A category asked for by name shows all of it, as when the execution is on view.
+          if (target.tab === 'events') {
             paths.events = emptyPath();
             updateSection('events', { query: eventQuery({ ...state.events.query, kind: target.kind, q: null }, metadata) });
           }
@@ -396,7 +395,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     if (disposed || !tabAllowed(target.tab, metadata)) return;
     detailFragment(target, metadata);
     if (target.tab === 'events' && target.kind !== undefined && !metadata.event_kinds.includes(target.kind)) return;
-    if (!state.response) { initialTab = target; return; }
+    // Without an execution, not read yet or no longer there, the choice waits for the next one read.
+    if (!state.response) { initialTab = target; tabInitialized = false; return; }
     const key = target.tab;
     if (state[key].open && state.activeTab === key) {
       return key === 'events' && target.kind !== undefined ? applySection(key, { kind: target.kind, q: null }) : undefined;

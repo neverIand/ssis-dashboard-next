@@ -166,6 +166,10 @@ def build_events():
     parent = keyed('\\Parent', 'r')
     add('OnPreExecute', parent)
     add('OnPostExecute', parent)
+    # A root whose name holds a full-width backslash, which most catalog collations take for the separator of a path.
+    wide_named = keyed('\\Main\uff3cAlias', 'z')
+    add('OnPreExecute', wide_named)
+    add('OnPostExecute', wide_named)
     # A path longer than the page's stored prefix (32,769 characters) is never paired, even with its own post next.
     wide = keyed('\\Parent\\' + 'W' * PREFIX, 'x')
     add('OnPreExecute', wide)
@@ -331,6 +335,27 @@ class ChildPairingSQLTests(unittest.TestCase):
         ends_at = lambda path: [row[6] is not None for row in expected if row[2] == path]
         self.assertEqual([ends_at(path) for path in ('\\Parent\\Nameless', '\\Parent\\Sourceless', '\\Parent\\Typed', '\\Parent')],
                          [[False], [False], [True, True], []])
+
+    def test_a_full_width_backslash_in_a_name_makes_no_child(self):
+        path = '\\Main\uff3cAlias'
+        for sort in ('id', 'state'):
+            self.assertNotIn(path, [row[2] for row in self.chain(sort, False, 200)[1]])
+        # Alone in an execution, such starts neither open its list nor count as children without an ID.
+        self.cursor.executemany(
+            "INSERT #child_events VALUES(?,9,SYSDATETIMEOFFSET(),N'OnPreExecute',N'Main.dtsx',N'\\Package',?,N'z',N'Call',40)",
+            [(1, path), (None, path)])
+        places = self.run_batch("SELECT CHARINDEX(N'\\', execution_path, 2) AS place FROM #child_events WHERE operation_id = 9")
+        self.assertEqual([row['place'] for row in places], [6, 6],
+                         'The collation of the column should take one for the other, or this test shows nothing.')
+        fence = self.query('api-children-fence.sql', (9,))[0]
+        self.assertEqual((fence['upper_id'], fence['has_unidentified_starts']), (None, False))
+        for order in (0, 2, 5):
+            self.run_batch('DROP TABLE IF EXISTS #child_page;')
+            page = self.query('api-children-page.sql', (9, 8, 1, None, None, None, None, order, 0))
+            self.assertEqual([(row['page_empty'], row['has_unidentified_starts']) for row in page], [(1, False)])
+        # Nor is one the place where an order by name goes on.
+        self.run_batch('DROP TABLE IF EXISTS #child_page;')
+        self.assertTrue(self.query('api-children-page.sql', (9, 8, 1, 1, None, None, 0, 2, 0))[0]['anchor_missing'])
 
     def test_every_page_of_every_order_matches_independent_pairing(self):
         for sort in ORDERS:

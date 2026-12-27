@@ -154,6 +154,17 @@ test('child generations reject A to B to A late responses and disposal aborts th
   assert.equal(run.state.children.page, current); assert.equal(run.state.executionId, '17');
 });
 
+test('disposal aborts a package-call read under way and drops its late answer', async t => {
+  const pending = deferred();
+  const run = setup(t, resource => resource.endsWith('/children') ? pending.promise : Promise.resolve(detailResponse('17')));
+  await run.owner.load(); const read = run.owner.section('children').select();
+  const { signal } = run.calls.at(-1), { state } = run;
+  assert.equal(signal.aborted, false);
+  run.owner.dispose(); assert.equal(signal.aborted, true);
+  pending.resolve(childPage([child('1')])); await read;
+  assert.equal(run.state, state);
+});
+
 test('keyed child rendering updates incomplete pairs without result links, retaining paths and moved focus', async t => {
   const dom = detailDOM(), pending = deferred(); let calls = 0;
   const screen = mountDetail(dom.root, { executionId: '17', appBase: '/app/', metadata: metadata(),

@@ -166,7 +166,10 @@ test('maximum history page renders all 200 execution pairs; disposal and late cl
   const dom=screen(t,({params})=>slow?wait.promise:Promise.resolve(historyPage(rows.slice(0,params.limit),{limit:params.limit})));await open(dom);
   assert.equal(groups(dom).length,50);
   dom.get('history-limit').value='200';dom.get('history-limit').dispatchEvent(new Event('change'));await flush();
-  assert.equal(groups(dom).length,200);assert.equal(groups(dom).length,200);
+  // Oldest first: the bar and the estimate of each execution, and a dot for the one that took no time.
+  assert.deepEqual(groups(dom).map(node=>node.dataset.executionId),rows.map(row=>row.execution_id).reverse());
+  const marks=groups(dom).map(node=>node.children.filter(mark=>mark.getAttribute('display')==='inline').map(mark=>mark.tag).join(' '));
+  assert.deepEqual([...new Set(marks.slice(0,-1))],['rect line']);assert.equal(marks.at(-1),'rect line circle');
   choose(dom,'1');assert.match(dom.get('history-chart-selected').textContent,/#1 ·/);slow=true;click(dom,'detail-refresh');await flush();
   click(dom,'executables-toggle');assert.equal(groups(dom).length,0);wait.resolve(historyPage(rows,{limit:200}));await flush();assert.equal(groups(dom).length,0);
   dom.view.dispose();const count=dom.calls.length;click(dom,'history-chart-toggle');assert.equal(dom.calls.length,count);assert.equal(dom.get('history-chart-panel').hidden,true);
@@ -245,6 +248,12 @@ test('history click and keyboard expose values without requests; keyed plot focu
   clickNode(dom.get('detail-refresh'));await flush();assert.equal(plot.children[1],last);assert.equal(dom.document.activeElement,last);
   rows=[rows[1]];clickNode(dom.get('detail-refresh'));await flush();
   assert.equal(selected(dom),'17');assert.equal(dom.document.activeElement,plot.children[0]);
+  // One that only moves, as a newer one takes the place of the oldest, keeps the focus.
+  const at=(...ids)=>ids.map(id=>historyRow(id));
+  rows=at('19','18','17');clickNode(dom.get('detail-refresh'));await flush();
+  const middle=plot.children[1];middle.focus();interaction(plot,'focusin',middle);
+  rows=at('20','19','18');clickNode(dom.get('detail-refresh'));await flush();
+  assert.ok(plot.children[0]===middle);assert.ok(dom.document.activeElement===middle);assert.equal(selected(dom),'18');
 });
 
 test('history keeps exact high IDs for chronological ties, and missing actuals remain absent beside estimate markers',async t=>{

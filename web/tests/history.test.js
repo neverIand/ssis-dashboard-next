@@ -663,6 +663,45 @@ test('busy refresh preserves icon names/focus, and closing Custom cannot dispatc
   assert.equal(dom.get('detail-poll-toggle').title, 'Resume auto refresh');
 });
 
+test('a Custom draft that is left during a read is sent once when the read ends, unless Escape drops it', async t => {
+  for (const escape of [false, true]) {
+    const wait = deferred(); let slow = false;
+    const dom = historyTabScreen(t, { response: () => runningDetailResponse('17'), read: (...args) => slow ? wait.promise : requestedPage(...args) }); await flush();
+    clickNode(dom.get('history-custom')); chooseStatuses(dom, ['4']);
+    slow = true; clickNode(dom.get('detail-refresh')); await flush();
+    const count = dom.calls.length;
+    dispatch(dom.document, 'keydown', dom.get('history-custom'), 'Tab'); dispatch(dom.document, 'focusin', dom.get('history-limit')); await flush();
+    dispatch(dom.document, 'click', dom.get('history-table')); await flush();
+    assert.deepEqual([dom.get('history-status-options').matches(':popover-open'), dom.calls.length], [false, count]);
+    if (escape) dispatch(dom.document, 'keydown', dom.get('history-limit'), 'Escape');
+    slow = false; wait.resolve(requestedPage('history', { params: dom.calls.at(-1).params })); await flush(); await flush();
+    assert.equal(dom.calls.length, count + (escape ? 0 : 1));
+    assert.equal(dom.calls.at(-1).params.status === '4', !escape);
+    const checked = dom.get('history-choices').children.filter(label => label.firstChild.checked).length;
+    assert.equal(checked === 1, !escape);
+  }
+});
+
+test('a draft held by a press on a header waits for its click when a read ends in between', async t => {
+  let wait = deferred(), slow = false;
+  const dom = historyTabScreen(t, { response: () => runningDetailResponse('17'), read: (...args) => slow ? wait.promise : requestedPage(...args) }); await flush();
+  const header = dom.get('history-header-execution_id');
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['4']);
+  slow = true; clickNode(dom.get('detail-refresh')); await flush();
+  const count = dom.calls.length;
+  dispatch(dom.document, 'pointerdown', header); dom.get('history-status-options').hidePopover();
+  slow = false; wait.resolve(requestedPage('history', { params: dom.calls.at(-1).params })); await flush(); await flush();
+  assert.equal(dom.calls.length, count);
+  clickNode(header); dispatch(dom.document, 'click', header); await flush();
+  assert.deepEqual([dom.calls.length, dom.calls.at(-1).params.status, dom.calls.at(-1).params.direction], [count + 1, '4', 'asc']);
+  // A press that ended before the read holds it no longer.
+  clickNode(dom.get('history-custom')); chooseStatuses(dom, ['2']);
+  wait = deferred(); slow = true; clickNode(dom.get('detail-refresh')); await flush();
+  dispatch(dom.document, 'pointerdown', header); dom.get('history-status-options').hidePopover(); dispatch(dom.document, 'click', dom.get('history-table'));
+  slow = false; wait.resolve(requestedPage('history', { params: dom.calls.at(-1).params })); await flush(); await flush();
+  assert.equal(dom.calls.at(-1).params.status, '2');
+});
+
 test('Apply does nothing while a read runs, a valid Apply clears a refusal note, and Escape returns a held draft to Custom', async t => {
   const wait = deferred(); let slow = false;
   const dom = historyTabScreen(t, { response: () => runningDetailResponse('17'), read: () => slow ? wait.promise : historyPage() }); await flush();

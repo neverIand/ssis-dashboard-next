@@ -415,6 +415,7 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
     state = {...state,timeline:{...state.timeline,open,page:kept,scope:kept ? state.timeline.scope : null,
       error:kept ? state.timeline.error : null,stale:kept !== null && !current}};
     if (!open && !state.error) loop.clearBackoff();
+    else if (!open && transient(state.error)) loop.unblock();
     emit({});
     // retryTimeline refreshes the list first when the list itself is stale.
     if (open && !busy() && !current) return retryTimeline();

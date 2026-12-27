@@ -357,15 +357,16 @@ test('a rejected clipboard write reports failure for two seconds and leaves the 
     navigator: { clipboard: { writeText: async () => { throw new Error('Denied'); } } },
     setTimeout: (callback, delay) => { timers.push({ callback, delay }); return 1; }, clearTimeout: () => {} }) });
   await flush(); await flush();
-  const cell = dom.eventBody.firstChild.children[2], copy = cell.children[3], open = cell.children[2].open;
+  const cell = dom.eventBody.firstChild.children[2], copy = cell.children[3], message = cell.children[1];
+  message.open = true;
   copy.dispatchEvent(new Event('click')); await flush();
   assert.equal(copy.textContent, 'Copy failed');
   assert.equal(dom.get('events-copy-status').textContent, 'Message not copied.');
-  assert.equal(cell.children[2].open, open);
   assert.equal(timers.length, 1);
   assert.equal(timers[0].delay, 2000);
   timers[0].callback();
   assert.equal(copy.textContent, 'Copy');
+  assert.deepEqual([message.tag, message.open], ['details', true]);
 });
 
 test('a clipboard completion after the copied row disconnects changes no feedback and sets no timer', async t => {
@@ -441,6 +442,9 @@ test('event drafts signal Search without requests; filters and errors occupy the
   assert.match(dom.get('events-status').textContent, /Previous event page shown/);
   assert.equal(dom.get('events-retry').hidden, false);
   assert.equal(dom.get('app-status').textContent, '');
+  // Reset goes with the filter it cleared, and the focus on to the category.
+  fail = false; dom.get('events-reset').focus(); click(dom.get('events-reset')); await flush();
+  assert.equal(dom.get('events-reset').hidden, true); assert.ok(dom.document.activeElement === dom.get('events-kind'));
 });
 
 test('the event reader checks time order with ties by event ID in the direction; the ID order is not a screen order', () => {

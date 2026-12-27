@@ -347,10 +347,41 @@ test('breadcrumb renders literal authorized identity, scoped links and clears it
   const folder = dom.root.querySelector('[data-detail-breadcrumb="folder"]');
   assert.equal(folder.textContent, '<Folder> + /'); assert.equal(folder.parentElement.hidden, false);
   assert.equal(new URL(folder.href, dom.window.location.origin).searchParams.get('folder'), '<Folder> + /');
-  denied = true; click(dom, 'detail-refresh'); await flush();
+  denied = true; folder.focus(); click(dom, 'detail-refresh'); await flush();
   // No placeholder crumb: the item disappears with its text and link.
   assert.equal(folder.textContent, ''); assert.equal(folder.getAttribute('href'), null);
   assert.equal(folder.parentElement.hidden, true);
+  assert.ok(dom.document.activeElement === dom.main, 'the focus of a crumb goes to the page');
+});
+
+test('a section chosen while the execution is unavailable opens once it is back', async t => {
+  let gone = false;
+  const dom = mounted(t, { hash: '#executables', get: async (resource, { params }) => {
+    if (gone) throw new ApiError('http', { status: 404 });
+    return reply(resource, params);
+  } }); await flush();
+  gone = true; click(dom, 'detail-refresh'); await flush();
+  dom.window.location.hash = '#events/warnings'; dom.window.dispatchEvent(new Event('hashchange')); await flush();
+  gone = false; const count = dom.calls.length; click(dom, 'detail-refresh'); await flush();
+  assert.deepEqual(dom.calls.slice(count).map(call => [call.resource, call.params?.kind]),
+    [['executions/17', undefined], ['executions/17/events', 'warnings']]);
+  assert.equal(dom.window.location.hash, '#events/warnings');
+});
+
+test('a category of Events asked for while the execution is unavailable comes back without the old search', async t => {
+  let gone = false;
+  const dom = mounted(t, { hash: '#events/warnings', get: async (resource, { params }) => {
+    if (gone) throw new ApiError('http', { status: 404 });
+    return reply(resource, params);
+  } }); await flush();
+  dom.get('events-q').value = 'missing'; dom.get('events-filters').dispatchEvent(new Event('submit', { cancelable: true })); await flush();
+  assert.equal(dom.calls.at(-1).params.q, 'missing');
+  click(dom, 'children-toggle'); await flush();
+  gone = true; click(dom, 'detail-refresh'); await flush();
+  dom.window.location.hash = '#events/warnings'; dom.window.dispatchEvent(new Event('hashchange')); await flush();
+  gone = false; click(dom, 'detail-refresh'); await flush();
+  const { kind, q = null } = dom.calls.at(-1).params;
+  assert.deepEqual([kind, q, dom.get('events-q').value], ['warnings', null, '']);
 });
 
 test('tab loader selects the newest fragment even before the first base detail resolves', async t => {

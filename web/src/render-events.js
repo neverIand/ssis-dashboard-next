@@ -1,5 +1,6 @@
 import { eventMessage, eventQuery } from './events.js';
 import { clippedText } from './observation-page.js';
+import { showReset } from './filter-picker.js';
 import { mountSectionTable } from './section-table.js';
 import { requireNodes } from './mount-parts.js';
 
@@ -194,7 +195,7 @@ export function mountEvents(root, { metadata, actions }) {
         kind.value = state.query.kind;
         if (!applied || applied.q !== state.query.q) q.value = state.query.q ?? '';
         applied = state.query;
-        reset.hidden = applied.kind === 'all' && applied.q === null;
+        showReset(reset, kind, applied.kind !== 'all' || applied.q !== null);
         showDraft();
       },
       pageInfo(page, state) {

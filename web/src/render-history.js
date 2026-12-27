@@ -15,7 +15,8 @@ export const historyWidthView = execution => execution
 export function mountHistory(root, { metadata, actions, navigation, executionId, showIdentity = false,
   notLoaded = 'No history loaded.', rememberChart = false }) {
   // A Custom draft dismissed by a primary press on a sort header goes out with that header's order, as one request.
-  // Only the header's order takes it; it lives until that press ends and never outlasts a change of query.
+  // Only the header's order takes it; it lives until that press ends and never outlasts a change of query. One dismissed
+  // during a read waits here for the end of that read.
   let pendingStatus = null;
   const ordered = { ...actions, order(changes) {
     // Another order (Rows) leaves the draft to be dropped when its query arrives.
@@ -54,6 +55,7 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
     };
     const chart = view.own(mountHistoryChart(root, { metadata, remember: rememberChart, openExecution }));
     let appliedStatus = null, commitOnClose = true, presetPointer = false, headerPointer = false;
+    let headerHolds = false;   // the draft, until the press on a header ends
     // A preset press on an open popover dismisses it before the click: the draft is kept for that one press
     // (presetPress). Its click applies the preset, or, refused during a read, reopens the popover with the draft
     // (reopening lets it open during the read). A press that ends without its click, a new press, Escape or a change of
@@ -64,13 +66,13 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       presetPress = null; presetPointer = false;
       if (press?.kept) restoreChoices();
     };
-    let shownQuery = null, shownScope = null, unscoped = false;
+    let shownQuery = null, shownScope = null, shownNames = null, unscoped = false;
     const sortHeader = target => historySorts.some(item => get(`header-${item.key}`)?.contains(target));
     const commitPending = () => {
       const status = pendingStatus;
-      if (status === null) return;
+      if (status === null || (view.busy && !panel.hidden && !unscoped)) return;
       pendingStatus = null;
-      if (view.busy || panel.hidden || unscoped) restoreChoices();
+      if (panel.hidden || unscoped) restoreChoices();
       else actions.order({ status });
     };
     const statusesOpen = () => statusOptions.matches(':popover-open');
@@ -205,7 +207,7 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
       }
       commitOnClose = true; presetPointer = headerPointer = false;
       const status = [...choices].filter(([, input]) => input.checked).map(([code]) => code).join(',');
-      if (!commit || view.busy || unscoped) restoreChoices();
+      if (!commit || panel.hidden || unscoped) restoreChoices();
       else if (!status) {
         restoreChoices();
         notice.textContent = refusal;
@@ -213,7 +215,8 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
         // A valid choice, sent or unchanged, ends a refusal's note.
         if (notice.textContent === refusal) notice.textContent = '';
         if (status === appliedStatus) return;
-        if (deferred) pendingStatus = status;
+        headerHolds = deferred;
+        if (deferred || view.busy) pendingStatus = status;
         else actions.order({ status });
       }
     });
@@ -232,7 +235,7 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
     // dragged off the header, or an order the busy table refused) sends it alone, and keyboard focus closes the
     // popover again.
     const pressEnded = () => {
-      headerPointer = false;
+      headerPointer = headerHolds = false;
       dropPresetPress();   // the preset's own click handler ran first and took its press; this one never clicked
       commitPending();
     };
@@ -306,6 +309,10 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
             && (panel.hidden || state.unscoped || state.query !== shownQuery || scope !== shownScope)) {
           pendingStatus = null; headerPointer = false; presetPress = null; presetPointer = false; restoreChoices();
         }
+        // An open Custom keeps its draft through a refresh or a new order, but not when Back brings another package.
+        const { match, folder, project, package: name } = state.query, named = JSON.stringify([scope, match, folder, project, name]);
+        if (named !== shownNames && shownNames !== null) closeStatuses({ commit: false });
+        shownNames = named;
         // Without a scope no draft can apply: the boxes show the applied statuses.
         if (state.unscoped) { closeStatuses({ commit: false }); restoreChoices(); }
         shownQuery = state.query; shownScope = scope; unscoped = state.unscoped === true;
@@ -328,7 +335,11 @@ export function mountHistory(root, { metadata, actions, navigation, executionId,
         return `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} executions`
           + (identities > 1 ? ` · ${display.count(identities)} packages` : '');
       },
-      afterStatus: positionStatuses,
+      afterStatus() {
+        positionStatuses();
+        // The loader takes an order once it has published the read that ends here.
+        if (pendingStatus !== null && !view.busy && !headerHolds) queueMicrotask(commitPending);
+      },
       beforeDispose: () => { pendingStatus = null; closeStatuses({ commit: false }); },
       clear() {
         pendingStatus = null;

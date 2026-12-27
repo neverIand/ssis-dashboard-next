@@ -203,6 +203,12 @@ export function createRefreshLoop({ refresh, publish, intervalMs = 30000, maxInt
       delayMs = delay();
       if (!busy && runnable() && lastCompleted !== null) plan(Math.max(now(), regularAt()));
     },
+    // Of two failures the one that stopped the refresh is gone (that timeline was closed): the other keeps its backoff.
+    unblock() {
+      if (disposed || !blocked) return;
+      blocked = false;
+      if (!busy && runnable() && lastCompleted !== null) plan(Math.max(now(), regularAt()));
+    },
     // A new scope: the timing starts again, but the last successful full read still dates the calibration until the
     // next one.
     reset() {

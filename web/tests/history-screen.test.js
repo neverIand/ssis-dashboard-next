@@ -583,6 +583,22 @@ test('Back to the idle page drops a draft held for a header press', async t => {
   assert.deepEqual([focused, dom.history().length], [0, count]);
 });
 
+test('Back to another package closes Custom without its draft; a refresh keeps both', async t => {
+  const dom = rowsScreen(t, scoped); await settleOnce();
+  const popover = dom.get('history-status-options');
+  const checked = () => dom.get('history-choices').children.map(label => label.firstChild).filter(input => input.checked).map(input => input.value);
+  const applied = checked();
+  dom.get('history-custom').dispatchEvent(new Event('click'));
+  for (const { firstChild: input } of dom.get('history-choices').children) input.checked = input.value === '4';
+  dom.get('history-refresh').dispatchEvent(new Event('click')); await settleOnce();
+  assert.deepEqual([popover.matches(':popover-open'), checked()], [true, ['4']]);
+  Object.assign(dom.window.location, { search: scoped.replace(/package=[^&]+/, 'package=Other.dtsx') });
+  dom.window.dispatchEvent(new Event('popstate')); await settleOnce();
+  assert.deepEqual([popover.matches(':popover-open'), checked()], [false, applied]);
+  assert.deepEqual(dom.calls.filter(url => /package=Other/.test(url)).map(url => new URLSearchParams(url.split('?')[1]).get('status')),
+    [applied.join(',')]);
+});
+
 test('Back to the idle page restores Custom boxes to the applied statuses, so Forward shows them', async t => {
   const dom = rowsScreen(t, scoped);
   await settleOnce();

@@ -197,7 +197,9 @@ SELECT TOP (1) execution_id FROM catalog.executions WHERE status IN (3, 4, 6, 7,
                         self.assertEqual(self.page(execution_id, limit, upper, sort, descending, actual[-1]), ([], False))
         # A name page reads its anchor by ID: a deleted row, a later row and the BIGINT maximum are missing anchors;
         # the other orders carry their key and continue.
-        anchor = next(row for row in self.page(execution_id, 50, upper, 'name', False)[0] if row['statistics_id'] in ids)
+        # The newest row is one of these, whatever names the execution has of its own.
+        anchor = self.page(execution_id, 1, upper, 'statistics_id', True)[0][0]
+        self.assertIn(anchor['statistics_id'], ids)
         before = {sort: self.expected(execution_id, upper, sort, False) for sort in ORDERS}
         self.cursor.execute('DELETE internal.executable_statistics WHERE statistics_id = ?;', anchor['statistics_id'])
         for sort in ORDERS:

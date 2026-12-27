@@ -378,6 +378,27 @@ test('retrying a failed base read drops the old failure of a section without row
   assert.match(status.title, /Request ID: b{32}$/);
 });
 
+test('retrying a failed base read drops the old failure of a section that kept its rows as well', async t => {
+  const dom = detailDOM(), next = deferred();
+  let phase = 'up';
+  dom.window.location.hash = '#executables';
+  const view = mount(dom, metadata(), async resource => {
+    if (phase === 'retry') return next.promise;
+    if (phase === 'down') throw new ApiError('http', { status: 503, requestId: 'a'.repeat(32) });
+    return reply(resource);
+  });
+  t.after(view.dispose); await flush();
+  const status = dom.get('executables-status'), rows = dom.body.textContent;
+  phase = 'down'; click(dom.get('detail-refresh')); await flush();
+  assert.match(status.textContent, /^⚠ Request failed\. Previous executable page shown\./);
+  phase = 'retry'; click(dom.get('executables-retry')); await flush();
+  assert.match(status.textContent, /^Retrying… Previous executable page shown\./);
+  assert.doesNotMatch(status.title, /a{32}/);
+  assert.equal(dom.body.textContent, rows);
+  next.reject(new ApiError('http', { status: 503, requestId: 'b'.repeat(32) })); await flush();
+  assert.match(status.textContent, /^⚠ Request failed\./); assert.match(status.title, /b{32}/);
+});
+
 test('a section page move that fails temporarily keeps its target for Retry and refresh; Latest and lasting failures drop it', async t => {
   let fail = null;
   const at = { undefined: 1, c2: 2, c3: 3 };

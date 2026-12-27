@@ -36,6 +36,7 @@ function buildTimeline(root, { metadata, actions }, own) {
   // Emptying the bucket options would shrink this content-sized control and rewrap the toolbar.
   const reserveChoiceWidth = reserveLoadingSpace(choice.parentElement ?? choice, 'width');
   let grainChanged = false;
+  let returns = false;   // the focus to its bucket, once another window is read
   let current = null, rendered = null, busy = true, selected = null, order = [];
   const element = (tag, text) => {
     const node = document.createElement(tag);
@@ -220,6 +221,7 @@ function buildTimeline(root, { metadata, actions }, own) {
   listen(svg, 'dblclick', activate);
   listen(drill, 'click', () => showBucket(selected));
   listen(toggle, 'click', actions.toggle);
+  listen(toggle, 'blur', () => { returns = false; });
   // A Retry click keeps the button and names the wait until that read ends.
   let retrying = false, retryScope = null;
   listen(retry, 'click', () => {
@@ -262,7 +264,8 @@ function buildTimeline(root, { metadata, actions }, own) {
       bucket.setAttribute('aria-disabled', String(busy));
       retry.setAttribute('aria-disabled', String(busy));
       if (!isBusy || state.scope !== retryScope) retrying = false;
-      retry.hidden = state.error === null && !retrying;
+      // Without its executions the timeline is not read; Retry reads them first.
+      retry.hidden = state.error === null && !retrying && (busy || state.page !== null);
       svg.setAttribute('aria-busy', String(busy));
       // A hidden panel keeps what it painted; it repaints only for new data while shown, and clears with the data.
       const response = state.page;
@@ -280,16 +283,26 @@ function buildTimeline(root, { metadata, actions }, own) {
         ? errorText + (state.stale ? ' Previous timeline shown.' : '')
         : retrying ? `Retrying…${state.stale ? ' Previous timeline shown.' : ''}`
         : state.stale && !busy ? 'Previous timeline shown.'
-          : response ? '' : 'Loading timeline…';
+          : response ? '' : busy ? 'Loading timeline…' : 'Timeline not loaded, as the executions could not be read.';
       scope.title = panel.hidden || !page ? ''
         : `Created ${display.timestamp(page.meta.from)} → ${display.timestamp(page.meta.to)} (exclusive)`;
       scope.textContent = panel.hidden ? '' : `Counts by creation time · ${selection.status.length
         ? selection.status.map(code => formatCode(metadata.execution_statuses.find(item => item.code === code))).join(', ')
         : 'All statuses'} · All execution pages`;
-      if (!panel.hidden && plotFocused && !focused.isConnected && !choice.disabled) choice.focus({ preventScroll: true });
-      else if (panel.hidden && panelFocused || focused === retry && retry.hidden || response === null && focused === choice) {
+      // A bucket that moves to another place loses the focus as well. While another window is read the button above the
+      // chart has it for the bucket, unless the reader goes elsewhere.
+      if (!panel.hidden && plotFocused && response === null) returns = true;
+      if (!panel.hidden && plotFocused && response !== null && document.activeElement !== focused) {
+        (focused.isConnected ? focused : choice).focus({ preventScroll: true });
+      } else if (panel.hidden && panelFocused || focused === retry && retry.hidden
+          || response === null && (focused === choice || plotFocused)) {
         if (!toggle.disabled) toggle.focus({ preventScroll: true });
         else document.getElementById?.('main-content')?.focus({ preventScroll: true });
+      }
+      if (panel.hidden || document.activeElement !== toggle || (!busy && response === null)) returns = false;
+      if (returns && response !== null) {
+        returns = false;
+        rows.get(selected)?.group.focus({ preventScroll: true });
       }
       scroll.scrollLeft = position.left;
       scroll.scrollTop = position.top;

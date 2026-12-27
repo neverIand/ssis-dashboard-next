@@ -190,8 +190,9 @@ function buildHistoryChart(root, { metadata, remember = false, openExecution = n
       paint(page);
       rendered = page;
     }
-    if (visible && plotFocused && (!focused.isConnected || !active)) {
-      (active && rows.get(selected)?.group || toggle).focus({ preventScroll: true });
+    // An execution that moves to another place on the page loses the focus as well.
+    if (visible && plotFocused && (document.activeElement !== focused || !active)) {
+      (active && (focused.isConnected ? focused : rows.get(selected)?.group) || toggle).focus({ preventScroll: true });
     }
   }
   const toggled = () => {

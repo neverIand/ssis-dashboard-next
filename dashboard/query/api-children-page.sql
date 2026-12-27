@@ -31,7 +31,7 @@ BEGIN
     SELECT @last_name = package_name FROM catalog.event_messages
     WHERE operation_id = @execution_id AND event_message_id = @last AND event_message_id <= @upper
       AND event_name = N'OnPreExecute' AND package_path COLLATE Latin1_General_100_BIN2 = N'\Package'
-      AND DATALENGTH(package_path) = 16 AND CHARINDEX(N'\', execution_path, 2) > 0;
+      AND DATALENGTH(package_path) = 16 AND CHARINDEX(N'\' COLLATE Latin1_General_100_BIN2, execution_path, 2) > 0;
     IF @@ROWCOUNT = 0 SET @anchor_missing = 1;
     SET @last_null = CASE WHEN @last_name IS NULL THEN 1 ELSE 0 END;
 END;
@@ -46,7 +46,7 @@ SELECT TOP (@take) event_message_id, message_time, ' + CASE WHEN @order = 2 THEN
 FROM catalog.event_messages
 WHERE operation_id=@execution_id AND event_name=N''OnPreExecute''
  AND package_path COLLATE Latin1_General_100_BIN2=N''\Package'' AND DATALENGTH(package_path)=16
- AND CHARINDEX(N''\'',execution_path,2)>0 AND event_message_id<=@ceiling' END
+ AND CHARINDEX(N''\'' COLLATE Latin1_General_100_BIN2,execution_path,2)>0 AND event_message_id<=@ceiling' END
  + CASE WHEN @order = 0 THEN CASE WHEN @descending = 0 THEN N' AND event_message_id>ISNULL(@last,CONVERT(bigint,0)) ORDER BY event_message_id ASC;'
       ELSE N' ORDER BY event_message_id DESC;' END
    WHEN @order = 1 THEN CASE WHEN @descending = 0 THEN N' AND (@last IS NULL OR message_time>@last_time OR (message_time=@last_time AND event_message_id>@last)) ORDER BY message_time ASC,event_message_id ASC;'
@@ -108,7 +108,7 @@ BEGIN
                                                i.source_id, i.source_bytes, i.source_type) AS key_rank
             FROM (
                 SELECT event_message_id, message_time, CASE WHEN event_name = N'OnPreExecute' THEN 1 ELSE 0 END AS is_start,
-                       CASE WHEN CHARINDEX(N'\', execution_path, 2) > 0 THEN 1 ELSE 0 END AS child,
+                       CASE WHEN CHARINDEX(N'\' COLLATE Latin1_General_100_BIN2, execution_path, 2) > 0 THEN 1 ELSE 0 END AS child,
                        CASE WHEN DATALENGTH(LEFT(execution_path, 32769)) = DATALENGTH(execution_path) THEN 1 ELSE 0 END
                            AS whole_path,
                        package_name COLLATE Latin1_General_100_BIN2 AS package_name,
@@ -501,7 +501,7 @@ DECLARE @unidentified bit = CASE WHEN EXISTS (
     SELECT 1 FROM catalog.event_messages
     WHERE operation_id = @execution_id AND event_name = N'OnPreExecute' AND event_message_id IS NULL
       AND package_path COLLATE Latin1_General_100_BIN2 = N'\Package' AND DATALENGTH(package_path) = 16
-      AND CHARINDEX(N'\', execution_path, 2) > 0
+      AND CHARINDEX(N'\' COLLATE Latin1_General_100_BIN2, execution_path, 2) > 0
 ) THEN 1 ELSE 0 END;
 
 -- End events can arrive above the start ceiling. Observations stay live;

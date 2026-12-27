@@ -311,6 +311,61 @@ test('closing timeline cannot restart polling blocked by a malformed summary', a
   t.mock.timers.tick(300000);await flush();assert.equal(run.calls.length,count);assert.equal(run.state.poll.mode,'blocked');
 });
 
+test('closing a refused timeline leaves a summary that failed for a while to its backoff', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  let down = false;
+  const run = setup(t, async (resource, options) => {
+    if (down && resource !== 'executions') throw new ApiError('http', { status: resource === 'metrics/summary' ? 503 : 400 });
+    return response(resource, options);
+  }, { autoRefresh: true });
+  await run.owner.apply(selection()); await run.owner.toggleTimeline();
+  down = true; await run.owner.refresh();
+  assert.equal(run.state.poll.mode, 'blocked');
+  t.mock.timers.tick(25000); await run.owner.toggleTimeline();
+  // It is due when it was: closing the timeline later does not put it off.
+  assert.deepEqual([run.state.poll.mode, run.state.poll.failures, run.state.poll.nextAt], ['scheduled', 1, 30000]);
+  down = false; const count = run.calls.length;
+  t.mock.timers.tick(5000); await flush();
+  assert.deepEqual([run.calls.length, run.state.phase], [count + 2, 'ready']);
+});
+
+test('a timeline whose executions cannot be read says so and offers Retry', async t => {
+  let down = false;
+  const dom = screen(t, async (...args) => { if (down) throw new ApiError('http', { status: 503 }); return response(...args); });
+  await dom.view.apply(selection()); click(dom, 'timeline-toggle'); await flush();
+  down = true; await dom.view.refresh();
+  dom.get('timeline-bucket').value = 'hour'; dom.get('timeline-bucket').dispatchEvent(new Event('change')); await flush();
+  const status = dom.get('timeline-status'), retry = dom.get('timeline-retry');
+  assert.deepEqual([status.textContent, retry.hidden], ['Timeline not loaded, as the executions could not be read.', false]);
+  down = false; click(dom, 'timeline-retry'); await flush(); await flush();
+  assert.deepEqual([status.textContent, retry.hidden, dom.get('timeline-chart').children.length > 0], ['', true, true]);
+});
+
+test('the focus comes back to its bucket when a refresh moves the window, unless the reader went elsewhere', async t => {
+  let from = null, wait = null;
+  const dom = screen(t, async (resource, options) => {
+    const changes = from ? { from } : {};
+    if (resource === 'executions') return overviewPage(changes);
+    if (resource === 'metrics/summary') return timelineSummary(changes);
+    if (wait) await wait.promise;
+    return timelinePage(undefined, changes);
+  });
+  await dom.view.apply(selection()); click(dom, 'timeline-toggle'); await flush();
+  const plot = dom.get('timeline-chart'), current = () => plot.children.find(node => node.getAttribute('aria-selected') === 'true');
+  const document = dom.get('timeline-panel').ownerDocument, second = '2026-10-17T00:00:00.000000';
+  for (const [index, elsewhere] of ['', 'timeline-bucket', 'timeline-toggle'].entries()) {
+    current().focus(); const { bucketStart } = current().dataset;
+    from = `${second}${index + 2}Z`; wait = deferred();
+    const refresh = dom.view.refresh(); await flush();
+    assert.ok(document.activeElement === dom.get('timeline-toggle'));
+    // Also when the reader is back on the button by then.
+    if (elsewhere) { dom.get('timeline-toggle').dispatchEvent(new Event('blur')); dom.get(elsewhere).focus(); }
+    wait.resolve(); await refresh;
+    assert.ok(document.activeElement === (elsewhere ? dom.get(elsewhere) : current()), elsewhere);
+    assert.equal(current().dataset.bucketStart, bucketStart);
+  }
+});
+
 test('a timeline deadline retains only its current cohort and exposes a safe timeout without accepting late data',async t=>{
   t.mock.timers.enable({apis:['setTimeout','Date'],now:0});const wait=deferred();let slow=false;
   const run=setup(t,(resource,options)=>resource==='metrics/timeline'&&slow?wait.promise:Promise.resolve(response(resource,options)),{timeoutMs:20});
