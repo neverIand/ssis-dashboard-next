@@ -101,7 +101,6 @@ export function mountPackageFile(root, { metadata }) {
       return { seen: total === 1 ? rows[0] ?? null : null, total };
     }
     function describe(step) {
-      details.toggleAttribute('data-selected', step !== null);
       text(fields.Step.value, step ? step.name : '');
       text(fields.Type.value, step ? typeText(step) : '');
       text(fields['Runs after'].value, step ? runsAfter(step) || '—' : '');
@@ -118,7 +117,8 @@ export function mountPackageFile(root, { metadata }) {
       text(fields.Started.value, seen ? display.tableTimestamp(seen.started_at, data.execution.started_at) : dash);
       text(fields.Ended.value, seen ? display.tableTimestamp(seen.ended_at, data.execution.started_at) : dash);
       text(fields.Duration.value, seen ? display.duration(seen.duration_seconds) : dash);
-      text(fields.Path.value, step ? seen?.execution_path ?? step.path : 'Select a step to see its details.');
+      text(fields.Path.value, step ? seen?.execution_path ?? step.path : '');
+      frame.showDetails(step && headOf(step));
     }
     // Nothing for a step, in all of the recorded rows or in the part of them that was read.
     const missing = () => data.page?.meta.has_more ? 'Not loaded' : 'Not recorded';
@@ -183,7 +183,7 @@ export function mountPackageFile(root, { metadata }) {
       shown.forEach(paintStep);
       after.forEach(paintDial);
       if (after.some(item => dials.get(item).node.offsetHeight !== dials.get(item).height)) draw();
-      describe(selected ? current : null);
+      describeCurrent();
     }
     function paintDial(step) {
       const { passes, index, place } = results.get(step), pass = passes[index];
@@ -206,8 +206,9 @@ export function mountPackageFile(root, { metadata }) {
       if (current && records.has(current)) mark(current, false);
       current = step;
       mark(step, true);
-      describe(selected ? step : null);
+      describeCurrent();
     }
+    const describeCurrent = () => frame.afterPress(() => describe(selected ? current : null));
     function mark(step, value) {
       const { node } = records.get(step);
       node.setAttribute('tabindex', value ? 0 : -1);
@@ -240,7 +241,8 @@ export function mountPackageFile(root, { metadata }) {
       reveal(target);
     }
     // Of an open container its head, as the whole may be larger than the frame.
-    const reveal = step => frame.reveal(open.has(step) ? records.get(step).head : records.get(step).node);
+    const headOf = step => open.has(step) ? records.get(step).head : records.get(step).node;
+    const reveal = step => frame.reveal(headOf(step));
 
     function createRecord(step) {
       const node = element('div', 'package-step'), head = element('div', 'package-head');
@@ -432,7 +434,7 @@ export function mountPackageFile(root, { metadata }) {
       for (const name of ['role', 'aria-label']) canvas.removeAttribute(name);
       canvas.replaceChildren(...(message ? [element('p', 'empty-state', message)] : []));
       canvas.style.width = canvas.style.height = '';
-      collapse.hidden = expand.hidden = details.hidden = true;
+      collapse.hidden = expand.hidden = true;
       frame.markPannable(false);
     }
     function show() {
@@ -494,7 +496,7 @@ export function mountPackageFile(root, { metadata }) {
         callKey = null;
         compare();
         scroll.scrollLeft = scroll.scrollTop = 0;
-        expand.hidden = details.hidden = model.count === 0;
+        expand.hidden = model.count === 0;
         if (!model.count) frame.fill(false);
       }
       show();

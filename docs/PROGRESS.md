@@ -19,12 +19,12 @@ Updated 26 December 2026. Development base: `dev-next`; new features start on th
 
 Phase 6 is complete locally and merged into `dev-next` (22–26 December): the recorded steps as a diagram (6a), package starts in it (6b), a local `.dtsx` file as a diagram (6c.1) and the execution on that diagram (6c.2). How it works is in the [architecture](ARCHITECTURE.md) and the [usage guide](usage.md#tree), measurements and browser checks are under [earlier results](ACCEPTANCE.md#earlier-results), commits in the [completed index](#completed-work). Feasibility study: `.local/reports/backend/20261218-tree-view-feasibility/README.md`; review of the plan: `.local/reports/reviews/20261222-tree-view-plan-astra/`.
 
-- **The user's decisions that still bind (18–26 December):**
+- **The user's decisions that still bind (18–27 December):**
   - A tab of its own; loops start closed; at most 2,000 rows; a `.dtsx` file stays in the browser.
   - A package's box has an icon, goes by its file name and opens with a round button, as a container does in the Visual Studio designer. Its name in the path is in the details of the selected row, not in a tooltip, and its header shows no start and end times for now.
   - Package starts are read on every refresh, unless the execution succeeded, for now.
   - A loop's time on the dial is the span recorded in the iteration. In the recorded tree one or two iterations are listed without a dial. In the package file view an open loop with two or more recorded iterations has a dial.
-  - Dragging selects no text; names are copied from the details of the selected step. Without a selected step the strip above the diagram shows only the hint and keeps its height.
+  - Dragging selects no text; names are copied from the details of the selected step. Without a selected step nothing stands above the diagram (27 December; before, a hint in a strip that kept its height).
 - **Row counts in the office (the user, 23 December; `recheck-20261221/office-row-counts.sql` in the study, 1 January to 9 December 2026):** on the test server 135 executions have at most 363 rows each; 11 have more than 200, none more than 2,000. The production server will have more, by the user's estimate far fewer than 20,000; the same count there is open.
 - **Known limits, accepted by the user (26 December):** more than 2,000 rows; about 20 nested frames at 320 px, where the wheel's right arrow is cut off; a failure that hides a success in the same 3 px of the dial's strip; in a package file, formats other than 8, whole-package encryption (refused with a reason), `.ispac`, event handlers, data flows and Azure tasks.
 - **Other limits:** lines lose their result colours where they come closer than 3 px (about 105 calls from one box). At the logging levels None and Performance SSISDB records no package calls, so the tree cannot show the packages that are running. Two parallel steps can change places when they end.

@@ -77,6 +77,47 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
       scroll.scrollLeft += shift(row.left - frame.left, row.width, scroll.clientWidth);
       scroll.scrollTop += shift(row.top - frame.top, row.height, scroll.clientHeight);
     }
+    // The details above the diagram change its place, and a press that ended on something else than it began on would be no
+    // click. So what changes them waits for the end of a press and its click; of several changes the last one counts.
+    let pressed = false, waiting = null, released = null;
+    function afterPress(change) {
+      if (pressed) waiting = change; else change();
+    }
+    function release() {
+      if (!pressed) return;
+      clearTimeout(released);
+      released = setTimeout(() => {
+        const change = waiting;
+        pressed = false;
+        waiting = null;
+        change?.();
+      });
+    }
+    listen(scroll, 'mousedown', event => {
+      if (event.button !== 0) return;
+      pressed = true;
+      clearTimeout(released);
+    });
+    // The main button can also come up where the page does not see it, and another one while it is down.
+    for (const name of ['mouseup', 'mousemove']) listen(window, name, event => { if (!(event.buttons & 1)) release(); });
+    for (const name of ['pointercancel', 'blur']) listen(window, name, release);
+    own(() => clearTimeout(released));
+    // The details are on view only with a selected step (`node`, of an open container its head). When they appear the
+    // diagram stays where it was as far as it can scroll, but does not leave beneath them a step that was on view.
+    function showDetails(node) {
+      if (!node) {
+        if (document.activeElement === details) scroll.focus({ preventScroll: true });
+        details.hidden = true;
+        return;
+      }
+      if (!details.hidden) return;
+      const { top } = node.getBoundingClientRect(), { seen } = position(node);
+      details.hidden = false;
+      fit();
+      if (!scroll.contains(document.activeElement)) return;
+      const now = node.getBoundingClientRect().top;
+      scroll.scrollTop += seen ? Math.min(now - top, now - scroll.getBoundingClientRect().top) : now - top;
+    }
     listen(window, 'resize', fit);
     listen(details, 'blur', fit);
     listen(document, 'keydown', event => {
@@ -84,6 +125,6 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
       event.preventDefault();
       fill(false);
     });
-    return { fit, fill, toggleFill: () => fill(outside === null), markPannable, position, reveal, dispose };
+    return { fit, fill, toggleFill: () => fill(outside === null), markPannable, position, reveal, afterPress, showDetails, dispose };
   });
 }

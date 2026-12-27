@@ -68,7 +68,7 @@ What the article asks, and what to look at here:
 The user's decisions outrank the article. These stay, listed as kept, without a proposal:
 
 - the refresh label with its dot: "Polling" in green, "Ended" (3, 4 and 7 December 2026);
-- "Select a step to see its details." above the diagram while nothing is selected (26 December);
+- nothing above a diagram while no step is selected: no room kept for its details and no hint (27 December, in place of the hint of 26 December);
 - the look of the iteration dial, and the colours and dot grid of the tree (22 to 26 December);
 - the green badge for successful results, everywhere (26 December).
 

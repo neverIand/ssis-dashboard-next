@@ -137,9 +137,9 @@ test('a name is measured at the width its step will have, whichever way a contai
 test('the keyboard goes through the steps on view and opens containers; the selected step is described', async t => {
   const run = await mount(t);
   await run.open(packageText(steps));
-  assert.deepEqual(run.details(), ['', '', '', 'Select a step to see its details.']);
+  assert.deepEqual([run.details(), run.get('current').hidden], [['', '', '', ''], true]);
   assert.deepEqual(run.boxes().map(node => node.getAttribute('tabindex')), ['0', '-1', '-1', '-1', '-1']);
-  run.focus('Prepare');
+  run.focus('Prepare'); assert.equal(run.get('current').hidden, false);
   const at = () => run.name(run.dom.document.activeElement), go = (...keys) => { for (const key of keys) { run.key(key); follow(run); } return at(); };
   assert.equal(go('ArrowDown'), 'Loop'); assert.equal(go('ArrowRight'), 'Load'); assert.equal(go('ArrowLeft'), 'Loop');
   go('ArrowLeft'); assert.equal(run.names().length, 3);
@@ -152,6 +152,31 @@ test('the keyboard goes through the steps on view and opens containers; the sele
   // Closing what holds the focused step gives the focus to the container.
   run.toggle('Loop');
   assert.deepEqual([at(), run.details()[0]], ['Loop', 'Loop']);
+});
+
+test('a press on the button of a container opens it before its details appear', async t => {
+  const run = await mount(t), scroll = run.get('scroll'), hidden = () => run.get('current').hidden;
+  await run.open(packageText(steps));
+  const open = () => run.names().includes('Load'), before = open();
+  const mouse = (node, type, buttons) => node.dispatchEvent(Object.assign(new Event(type), { button: 0, buttons }));
+  const nextTask = () => new Promise(resolve => setTimeout(resolve));
+  mouse(scroll, 'mousedown', 1); run.focus('Loop');
+  assert.deepEqual([hidden(), open()], [true, before]);
+  mouse(run.dom.window, 'mouseup', 0); run.toggle('Loop');
+  assert.deepEqual([hidden(), open()], [true, !before]);
+  await nextTask();
+  assert.deepEqual([hidden(), run.details()[0]], [false, 'Loop']);
+  await run.open(packageText(steps), 'Other.dtsx'); assert.equal(hidden(), true, 'another file has no selection yet');
+  // An open container is as high as what it holds, so its head says whether it was dragged out of the frame.
+  if (!open()) run.toggle('Loop');
+  const loop = run.find('Loop'), top = () => hidden() ? 200 : 300;
+  const rect = height => () => ({ left: 0, top: top() + 80 - scroll.scrollTop, width: 200, height });
+  scroll.clientHeight = 400; scroll.clientWidth = 800;
+  scroll.getBoundingClientRect = () => ({ left: 0, top: top(), width: 800, height: 400 });
+  loop.getBoundingClientRect = rect(900); loop.children[0].getBoundingClientRect = rect(40);
+  mouse(scroll, 'mousedown', 1); run.focus('Loop'); scroll.scrollTop = 150;
+  mouse(run.dom.window, 'mouseup', 0); await nextTask();
+  assert.deepEqual([hidden(), scroll.scrollTop], [false, 250], 'where the user stopped');
 });
 
 test('a refused file says why; one on view stays until another can be read', async t => {

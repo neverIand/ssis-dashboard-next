@@ -22,7 +22,7 @@ export function mountTree(root, { metadata, actions }) {
     const details = get('current'), collapse = get('collapse'), expand = get('expand');
     const display = createDisplay({ timeZone: metadata.display_timezone });
     const reserveSpace = reserveLoadingSpace(scroll);
-    const { fit, fill, toggleFill, position, reveal, ...region } = own(
+    const { fit, fill, toggleFill, position, reveal, afterPress, showDetails, ...region } = own(
       mountFrame({ panel, scroll, details, expand, onFill: () => letGo() }));
     const element = (tag, className) => {
       const node = document.createElement(tag);
@@ -134,9 +134,9 @@ export function mountTree(root, { metadata, actions }) {
         attribute(records.get(row.key).node, 'tabindex', row.key === current ? 0 : -1);
         attribute(records.get(row.key).node, 'aria-selected', selected && row.key === current);
       }
-      describe(selected ? records.get(current).row : null);
+      afterPress(() => describe((selected && records.get(current)?.row) || null));
     }
-    // The selected row in full. The fields keep their places without one, so that a selection does not move the diagram.
+    // The selected row in full.
     const fields = Object.fromEntries(['Step', 'Result', 'Started', 'Ended', 'Duration', 'ID', 'Path'].map(label => {
       const group = element('div'), term = element('dt'), value = element('dd');
       term.textContent = label;
@@ -149,7 +149,6 @@ export function mountTree(root, { metadata, actions }) {
     details.replaceChildren(list);
     own(() => details.replaceChildren());
     function describe(row) {
-      details.toggleAttribute('data-selected', row !== null);
       const seen = row?.observation ?? null, start = seen !== null && tree.isStart(seen), dash = row ? '—' : '';
       text(fields.Step.value, row ? row.unplaced || row.leaf ? rowName(row) : fullName(row) : '');
       if (seen === null) text(fields.Result.value, dash);
@@ -164,9 +163,11 @@ export function mountTree(root, { metadata, actions }) {
       text(fields.Duration.value, seen === null ? dash : display.duration(seen.duration_seconds));
       text(fields.ID.term, start ? 'Event ID' : 'Statistics ID');
       text(fields.ID.value, seen === null ? dash : start ? seen.observation_id : seen.statistics_id);
-      text(fields.Path.value, row ? (seen === null ? row.node?.key : seen.execution_path) ?? '—' : 'Select a step to see its details.');
+      text(fields.Path.value, row ? (seen === null ? row.node?.key : seen.execution_path) ?? '—' : '');
+      showDetails(row && records.get(row.key).node);
     }
     describe(null);
+    own(() => { details.hidden = true; });
     function forget() {
       selected = false;
       describe(null);
@@ -702,7 +703,6 @@ export function mountTree(root, { metadata, actions }) {
         offerFailed();
         if (!tree) hide(collapse, true);
         hide(expand, !tree);
-        hide(details, !tree);
         const info = page?.data.length ? count(page.data.length, 'row', 'rows') : '';
         text(partial, page?.meta.has_more
           ? `Partial data: only the first ${count(page.data.length, 'executable', 'executables')} are loaded.` : '');

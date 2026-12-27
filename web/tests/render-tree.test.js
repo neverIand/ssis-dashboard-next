@@ -369,7 +369,7 @@ test('another execution starts without the choices of the last one', async t => 
   assert.deepEqual([treeRows(dom).length, dom.get('tree-failed').getAttribute('aria-pressed')], [3, 'false']);
   // The row at the same place is another one: it has neither the focus nor the selection.
   assert.ok(dom.document.activeElement === dom.get('tree-scroll'));
-  assert.deepEqual([treeRows(dom)[0].getAttribute('aria-selected'), dom.get('tree-current').getAttribute('data-selected')], ['false', null]);
+  assert.deepEqual([treeRows(dom)[0].getAttribute('aria-selected'), dom.get('tree-current').hidden], ['false', true]);
 });
 
 test('the view shows the newest state published while it loads, and nothing for a tab left meanwhile', async t => {
@@ -533,14 +533,15 @@ test('the selected row shows its details above the diagram, and stays selected w
     assert.ok(run.rows().every(node => ['true', 'false'].includes(node.getAttribute('aria-selected'))));
     return run.rows().filter(node => node.getAttribute('aria-selected') === 'true').map(run.name);
   };
-  const none = { Step: '', Result: '', Started: '', Ended: '', Duration: '', 'Statistics ID': '', Path: 'Select a step to see its details.' };
-  assert.deepEqual([shown(), selected()], [none, []]);
+  const none = { Step: '', Result: '', Started: '', Ended: '', Duration: '', 'Statistics ID': '', Path: '' };
+  const hidden = () => run.dom.get('tree-current').hidden;
+  assert.deepEqual([shown(), selected(), hidden()], [none, [], true], 'no room is taken without a selection');
   select(run, 'Prepare');
   const prepare = { Step: 'Prepare', Result: 'Success', Started: '17:00:00.123', Ended: '17:00:00.123', Duration: '0 ms', 'Statistics ID': '1',
     Path: '\\Package\\Prepare' };
-  assert.deepEqual([shown(), selected()], [prepare, ['Prepare']]);
+  assert.deepEqual([shown(), selected(), hidden()], [prepare, ['Prepare'], false]);
   run.dom.get('overview-link').focus(); await run.refresh();
-  assert.deepEqual([shown(), selected()], [prepare, ['Prepare']]);
+  assert.deepEqual([shown(), selected(), hidden()], [prepare, ['Prepare'], false]);
   // A place without a row of its own has a path and no figures.
   select(run, 'Loop');
   assert.deepEqual(shown(), { ...prepare, Step: 'Loop', Result: '—', Started: '—', Ended: '—', Duration: '—', 'Statistics ID': '—', Path: '\\Package\\Loop' });
@@ -551,13 +552,69 @@ test('the selected row shows its details above the diagram, and stays selected w
     if (tab === 'children') assert.deepEqual(shown(), none, 'nothing stays behind in a closed tab');
     await settle();
   }
-  assert.equal(shown().Step, 'Loop');
+  assert.deepEqual([shown().Step, hidden()], ['Loop', false]);
   run.serve([loop[0]]); await run.refresh(); assert.deepEqual([shown().Step, selected()], ['Package', ['Package']]);
-  assert.equal(run.dom.get('tree-current').getAttribute('data-selected'), '');
   run.serve([]); await run.refresh();
-  assert.deepEqual([shown(), run.dom.get('tree-current').getAttribute('data-selected'), run.dom.get('tree-current').hidden], [none, null, true]);
+  assert.deepEqual([shown(), hidden()], [none, true]);
   run.serve(loop); await run.refresh(); assert.deepEqual([shown(), selected()], [none, []], 'the choice went with the data');
-  assert.equal(run.dom.get('tree-current').hidden, false);
+  assert.equal(hidden(), true);
+});
+
+const mouse = (node, type, { button = 0, buttons = 0 } = {}) => node.dispatchEvent(Object.assign(new Event(type), { button, buttons }));
+// A frame of 400 px, 100 px lower with the details on view, and a step `at` px below the top of its diagram.
+const place = (run, label, at) => {
+  const details = run.dom.get('tree-current'), scroll = run.dom.get('tree-scroll'), top = () => details.hidden ? 200 : 300;
+  scroll.clientHeight = 400; scroll.clientWidth = 800;
+  scroll.getBoundingClientRect = () => ({ left: 0, top: top(), width: 800, height: 400 });
+  run.find(label).getBoundingClientRect = () => ({ left: 0, top: top() + at - scroll.scrollTop, width: 200, height: 24 });
+  return { details, scroll, window: run.dom.window, down: () => mouse(scroll, 'mousedown', { buttons: 1 }) };
+};
+const nextTask = () => new Promise(resolve => setTimeout(resolve));
+
+test('the details appear after a press, and the diagram stays in place under them as far as it can', async t => {
+  for (const [at, dragged, scrolled, why] of [[250, 0, 100, 'in place'], [30, 0, 30, 'at the top of the frame, not beneath the details'],
+    [390, 0, 100, 'at the bottom'], [80, 150, 250, 'dragged out of the frame: where the user stopped']]) {
+    const run = await mount(t), { details, scroll, window, down } = place(run, 'Prepare', at);
+    down(); select(run, 'Prepare');
+    assert.deepEqual([details.hidden, run.find('Prepare').getAttribute('aria-selected')], [true, 'true']);
+    await run.refresh(); assert.equal(details.hidden, true, 'a refresh during the press waits too');
+    scroll.scrollTop = dragged;
+    mouse(window, 'mouseup'); assert.equal(details.hidden, true, 'the click comes first');
+    await nextTask();
+    assert.deepEqual([details.hidden, detailsOf(run.dom).Step, scroll.scrollTop], [false, 'Prepare', scrolled], why);
+    // With the details on view another selection moves nothing, and its text, which can be longer, waits as well.
+    down(); select(run, 'Loop'); mouse(window, 'mouseup'); assert.equal(detailsOf(run.dom).Step, 'Prepare');
+    run.find('Loop').children.find(node => node.className === 'tree-toggle').dispatchEvent(new Event('click'));
+    assert.deepEqual([detailsOf(run.dom).Step, run.find('Loop').getAttribute('aria-expanded')], ['Prepare', 'true']);
+    await nextTask();
+    assert.deepEqual([detailsOf(run.dom).Step, scroll.scrollTop], ['Loop', scrolled]);
+  }
+});
+
+test('a press that ends out of sight of the page holds nothing back', async t => {
+  for (const end of ['blur', 'pointercancel', 'mousemove']) {
+    const run = await mount(t), { details, window, down } = place(run, 'Prepare', 250);
+    down(); select(run, 'Prepare');
+    // A move with the button down, and the end of another button's press.
+    mouse(window, 'mousemove', { buttons: 1 }); mouse(window, 'mouseup', { button: 2, buttons: 1 }); await nextTask();
+    assert.equal(details.hidden, true, 'the main button is still down');
+    mouse(window, end); await nextTask();
+    assert.equal(details.hidden, false, end);
+    select(run, 'Loop'); assert.equal(detailsOf(run.dom).Step, 'Loop');
+    // Another button holds nothing back.
+    mouse(run.dom.get('tree-scroll'), 'mousedown', { button: 2, buttons: 2 }); select(run, 'Prepare');
+    assert.equal(detailsOf(run.dom).Step, 'Prepare');
+  }
+});
+
+test('details that a press selected do not appear for data that has gone, nor in a closed tab', async t => {
+  for (const leave of [async run => { run.serve([]); await run.refresh(); },
+    async run => { run.dom.window.location.hash = '#children'; run.dom.window.dispatchEvent(new Event('hashchange')); await settle(); }]) {
+    const run = await mount(t), { details, window, down } = place(run, 'Prepare', 250);
+    down(); select(run, 'Prepare'); await leave(run);
+    mouse(window, 'mouseup'); await nextTask();
+    assert.deepEqual([details.hidden, detailsOf(run.dom).Step], [true, '']);
+  }
 });
 
 test('details too long for their strip scroll in it, with a focus stop of their own; another step starts at its top', async t => {
