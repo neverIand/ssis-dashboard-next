@@ -9,7 +9,7 @@ import config from '../vite.config.js';
 test('production assets are present for Flask packaging', async () => {
   const output = new URL('../../dashboard/static/app/', import.meta.url);
   const manifest = JSON.parse(await readFile(new URL('manifest.json', output), 'utf8'));
-  // One entry per shell template; their shared chunk carries the one stylesheet.
+  // One entry per shell template; their shared chunk carries the one stylesheet that a page starts with.
   const entries = Object.entries(manifest).filter(([, chunk]) => chunk.isEntry).map(([key]) => key).toSorted();
   assert.deepEqual(entries, ['src/entry-execution.js', 'src/entry-history.js', 'src/entry-overview.js']);
   const closure = (key, files = new Set()) => {
@@ -24,6 +24,21 @@ test('production assets are present for Flask packaging', async () => {
     assert.deepEqual(files.filter(name => name.endsWith('.css')).map(name => name.replace(/-[\w-]+\.css$/, '.css')),
       ['assets/styles.css'], key);
     for (const filename of [...files, 'theme-init.js', 'favicon.svg']) await access(new URL(filename, output));
+  }
+  // Both views of the Tree tab bring one more, the same for both, and each import of a view loads it first.
+  const [start] = [...closure('src/entry-execution.js')].filter(name => name.endsWith('.css'));
+  const sheets = ['src/render-tree.js', 'src/render-package-file.js'].map(key =>
+    [...closure(key)].filter(name => name.endsWith('.css') && name !== start));
+  assert.equal(sheets[0].length, 1); assert.deepEqual(sheets[0], sheets[1]);
+  const own = await readFile(new URL(sheets[0][0], output), 'utf8'), first = await readFile(new URL(start, output), 'utf8');
+  assert.match(own, /\.tree-row/); assert.match(own, /\.package-step/);
+  assert.doesNotMatch(first, /\.tree-row|\.package-step|--sd-dial/);
+  const script = await readFile(new URL(manifest['src/entry-execution.js'].file, output), 'utf8');
+  const named = JSON.parse(script.match(/m\.f=(\[[^\]]*\])/)[1]);
+  const imports = [...script.matchAll(/import\(`\.\/(render-[\w-]+)\.js`\),__vite__mapDeps\((\[[\d,]*\])\)/g)];
+  assert.deepEqual(imports.map(([, name]) => name.replace(/-[\w-]{8}$/, '')).toSorted(), ['render-package-file', 'render-tree']);
+  for (const [, name, places] of imports) {
+    assert.ok(JSON.parse(places).some(place => named[place] === sheets[0][0].replace('assets/', './')), name);
   }
   await assert.rejects(access(new URL('LICENSES.txt', output)), 'No third-party code ships, so no notice either');
 });

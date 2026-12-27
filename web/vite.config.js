@@ -9,6 +9,13 @@ export default defineConfig({
   publicDir: false,
   appType: 'mpa',
   plugins: [{
+    // The two views of the Tree tab bring their stylesheet: the browser has it before the view is mounted, and the import
+    // in tree-tab.js fails with it. It is added here, as Node, which runs the tests on these modules, imports no CSS.
+    name: 'tree-styles',
+    transform(code, id) {
+      return /\/src\/render-(?:tree|package-file)\.js$/.test(id) ? { code: `${code}\nimport './tree.css';\n`, map: null } : null;
+    },
+  }, {
     name: 'packaged-static-files',
     generateBundle() {
       // A classic, render-blocking script: it must run before the stylesheet paints.
@@ -50,7 +57,7 @@ export default defineConfig({
       input: Object.fromEntries(['overview', 'execution', 'history'].map(page =>
         [page, fileURLToPath(new URL(`src/entry-${page}.js`, import.meta.url))])),
       output: {
-        // The one stylesheet keeps its name instead of taking the name of the chunk that imports it.
+        // Stylesheets keep this name instead of taking that of the chunk that imports them.
         assetFileNames: asset => asset.names?.some(name => name.endsWith('.css')) ? 'assets/styles-[hash][extname]'
           : 'assets/[name]-[hash][extname]',
       },

@@ -115,7 +115,7 @@ Read unit by unit and write one note per unit. Regenerate the units from the led
 | F3 overview | `overview*`, `render-overview`, `refresh-loop`, `timeline`, `render-timeline` |
 | F4 detail | `detail*`, `render-detail`, `section-table`, `observation-page`, events, executables, children and values with their renderers |
 | F5 history and charts | `history*`, `render-history*`, `chart-view` |
-| F6 styles | `styles.css` |
+| F6 styles | `styles.css`, `tree.css` |
 | T tests | `tests/`, `tests/native/`, `web/tests/` |
 | O build and dependencies | `web/vite.config.js`, `web/package*.json`, `requirements*.txt`, `constraints*.txt`, `.gitattributes` |
 

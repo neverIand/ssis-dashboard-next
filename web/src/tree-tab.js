@@ -6,7 +6,8 @@ const fileNodes = ['panel', 'status', 'diagram', 'current', 'scroll', 'open', 'i
   'to-recorded'];
 
 // The Tree tab's own part of the page: it loads the view of the recorded tree when the tab first opens, that of a package
-// file when the user first asks for it, and passes the section on to them. One of the two is on view.
+// file when the user first asks for it, and passes the section on to them. One of the two is on view. The build gives both
+// their stylesheet, tree.css, which an import waits for (vite.config.js).
 // An import is not retried: after a new build the page itself is old, so only a reload helps.
 export function mountTreeTab(root, { metadata, actions, load = () => import('./render-tree.js'),
   loadFile = () => import('./render-package-file.js') }) {

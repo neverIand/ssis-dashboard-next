@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { expectStyle, loadStylesheet } from './css-rules.js';
+import { expectStyle, loadStylesheet, sharedStyles, styles as css, stylesheet, treeStyles } from './css-rules.js';
 import { mountFilters } from '../src/filters.js';
 import { statusChoiceOrder } from '../src/overview-screen.js';
 import { historySorts } from '../src/history.js';
@@ -11,8 +11,6 @@ import { mountThemeChoice } from '../src/ui.js';
 import { envelope, metadata } from './fixtures.js';
 import { filtersDOM } from './filters-dom.js';
 
-const cssPath = fileURLToPath(new URL('../src/styles.css', import.meta.url));
-const css = readFileSync(cssPath, 'utf8');
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
 function storage({ fail = false, initial = {} } = {}) {
@@ -95,23 +93,37 @@ test('the Baseline 2025 browser notice becomes visible when theme-init.js flags 
 });
 
 test('each colour token is one light-dark() pair, a manual choice only fixes color-scheme, and no literal colour sits outside the tokens', async () => {
-  const tokens = css.match(/:root \{([^}]*)\}/);
-  assert.ok(tokens);
+  const tokens = [sharedStyles, treeStyles].map(sheet => sheet.match(/:root \{([^}]*)\}/));
+  assert.ok(tokens.every(Boolean));
   const declarations = block => block.split(';').map(line => line.trim()).filter(Boolean);
   const colour = /#[0-9a-f]{3,8}\b|rgba?\(/i, value = String.raw`(?:#[0-9a-f]{6}|rgb\([^),]*\))`;
-  const colours = declarations(tokens[1]).filter(line => colour.test(line));
-  assert.ok(colours.length > 20);
-  for (const line of colours) assert.match(line, new RegExp(String.raw`^--sd-[\w-]+: light-dark\(${value}, ${value}\)$`, 'i'));
-  assert.ok(declarations(tokens[1]).includes('color-scheme: light dark'));
+  const colours = tokens.map(([, block]) => declarations(block).filter(line => colour.test(line)));
+  assert.ok(colours[0].length > 20 && colours[1].length > 10);
+  for (const line of colours.flat()) assert.match(line, new RegExp(String.raw`^--sd-[\w-]+: light-dark\(${value}, ${value}\)$`, 'i'));
+  assert.ok(declarations(tokens[0][1]).includes('color-scheme: light dark'));
   const sheet = await loadStylesheet();
   for (const theme of ['light', 'dark']) await expectStyle(assert, sheet, `:root[data-theme="${theme}"]`, 'color-scheme', theme);
   // Any other color-scheme would flip the light-dark() tokens inside that element.
   assert.deepEqual(sheet.setting('color-scheme').map(rule => rule.selector),
     [':root', ':root[data-theme="light"]', ':root[data-theme="dark"]']);
   assert.doesNotMatch(css, /prefers-color-scheme/);
-  const rest = css.slice(css.indexOf(tokens[0]) + tokens[0].length);
+  const rest = tokens.reduce((text, [block]) => text.replace(block, ''), css);
   assert.doesNotMatch(rest, colour);
   assert.doesNotMatch(css, /#fff(fff)?\b|#000(000)?\b|\bwhite\b(?!-space)|\bblack\b/i);
+});
+
+test('the shared stylesheet stands without that of the Tree tab, which repeats none of it', async () => {
+  const defined = text => new Set([...text.matchAll(/(--sd-[\w-]+):/g)].map(([, name]) => name));
+  const used = text => new Set([...text.matchAll(/var\((--sd-[\w-]+)/g)].map(([, name]) => name));
+  const shared = defined(sharedStyles), own = defined(treeStyles);
+  assert.deepEqual([...own].filter(name => shared.has(name) || used(sharedStyles).has(name)), []);
+  assert.deepEqual([...used(treeStyles)].filter(name => !own.has(name) && !shared.has(name)), []);
+  assert.deepEqual([...own].filter(name => !used(treeStyles).has(name)), []);
+  // The page shows the frame of a diagram before its view has loaded; the parts that the views make are in tree.css alone.
+  const [base, tree] = await Promise.all([stylesheet(sharedStyles), stylesheet(treeStyles)]);
+  const named = sheet => [...new Set(sheet.rules.flatMap(rule => rule.selectors.map(item => item.text)))];
+  assert.deepEqual(named(base).filter(text => /\.(tree|dial|package)-(?!cell|call-name)/.test(text)).sort(), ['.tree-canvas', '.tree-diagram']);
+  assert.deepEqual(named(tree).filter(text => !/tree|dial|package|file-/.test(text)), [':root']);
 });
 
 test('wide content cap, auto-fit summary strip, shared status tokens and lighter dense values', async () => {
