@@ -71,6 +71,13 @@ function rolling(t, options = {}) {
         }
         if (resource === 'metrics/summary') return timelineSummary(bounds);
         const buckets = [];
+        if (params.bucket === 'hour') {
+          const hour = 3600000, end = Date.parse(bounds.to), wire = at => new Date(at).toISOString().replace('.000Z', '.0000000Z');
+          for (let at = Math.floor(Date.parse(bounds.from) / hour) * hour; at < end; at += hour) {
+            buckets.push(timelineBucket(wire(at), wire(at + hour)));
+          }
+          return timelinePage(buckets, { ...bounds, selected_statuses: [], bucket: 'hour' });
+        }
         let date = projectTime(params.from, zone).date;
         while (calendarBound(date, '', zone) < params.to) {
           const next = nextDate(date);
@@ -79,7 +86,7 @@ function rolling(t, options = {}) {
         }
         // The API uses canonical seven-digit UTC bounds for calendar buckets.
         for (const bucket of buckets) for (const key of ['start','end']) bucket[key] = bucket[key].replace('Z', '.0000000Z');
-        return timelinePage(buckets, { ...bounds, selected_statuses: [] });
+        return timelinePage(buckets, { ...bounds, selected_statuses: [], bucket: 'day' });
       },
     } });
   t.after(owner.dispose);
@@ -211,6 +218,7 @@ test('relative cycles retain the serialized list-summary-open-timeline sequence'
   assert.deepEqual(run.calls.map(call => call.resource), ['executions','metrics/summary','metrics/timeline']);
   assert.equal(run.state.timeline.error, null);
   assert.equal(run.calls[2].params.to, run.calls[0].params.to);
+  assert.deepEqual([run.calls[2].params.bucket, run.state.timeline.page.data.length], ['hour', 25]);
   run.calls.length = 0; await run.owner.toggleTimeline(); await run.owner.refresh();
   assert.deepEqual(run.calls.map(call => call.resource), ['executions','metrics/summary']);
 });

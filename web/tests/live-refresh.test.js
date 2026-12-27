@@ -437,7 +437,7 @@ test('overview: closing a timeline whose read failed for good lifts the block, a
   let charts = 0;
   const run = owner(t, createOverview, { metadata: timelineMetadata(), pollIntervalMs: 1000, maxPollIntervalMs: 10000,
     get: async resource => resource === 'executions' ? ended() : resource === 'metrics/summary' ? timelineSummary()
-      : ++charts === 1 ? timelinePage(undefined, { bucket: 'hour' }) : timelinePage() });
+      : ++charts === 1 ? timelinePage(undefined, { bucket: 'day' }) : timelinePage() });
   await run.owner.apply(defaultSelection(timelineMetadata()));
   await run.owner.toggleTimeline();
   assert.equal(run.state.poll.mode, 'blocked', 'a malformed chart is not retried');

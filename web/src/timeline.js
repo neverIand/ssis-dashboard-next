@@ -15,6 +15,13 @@ export function timelineParams(selection, page, bucket) {
 export const hourBucketsFit = (page, metadata) => timestampTicks(page.meta.to) - timestampTicks(page.meta.from)
   <= BigInt(metadata.limits.max_timeline_buckets) * 36000000000n;
 
+// The interval of a timeline whose reader has not chosen one: hours for up to two calendar days (49 hours, as one of them
+// may have 25), days for more. An hour at each edge can be partial, so two buckets of the limit stay free.
+export function defaultBucket(page, metadata) {
+  const hours = Math.min(49, metadata.limits.max_timeline_buckets - 2);
+  return timestampTicks(page.meta.to) - timestampTicks(page.meta.from) <= BigInt(hours) * 36000000000n ? 'hour' : 'day';
+}
+
 export const timelineScope = (selection, page) => JSON.stringify([
   selection.folder, selection.project, selection.package, selection.status, page.meta.from, page.meta.to]);
 

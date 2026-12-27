@@ -35,8 +35,8 @@ function buildTimeline(root, { metadata, actions }, own) {
   const reserveTableSpace = reserveLoadingSpace(scroll);
   // Emptying the bucket options would shrink this content-sized control and rewrap the toolbar.
   const reserveChoiceWidth = reserveLoadingSpace(choice.parentElement ?? choice, 'width');
-  let grainChanged = false;
-  let returns = false;   // the focus to its bucket, once another window is read
+  let grainChanged = false, painted = null;   // the interval of the last chart
+  let returns = null;   // the bucket or the list of buckets that gets the focus back, once another window is read
   let current = null, rendered = null, busy = true, selected = null, order = [];
   const element = (tag, text) => {
     const node = document.createElement(tag);
@@ -138,8 +138,15 @@ function buildTimeline(root, { metadata, actions }, own) {
     mark();
   }
   function paint(page) {
-    if (grainChanged && page.data.find((item) => item.start === selected)?.created_count === 0) selected = null;
+    // Another interval keeps the bucket that covers the selected start. Only a day whose first hour is empty gives way
+    // to an hour with executions; from an hour the day stays, empty or not.
+    if (grainChanged && selected !== null) {
+      const at = timestampTicks(selected);
+      const same = page.data.find((item) => timestampTicks(item.start) <= at && at < timestampTicks(item.end));
+      selected = same && (painted === 'hour' || same.start !== selected || same.created_count > 0) ? same.start : null;
+    }
     grainChanged = false;
+    painted = page.meta.bucket;
     order = page.data.map((item) => item.start);
     const wanted = new Set();
     let rowAnchor = body.firstChild, optionAnchor = choice.firstChild, barAnchor = svg.firstChild;
@@ -221,7 +228,7 @@ function buildTimeline(root, { metadata, actions }, own) {
   listen(svg, 'dblclick', activate);
   listen(drill, 'click', () => showBucket(selected));
   listen(toggle, 'click', actions.toggle);
-  listen(toggle, 'blur', () => { returns = false; });
+  listen(toggle, 'blur', () => { returns = null; });
   // A Retry click keeps the button and names the wait until that read ends.
   let retrying = false, retryScope = null;
   listen(retry, 'click', () => {
@@ -291,7 +298,7 @@ function buildTimeline(root, { metadata, actions }, own) {
         : 'All statuses'} · All execution pages`;
       // A bucket that moves to another place loses the focus as well. While another window is read the button above the
       // chart has it for the bucket, unless the reader goes elsewhere.
-      if (!panel.hidden && plotFocused && response === null) returns = true;
+      if (!panel.hidden && response === null && (plotFocused || focused === choice)) returns = plotFocused ? 'bucket' : 'choice';
       if (!panel.hidden && plotFocused && response !== null && document.activeElement !== focused) {
         (focused.isConnected ? focused : choice).focus({ preventScroll: true });
       } else if (panel.hidden && panelFocused || focused === retry && retry.hidden
@@ -299,10 +306,10 @@ function buildTimeline(root, { metadata, actions }, own) {
         if (!toggle.disabled) toggle.focus({ preventScroll: true });
         else document.getElementById?.('main-content')?.focus({ preventScroll: true });
       }
-      if (panel.hidden || document.activeElement !== toggle || (!busy && response === null)) returns = false;
+      if (panel.hidden || document.activeElement !== toggle || (!busy && response === null)) returns = null;
       if (returns && response !== null) {
-        returns = false;
-        rows.get(selected)?.group.focus({ preventScroll: true });
+        (returns === 'choice' ? choice : rows.get(selected)?.group)?.focus({ preventScroll: true });
+        returns = null;
       }
       scroll.scrollLeft = position.left;
       scroll.scrollTop = position.top;

@@ -2,7 +2,7 @@ import { ApiError, badResponse, transient } from './api.js';
 import { createDisplay, formatCode, formatId, formatText } from './display.js';
 import { selectionParams, timestampTicks, validateSelection } from './selection.js';
 import { createRefreshLoop } from './refresh-loop.js';
-import { hourBucketsFit, readTimeline, timelineParams, timelineScope } from './timeline.js';
+import { defaultBucket, hourBucketsFit, readTimeline, timelineParams, timelineScope } from './timeline.js';
 import { createServerClock, presetRange } from './time-range.js';
 import { readEstimate } from './history.js';
 import { observationOrder } from './observation-page.js';
@@ -157,6 +157,7 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
   let state = { phase: 'idle', selection: null, page: null, summary: null, error: null, notice: '',
     operation: null, pageStale: false, summaryStale: false,
     timeline: { open: false, bucket: 'day', page: null, scope: null, error: null, stale: false } };
+  let chosenBucket = null;   // the reader's Day or Hour; until then the window decides
   // Keep request paths for Back/Forward within this document.
   const contexts = new Map();
   const key = (selection) => JSON.stringify({ ...selectionParams(selection), created: selection.created ?? null });
@@ -272,8 +273,10 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
   async function timeline(current,selection,page,afterPhase = state.phase === 'summary-error' ? 'summary-error' : 'ready',
     cycle = null) {
     // A window longer than the hour-bucket cap falls back to Day instead of requesting a certain 400.
-    if (state.timeline.bucket === 'hour' && !hourBucketsFit(page,metadata)) state = {...state,timeline:{...state.timeline,bucket:'day'}};
-    const {bucket} = state.timeline, scope = timelineScope(selection,page);
+    if (chosenBucket === 'hour' && !hourBucketsFit(page,metadata)) chosenBucket = null;
+    const bucket = chosenBucket ?? defaultBucket(page,metadata);
+    if (state.timeline.bucket !== bucket) state = {...state,timeline:{...state.timeline,bucket}};
+    const scope = timelineScope(selection,page);
     const previous = state.timeline.scope === scope && state.timeline.page?.meta.bucket === bucket ? state.timeline.page : null;
     timelineAfter = afterPhase;
     timelineCycle = cycle;
@@ -441,6 +444,7 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
       if (!['day','hour'].includes(bucket)) throw new TypeError('Choose Day or Hour.');
       if (disposed || busy() || !state.timeline.open || !state.page || state.timeline.bucket === bucket
         || bucket === 'hour' && !hourBucketsFit(state.page,metadata)) return;
+      chosenBucket = bucket;
       state = {...state,timeline:{...state.timeline,bucket,page:null,error:null,stale:false}};
       return retryTimeline();
     },
