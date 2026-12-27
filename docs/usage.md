@@ -87,7 +87,7 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 - The **Recording** column of the package calls is empty when a start and its end were matched. **End unconfirmed** means no unambiguous end was seen. Neither is the child package's result.
 - Calls and events without an event ID cannot be listed; the toolbar says when there are any, and an empty table says so in place of its rows. **Some may not be recorded** means that the list may be incomplete.
 - Executables open ordered by start time. Each column header orders by that column (**Executable** by name, **Result** by its code) and a second press reverses it. Missing times, durations, results and names come last in either direction, and a duration counts only an end at or after its start. Names compare as the catalog's collation does; rows that tie go by statistics ID.
-- Package calls open ordered by start time. **Package**, **Started**, **Ended**, **Duration** and **Recording** headers order by that column (a second press reverses it; **Recording** puts matched starts and ends first). Missing names, ends and durations come last in either direction. Ordering by end, duration or recording pairs every call of the execution at once; ordering by package pairs only the calls of the packages on the page.
+- Package calls open ordered by start time. **Package**, **Started**, **Ended**, **Duration** and **Recording** headers order by that column (a second press reverses it; **Recording** puts matched starts and ends first). Missing names, ends and durations come last in either direction. Every order matches the starts and ends of all calls of the execution before it picks the page.
 
 ### Tree
 

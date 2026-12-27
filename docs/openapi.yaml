@@ -2228,8 +2228,8 @@ components:
       description: Global order within this execution, with a same-direction pre-event-ID tie-breaker. Start times
         are non-NULL; a missing package name, end or duration sorts last in both directions. `package_name` sorts
         under the catalog collation; `ended_at`, `duration_seconds` (exact 100-ns ticks) and `state` (complete
-        before incomplete ascending) use the same pairing as the rows and pair every start of the execution before
-        choosing the page; a name page, selected first, takes its ends from that pairing restricted to its names.
+        before incomplete ascending) use the same pairing as the rows. Every order pairs all starts of the execution
+        before choosing the page.
         Keys and all seven fractional timestamp digits survive continuation; a name page continues from the last
         row's ID and returns 400 `cursor_expired` when that start no longer exists.
       schema:

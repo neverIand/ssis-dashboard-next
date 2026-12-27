@@ -8,7 +8,7 @@ wide Unicode names and same-name user/system parameters. `test_legacy_queries.py
 runs the legacy overview list, daily statistics and package history the same
 way, including same-name parameters, NULL event counts, created dates at the
 extreme UTC offsets and sub-second runs. `test_child_queries.py` pages the
-child-observation SQL in both orders and directions and compares every row with
+child-observation SQL in all six orders and both directions and compares every row with
 an independent Python pairing, including distant, ambiguous, time-reversed and
 unidentified neighbors. `test_history_queries.py` pages the package-history SQL in several
 status scopes and both directions and compares every estimate with the five
