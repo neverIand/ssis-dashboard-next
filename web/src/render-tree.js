@@ -149,8 +149,8 @@ export function mountTree(root, { metadata, actions }) {
     list.append(...Object.values(fields).map(field => field.group));
     const outcome = element('span'), errors = own(mountErrorsButton(document, { metadata,
       open(path) { fill(false); actions.errors(path); }, leave: () => scroll.focus({ preventScroll: true }) }));
-    fields.Result.value.append(outcome, errors.node);
-    details.replaceChildren(list);
+    fields.Result.value.append(outcome);
+    details.replaceChildren(list, errors.node);
     own(() => details.replaceChildren());
     function describe(row) {
       const seen = row?.observation ?? null, start = seen !== null && tree.isStart(seen), dash = row ? '—' : '';
@@ -170,7 +170,7 @@ export function mountTree(root, { metadata, actions }) {
       text(fields.Path.value, row ? (seen === null ? row.node?.key : seen.execution_path) ?? '—' : '');
       const step = row?.node, failed = row?.leaf ? resultKey(tree, seen) === '1' : step?.failed;
       errors.show(step && failed ? step.key : null);
-      showDetails(row && records.get(row.key).node);
+      showDetails(row && records.get(row.key).node, row?.key);
     }
     describe(null);
     own(() => { details.hidden = true; });
@@ -228,7 +228,6 @@ export function mountTree(root, { metadata, actions }) {
       node.addEventListener('focus', () => {
         selected = true;
         setCurrent(record.row.key);
-        if (details.getAttribute('tabindex') !== null) details.scrollTop = 0;   // it scrolls
       });
       records.set(key, record);
       return record;

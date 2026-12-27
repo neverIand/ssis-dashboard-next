@@ -95,9 +95,9 @@ export function mountPackageFile(root, { metadata, actions }) {
     const list = element('dl', 'package-fields'), badge = element('span', 'result-badge');
     const outcome = element('span'), errors = own(mountErrorsButton(document, { metadata,
       open(path) { frame.fill(false); actions.errors(path); }, leave: () => scroll.focus({ preventScroll: true }) }));
-    fields.Result.value.append(outcome, errors.node);
+    fields.Result.value.append(outcome);
     list.append(...Object.values(fields).map(({ group }) => group));
-    details.replaceChildren(list);
+    details.replaceChildren(list, errors.node);
     own(() => details.replaceChildren());
 
     const typeText = ({ type, disabled, off }) =>
@@ -127,7 +127,7 @@ export function mountPackageFile(root, { metadata, actions }) {
       text(fields.Path.value, step ? seen?.execution_path ?? step.path : '');
       const place = results.get(step)?.place;
       errors.show(place && failedIn(tree, call, place) ? place.key : null);
-      frame.showDetails(step && headOf(step));
+      frame.showDetails(step && headOf(step), step);
     }
     // Nothing for a step, in all of the recorded rows or in the part of them that was read.
     const missing = () => data.page?.meta.has_more ? 'Not loaded' : 'Not recorded';
@@ -289,7 +289,6 @@ export function mountPackageFile(root, { metadata, actions }) {
       node.addEventListener('focus', () => {
         selected = true;
         setCurrent(step);
-        details.scrollTop = 0;
       });
       const record = { node, head, note, result };
       records.set(step, record);

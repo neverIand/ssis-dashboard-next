@@ -125,7 +125,7 @@ test('partial data is stated above the tree, apart from the status line, and bes
 });
 
 // The button beside the result in the details of the selected step.
-const errorsButton = ({ dom }) => dom.get('tree-current').children[0].children[1].children[1].children[1];
+const errorsButton = ({ dom }) => dom.get('tree-current').children[1];
 
 test('a step with a failure at it or in it leads to its errors; no other does', async t => {
   const base = () => { const value = detailResponse('17'), { data } = value; data.error_count = data.event_counts.errors = 1; return value; };
@@ -651,7 +651,7 @@ test('a step whose package start is in dispute says so', async t => {
 
 // The details above the diagram, by label.
 const detailsOf = dom => Object.fromEntries(dom.get('tree-current').children[0].children.map(({ children: [term, value] }) =>
-  [term.textContent, (value.children.find(node => node.tag !== 'button' && value.children.length > 1) ?? value).textContent]));
+  [term.textContent, value.textContent]));
 const select = (run, label) => { run.find(label).focus(); run.find(label).dispatchEvent(new Event('focus')); };
 
 test('the selected row shows its details above the diagram, and stays selected without the focus', async t => {
@@ -741,6 +741,16 @@ test('details that a press selected do not appear for data that has gone, nor in
     mouse(window, 'mouseup'); await nextTask();
     assert.deepEqual([details.hidden, detailsOf(run.dom).Step], [true, '']);
   }
+});
+
+test('a step that takes over the selection without the focus starts at the top of the details as well', async t => {
+  const { rows } = calling(), run = await mount(t, async () => treePage(rows)), details = run.dom.get('tree-current');
+  const button = run.dom.get('tree-collapse'), last = run.rows().at(-1);
+  last.focus(); last.dispatchEvent(new Event('focus'));
+  const before = detailsOf(run.dom).Path;
+  details.scrollTop = 50; button.focus(); button.dispatchEvent(new Event('click')); await settle();
+  assert.notEqual(detailsOf(run.dom).Path, before);
+  assert.equal(details.scrollTop, 0);
 });
 
 test('details too long for their strip scroll in it, with a focus stop of their own; another step starts at its top', async t => {
