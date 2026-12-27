@@ -104,7 +104,11 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
     own(() => clearTimeout(released));
     // The details are on view only with a selected step (`node`, of an open container its head). When they appear the
     // diagram stays where it was as far as it can scroll, but does not leave beneath them a step that was on view.
-    function showDetails(node) {
+    // Another step starts at the top of a strip that scrolls; a refresh leaves it where it is.
+    let described = null;
+    function showDetails(node, step) {
+      if (described !== step) details.scrollTop = 0;
+      described = step;
       if (!node) {
         if (details.contains(document.activeElement)) scroll.focus({ preventScroll: true });
         details.hidden = true;

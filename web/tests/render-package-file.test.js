@@ -52,7 +52,7 @@ async function mount(t, { load = async () => view, show = true, rows = null, met
     // Without the button beside the result, which `errors` gives.
     details: () => get('current').children[0].children.filter(group => !group.hidden)
       .map(({ children: [, value] }) => (value.children[0] ?? value).textContent),
-    errors: () => get('current').children[0].children[2].children[1].children[1],
+    errors: () => get('current').children[1],
     // What stands under the name of a step, and its result; null where that is not shown.
     says(label) { const node = this.find(label), note = words(node).children[2], result = node.children[0].children[2]; return [note, result].map(item => item.hidden || item.style.visibility === 'hidden' ? null : item.textContent); },
     toggle(label) { press(this.find(label).children[0].children[3]); },

@@ -30,16 +30,16 @@
 :root:has(:is([data-tree-panel], [data-file-panel])[data-expanded]) { overflow: hidden; scrollbar-gutter: auto; }
 /* The selected step, in the colour of the diagram's headers to set it apart from the toolbar. */
 .tree-details {
-  flex: none; background: var(--sd-tree-frame-head); max-height: min(12rem, 40vh); overflow: auto;
+  position: relative; flex: none; background: var(--sd-tree-frame-head); max-height: min(12rem, 40vh); overflow: auto;
   padding: 0.4rem 0.8rem 0.5rem; border-bottom: 1px solid var(--sd-border); font-size: var(--sd-font-s);
-  & > dl { display: grid; grid-template-columns: minmax(10rem, 24rem) minmax(11rem, max-content) repeat(4, minmax(6.5rem, max-content)); gap: 0.1rem 1.6rem; }
+  & > dl { display: grid; grid-template-columns: minmax(10rem, 24rem) minmax(8.5rem, max-content) repeat(4, minmax(6.5rem, max-content)); gap: 0.1rem 1.6rem; margin-inline-end: 7rem; }
   & dt { color: var(--sd-secondary); font-size: var(--sd-font-2xs); }
   & dd { min-height: 1lh; font-weight: 400; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-  & .result-badge { padding-block: 0; }
+  & .result-badge { padding-block: 0; white-space: normal; }
   & > dl > .tree-path { grid-column: 1 / -1; }
 }
-.tree-details dd:has(> .tree-errors) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.5rem; }
-.tree-errors { min-height: var(--sd-control-height-small); padding: 0 0.4rem; font-size: var(--sd-font-xs); }
+/* Show errors at the right end, in the room that the figures always leave, so that no column moves between two steps. */
+.tree-errors { position: absolute; top: 0.9rem; right: 0.8rem; min-height: var(--sd-control-height-small); padding: 0 0.4rem; font-size: var(--sd-font-xs); }
 .tree-path > dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .tree-path > dd { font-family: var(--sd-font-mono); font-size: var(--sd-font-xs); white-space: pre-wrap; color: var(--sd-secondary); }
 .tree-canvas[data-pannable] { cursor: grab; }
@@ -324,5 +324,7 @@
   /* The step on a line of its own above its figures. */
   .tree-details > :is(dl, .package-fields:has(> [hidden])) { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
   .tree-details > dl > :first-child { grid-column: 1 / -1; }
-  .tree-details > dl > :has(.tree-errors) { grid-column: span 2; }
+  /* Show errors beside the step's name; the figures keep the whole width. */
+  .tree-details > dl { margin-inline-end: 0; }
+  .tree-details:has(> .tree-errors:not([hidden])) > dl > :first-child { padding-inline-end: 7rem; }
 }
