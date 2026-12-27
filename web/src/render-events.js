@@ -164,7 +164,10 @@ export function mountEvents(root, { metadata, actions }) {
       event.preventDefault();
       if (!view.state || !view.state.open || !enabled) return;
       try {
-        actions.apply(eventQuery({ ...view.state.query, q: q.value }, metadata));
+        const query = eventQuery({ ...view.state.query, q: q.value }, metadata);
+        // The same text again, an empty field without a search included, changes nothing, unless its read failed.
+        if (query.q === view.state.query.q && view.state.error === null) notice.textContent = view.state.notice;
+        else actions.apply(query);
       } catch {
         notice.textContent = `Enter a supported category and valid search text of at most ${
           metadata.limits.max_search_characters} characters.`;

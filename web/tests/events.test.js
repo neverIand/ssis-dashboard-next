@@ -229,6 +229,24 @@ test('event category applies immediately without committing search drafts; Enter
   assert.equal(dom.get('events-q').value, ''); assert.ok(run.calls.length > count);
 });
 
+test('Search with the text that already applies reads nothing, unless the last read failed', async t => {
+  let fail = false;
+  const run = mounted(t, async (resource, { params }) => {
+    if (fail && resource.endsWith('/events')) throw new ApiError('invalid_request', { status: 400 });
+    return response(resource, params);
+  });
+  await flush(); run.action('toggle'); await flush();
+  const { dom } = run, q = dom.get('events-q'), rows = () => [...dom.eventBody.children];
+  const search = async text => { const before = run.calls.length; q.value = text; run.action('filters'); await flush(); return run.calls.length - before; };
+  const shown = rows(), same = () => rows().length > 0 && rows().every((row, index) => row === shown[index]);
+  assert.deepEqual([await search(''), same()], [0, true], 'an empty field without a search keeps the rows');
+  assert.deepEqual([await search('x'.repeat(513)), await search(''), dom.get('events-notice').textContent], [0, 0, ''], 'back from a text that is too long');
+  assert.deepEqual([await search('fuel'), await search('fuel')], [1, 0]);
+  assert.deepEqual([await search(''), run.calls.at(-1).params.q], [1, null], 'an emptied field lifts the search');
+  fail = true; await search('fuel');
+  fail = false; assert.deepEqual([await search('fuel') > 0, run.calls.at(-1).params.q], [true, 'fuel']);
+});
+
 test('an empty event table says when matching events were recorded without an event ID', async t => {
   let meta = { has_unidentified_events: true, availability: 'unknown' };
   const run = mounted(t, resource => Promise.resolve(resource.endsWith('/events') ? eventPage([], meta) : response(resource)));
