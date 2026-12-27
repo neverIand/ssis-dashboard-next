@@ -20,6 +20,8 @@ For a stylesheet tidy with no visible change, `/css-tidy` (`.claude/skills/css-t
 
 To tidy and organise the tests without losing coverage, `/test-tidy` (`.claude/skills/test-tidy/`) surveys them, compares test inventories before and after, checks the changes with source mutations, and has the result reviewed. Run it only when the user asks.
 
+To sweep the native pages for the signs of generated UI, `/ui-smells` (`.claude/skills/ui-smells/`) keeps the article "LLM UI Smells" as its measure: it looks at every screen and state, reports on each example of the article, and changes only the batches the user picks. Run it only when the user asks.
+
 To clean up the ignored `.local` folder, `/local-tidy` (`.claude/skills/local-tidy/`) inventories it, keeps still-referenced evidence, archives finished tmp runs with a verified manifest and deletes them through `organize-local.py`. Run it only when the user asks.
 
 To release a new version, `/version-bump` (`.claude/skills/version-bump/`) sets it in every place the code, contract and README state it, retakes the README screenshots (Overview and Tree tab) from a synthetic preview, records it in PROGRESS and the roadmap, commits and tags the commit (annotated, `X.Y.Z`, message `X.Y.Z (stage)`). On the user's word it pushes the branch and tag to `origin` and creates the GitHub release with `gh`, marked as a pre-release while the stage is alpha or beta. Run it only when the user asks.
