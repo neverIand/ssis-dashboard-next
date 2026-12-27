@@ -647,6 +647,25 @@ function screen(t, { list = () => overviewPage(), summary = () => timelineSummar
   return { ...dom, view, selected, calls };
 }
 
+test('a failed summary keeps its message and request ID on view while the timeline is read after it', async t => {
+  let failing = false; const pending = deferred();
+  const dom = screen(t, { list: () => listPage(failing ? [] : [row('3', 7)]),
+    summary: () => { if (failing) throw new ApiError('http', { status: 503, requestId }); return timelineSummary(); },
+    timeline: () => failing ? pending.promise : timelinePage() });
+  const status = dom.get('executions-status');
+  await dom.view.apply(selection());
+  dom.get('timeline-toggle').dispatchEvent(new Event('click')); await new Promise(resolve => setTimeout(resolve));
+  failing = true;
+  const refreshed = dom.view.refresh(); await new Promise(resolve => setTimeout(resolve));
+  assert.equal(dom.calls.at(-1), 'metrics/timeline');
+  assert.match(status.textContent, new RegExp(`^The service is unavailable\\. Try again\\. Request ID: ${requestId}`));
+  assert.equal(status.dataset.error, '');
+  pending.resolve(timelinePage()); await refreshed;
+  assert.ok(status.textContent.includes(requestId), 'and after it');
+  failing = false; await dom.view.refresh();
+  assert.doesNotMatch(status.textContent + status.title, /Request ID/);
+});
+
 test('a same-page refresh marks new and status-changed rows only; the first load marks none', async t => {
   let refreshed = false;
   const dom = screen(t, { list: () => listPage(refreshed ? [row('4', 2), row('3', 7), row('2', 2)] : [row('3', 2), row('2', 2)]) });

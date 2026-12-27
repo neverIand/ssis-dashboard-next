@@ -276,7 +276,8 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
     }
     renderedPage = page;
     const pageDetails = page ? `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} rows` : '';
-    const error = ['list-error', 'summary-error'].includes(state.phase) ? errorLabel(state.error) : '';
+    // Each read starts without one, so a failed summary stays named while the timeline is read after it.
+    const error = errorLabel(state.error);
     const previousResults = error && state.pageStale ? 'Previous results shown.' : '';
     const previousCounts = state.summaryStale ? 'Previous counts shown.' : '';
     const pageTime = page ? display.timestamp(page.meta.generated_at) : '';
