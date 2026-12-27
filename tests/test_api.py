@@ -232,7 +232,15 @@ class APIHTTPTests(unittest.TestCase):
             with self.subTest(suffix=suffix):
                 self.assert_response(self.client.get('/readyz' + suffix), 'Problem', 400)
         self.assert_response(self.client.get('/readyz', data='private-canary'), 'Problem', 400)
+        for length in ('1', '1, 1', '0, 0', '+1', 'x'):
+            with self.subTest(length=length):
+                self.assert_response(self.client.get('/readyz', environ_overrides={'CONTENT_LENGTH': length}), 'Problem', 400)
         self.connect.assert_not_called()
+
+    def test_an_absent_empty_or_zero_length_is_no_body(self):
+        for length in ('', '0', '00'):
+            with self.subTest(length=length):
+                self.assert_response(self.client.get('/healthz', environ_overrides={'CONTENT_LENGTH': length}), 'LivenessResponse')
 
     def test_names_and_query_text_are_decoded_once_and_keep_literal_characters(self):
         response = self.client.get('/api/v1/_inspect/42?folder=%252F%2B%23%25_%2A&q=%2525')
@@ -243,11 +251,17 @@ class APIHTTPTests(unittest.TestCase):
                 self.assertEqual(response.json['data']['folder'], folder)
         self.connect.assert_not_called()
 
+    def test_leading_zeros_of_a_count_do_not_count(self):
+        for text, limit in (('1', 1), ('0001', 1), ('0050', 50), ('0' * 5000 + '200', 200)):
+            with self.subTest(text=text[-4:]):
+                response = self.client.get('/api/v1/_inspect/42', query_string={'limit': text})
+                self.assertEqual(response.json['data']['limit'], limit)
+
     def test_strict_ids_counts_statuses_and_utf16_width_fail_before_view_work(self):
         for value in ('0', '01', '-1', '1.5', '١', '9223372036854775808', '9' * 5000):
             with self.subTest(id=value):
                 self.assert_response(self.client.get('/api/v1/_inspect/' + value), 'Problem', 400)
-        for values in ({'limit': 'bad'}, {'limit': '0'}, {'limit': '+1'}, {'limit': '201'},
+        for values in ({'limit': 'bad'}, {'limit': '0'}, {'limit': '+1'}, {'limit': '201'}, {'limit': '0201'}, {'limit': '000'},
                        {'status': '2,2'}, {'status': '2, 7'}, {'status': 'all'}, {'status': '02'},
                        {'folder': '😀' * 65}, {'from': '2026-10-15T12:00:00'}, {'from': '2026-10-15T12:00:00-00:00'}):
             with self.subTest(values=values):

@@ -154,8 +154,9 @@ def _before_request():
     detector = current_app.extensions.get('change_detector')
     if detector is not None and 'change_stream' in current_app.extensions and request.endpoint != 'api.changes':
         g.change_cursor = detector.cursor()
+    # The header itself: Werkzeug reads a length that it cannot parse, such as "1, 1", as zero.
     if request.method in ('GET', 'HEAD') and (
-            request.content_length not in (None, 0) or 'Transfer-Encoding' in request.headers):
+            request.headers.get('Content-Length', '').strip('0') or 'Transfer-Encoding' in request.headers):
         raise InvalidInput('Monitoring requests have no body.')
     view = current_app.view_functions[request.endpoint]
     g.api_query = query_arguments(request.query_string, getattr(view, 'api_query_parameters', ()))
