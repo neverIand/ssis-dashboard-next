@@ -68,7 +68,7 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 - **Stops.** Automatic refresh stops after denied access, an invalid response, a request the server refuses (such as the Hour timeline case above) or a server configuration or permission problem. Only the last one says the connection or permissions are not configured correctly. It resumes when you retry, change the selection, or pause and resume once the cause is fixed.
 - **Pause.** **Pause auto refresh** keeps manual Refresh available and carries across selection changes. The pause belongs to the browser history entry: a reload, Back or Forward from another page, and the reload of a page the browser had kept in its back/forward cache restore the pause saved on that entry. Back and Forward between selections on the page you have open keep its current pause instead, and save it on the entry they reach. A new visit, including the **Overview** link from a detail page, starts with automatic refresh on.
 - **Back and Forward.** Back or Forward between selections within the open Overview can return to a deeper page you had reached. A page that loads again starts at page one.
-- **Previous data.** A temporary failure keeps the previous rows and counts and says so beside the controls, with the update time in the title; a changed window discards old counts.
+- **Previous data.** After a refresh that fails for the moment, the previous rows and counts stay and a note beside the controls says so, with the update time in the title; if the period has moved on, counts and a timeline that could not be read again are cleared. A page move that fails clears the rows, the counts and the timeline.
 
 ## Execution detail
 

@@ -121,13 +121,53 @@ test('closing an active timeline aborts only that read and rejects its late deni
   wait.reject(new ApiError('http',{status:403}));await opening;assert.ok(run.state.page);assert.ok(run.state.summary);assert.equal(run.state.phase,'ready');
 });
 
-test('newly resolved default bounds clear old timeline counts before a failed replacement read',async t=>{
+test('newly resolved default bounds keep the old chart until its replacement, and drop it when that read fails',async t=>{
   const nextFrom='2026-10-17T00:00:00.0000002Z';let changed=false;const wait=deferred();
   const run=setup(t,async(resource,options)=>{if(resource==='executions')return overviewPage(changed?{from:nextFrom}:{});
     if(resource==='metrics/summary')return timelineSummary(changed?{from:nextFrom}:{});return changed?wait.promise:timelinePage();});
   await run.owner.apply(selection());await run.owner.toggleTimeline();changed=true;const refreshing=run.owner.refresh();await flush();
-  assert.equal(run.state.timeline.page,null);assert.equal(run.calls.at(-1).params.from,nextFrom);wait.reject(new ApiError('http',{status:503}));await refreshing;
+  assert.equal(run.state.timeline.page.meta.from,timelineFrom);assert.equal(run.state.timeline.stale,true);
+  assert.equal(run.calls.at(-1).params.from,nextFrom);wait.reject(new ApiError('http',{status:503}));await refreshing;
   assert.equal(run.state.timeline.page,null);assert.equal(run.state.timeline.stale,false);
+});
+
+test('the counts and the chart stay on view through a refresh of a moving period, a sort and a page move',async t=>{
+  let step=1;const bounds=()=>({from:`2026-10-17T00:00:00.000000${step}Z`});
+  const run=setup(t,async(resource,{params})=>resource==='executions'
+    ?overviewPage({...bounds(),sort:params.sort,has_more:!params.cursor,next_cursor:params.cursor?null:'next'})
+    :resource==='metrics/summary'?timelineSummary(bounds()):timelinePage(undefined,bounds()));
+  await run.owner.apply(selection());await run.owner.toggleTimeline();
+  const moves=[['refresh',()=>run.owner.refresh()],['sort',()=>run.owner.apply(selection({sort:'created_at'}))],['next',()=>run.owner.next()],
+    ['first page',()=>run.owner.latest()]];
+  for(const [name,move] of moves){
+    if(name!=='next')step++;
+    const start=run.states.length;await move();const seen=run.states.slice(start);
+    assert.ok(seen.length>3,name);
+    assert.ok(seen.every(state=>state.summary!==null&&state.timeline.page!==null),name);
+    assert.ok(seen.every(state=>state.busy?state.summaryStale||state.summary.meta.from===bounds().from:!state.summaryStale&&!state.timeline.stale),name);
+    assert.deepEqual([run.state.summary.meta.from,run.state.timeline.page.meta.from],[bounds().from,bounds().from],name);
+  }
+  // Another status is another question for the chart, another folder for both.
+  let start=run.states.length;await run.owner.apply(selection({sort:'created_at',status:[2]}));
+  assert.ok(run.states[start].summary);assert.equal(run.states[start].timeline.page,null);
+  start=run.states.length;await run.owner.apply(selection({folder:'B'}));
+  assert.deepEqual([run.states[start].summary,run.states[start].timeline.page],[null,null]);
+});
+
+test('a chart held for a moved window is not taken for the one of the new window when the timeline is closed',async t=>{
+  let step=1,wait=null;const bounds=()=>({from:`2026-10-17T00:00:00.000000${step}Z`});
+  const run=setup(t,async resource=>{if(resource==='executions')return overviewPage(bounds());if(resource==='metrics/summary')return timelineSummary(bounds());
+    if(wait)await wait.promise;return timelinePage(undefined,bounds());});
+  await run.owner.apply(selection());await run.owner.toggleTimeline();
+  step=2;await run.owner.refresh();
+  // The new chart is the one of the page on view: showing it again reads nothing.
+  const read=run.calls.length;await run.owner.toggleTimeline();await run.owner.toggleTimeline();
+  assert.equal(run.calls.length,read);assert.equal(run.state.timeline.page.meta.from,bounds().from);
+  step=3;wait=deferred();const refreshing=run.owner.refresh();await flush();
+  assert.equal(run.state.timeline.page.meta.from,'2026-10-17T00:00:00.0000002Z');
+  await run.owner.toggleTimeline();assert.equal(run.state.timeline.page,null);
+  wait.resolve();wait=null;await refreshing;
+  await run.owner.toggleTimeline();assert.equal(run.state.timeline.page.meta.from,bounds().from);
 });
 
 test('timeline transient errors retain a labeled same-cohort observation; invalid/400 clear only it and denial clears all',async t=>{
@@ -258,10 +298,10 @@ test('Day and Hour are two buttons: one press reads, the pressed one says which,
   click(dom, 'timeline-hour'); wait.resolve(); wait = null; await flush();
   assert.deepEqual([dom.calls.length, dom.calls.at(-1).params.bucket, ...pressed()], [reads + 1, 'day', 'true', 'false'], 'one read at a time');
   click(dom, 'timeline-hour'); await flush(); hour.focus();
-  // Already while the counts of the new range are read, before the timeline is.
+  // The chart by hour stays on view, and named so, until the one by day is read.
   to = '2026-10-19T00:00:00.0000000Z'; wait = deferred();
   const refresh = dom.view.refresh(), settled = () => [hour.disabled, hour.getAttribute('aria-disabled'), ...pressed(), dom.document.activeElement === day];
-  await flush(); assert.deepEqual(settled(), [true, null, 'true', 'false', true]);
+  await flush(); assert.deepEqual(settled(), [false, 'true', 'false', 'true', false]);
   wait.resolve(); wait = null; await refresh;
   assert.deepEqual([...settled(), dom.calls.at(-1).params.bucket], [true, null, 'true', 'false', true, 'day']);
 });
@@ -421,29 +461,122 @@ test('a timeline whose executions cannot be read says so and offers Retry', asyn
   assert.deepEqual([status.textContent, retry.hidden, dom.get('timeline-chart').children.length > 0], ['', true, true]);
 });
 
-test('the focus comes back to its bucket when a refresh moves the window, unless the reader went elsewhere', async t => {
-  let from = null, wait = null;
+test('the focus stays on its bucket when a refresh moves the window, and goes to the selected one when it is gone', async t => {
+  let bounds = {}, data;
+  const dom = screen(t, async resource => resource === 'executions' ? overviewPage(bounds)
+    : resource === 'metrics/summary' ? timelineSummary(bounds) : timelinePage(data, bounds));
+  const hour = value => `2026-10-17T${String(value).padStart(2, '0')}:00:00.0000000Z`;
+  const window = (from, to) => { bounds = { from: hour(from), to: hour(to) };
+    data = Array.from({ length: to - from }, (_, index) => timelineBucket(hour(from + index), hour(from + index + 1))); };
+  window(1, 4); await dom.view.apply(selection()); click(dom, 'timeline-toggle'); await flush();
+  const document = dom.get('timeline-panel').ownerDocument, plot = dom.get('timeline-chart');
+  const bucket = value => plot.children.find(node => node.dataset.bucketStart === hour(value)), kept = bucket(3);
+  kept.focus(); window(2, 5); await dom.view.refresh();
+  assert.ok(document.activeElement === kept && bucket(3) === kept, 'the same bucket, not drawn again');
+  assert.equal(bucket(1), undefined); assert.ok(bucket(4));
+  window(4, 7); await dom.view.refresh();
+  assert.equal(document.activeElement.dataset.bucketStart, hour(6)); assert.equal(document.activeElement.getAttribute('aria-selected'), 'true');
+});
+
+test('a chart that waits for its successor names its own window and interval and opens nothing outside the rows', async t => {
+  const hour = value => `2026-10-${String(17 + Math.floor(value / 24)).padStart(2, '0')}T${String(value % 24).padStart(2, '0')}:00:00.0000000Z`;
+  let bounds = { from: hour(1), to: hour(4) }, wait = null;
+  const drilled = [], dom = overviewDOM(), settings = timelineMetadata(); settings.limits.max_timeline_buckets = 60;
+  const view = mountOverview(dom.root, { metadata: settings, appBase: '/ops/app/', onSelect: changes => drilled.push(changes),
+    api: { async get(resource, { params }) {
+      if (resource === 'executions') return overviewPage(bounds);
+      if (resource === 'metrics/summary') { if (wait) await wait.promise; return timelineSummary(bounds); }
+      const from = Number(params.from.slice(11, 13)), long = params.bucket === 'day';
+      return timelinePage(long ? [timelineBucket(hour(0), hour(100))] : [0, 1, 2].map(index => timelineBucket(hour(from + index), hour(from + index + 1))),
+        { ...bounds, bucket: params.bucket });
+    } } });
+  t.after(view.dispose);
+  await view.apply(selection()); click(dom, 'timeline-toggle'); await flush();
+  const plot = dom.get('timeline-chart'), scope = dom.get('timeline-scope');
+  const open = value => { const event = new Event('dblclick'); Object.defineProperty(event, 'target', { value: plot.children.find(node => node.dataset.bucketStart === hour(value)) });
+    plot.dispatchEvent(event); return drilled.splice(0); };
+  const shown = scope.title; assert.match(shown, /02:00:00 → .*05:00:00/);
+  bounds = { from: hour(2).replace('00:00.', '30:00.'), to: hour(5) }; wait = deferred();
+  const moving = view.refresh(); await flush();
+  assert.equal(scope.title, shown, 'the window of the chart on view');
+  assert.deepEqual(open(1), [], 'a bucket the rows have left behind');
+  assert.deepEqual(open(2), [{ created: null, from: bounds.from, to: hour(3) }], 'the part of the bucket that the rows cover');
+  wait.resolve(); wait = null; await moving; assert.notEqual(scope.title, shown);
+  // A window too long for hours: the chart by hour stays named so until the one by day is there.
+  bounds = { from: hour(0), to: hour(90) }; wait = deferred(); const growing = view.refresh(); await flush();
+  const state = () => ['day', 'hour'].map(key => dom.get(`timeline-${key}`).getAttribute('aria-pressed'));
+  assert.deepEqual([state(), plot.children.length], [['false', 'true'], 3]);
+  wait.resolve(); await growing;
+  assert.deepEqual([state(), plot.children.length, dom.get('timeline-hour').disabled], [['true', 'false'], 1, true]);
+});
+
+test('a chart by hour does not outlive a failed read by day of its own window',async t=>{
+  // Hour is chosen for 49 hours; the period grows past the limit while sorted, which gives up that choice; Back finds the
+  // 49 hours again, now by day.
+  const start='2026-10-17T00:00:00.0000000Z',after=hours=>new Date(Date.UTC(2026,9,17,hours)).toISOString().replace('.000Z','.0000000Z');
+  const settings=timelineMetadata();settings.limits.max_timeline_buckets=50;let hours=49,wait=null,fail=false;
+  const run=setup(t,async(resource,{params})=>{const bounds={from:start,to:params.to??after(hours)};
+    if(resource==='executions')return overviewPage({...bounds,sort:params.sort});if(resource==='metrics/summary')return timelineSummary(bounds);
+    if(wait)await wait.promise;if(fail)throw new ApiError('http',{status:503});
+    return timelinePage([timelineBucket(start,after(72))],{...bounds,bucket:params.bucket});},{metadata:settings});
+  await run.owner.apply(selection());await run.owner.toggleTimeline();await run.owner.setTimelineBucket('hour');
+  assert.equal(run.state.timeline.page.meta.bucket,'hour');
+  hours=51;wait=deferred();const sorting=run.owner.apply(selection({sort:'created_at'}));await flush();
+  assert.equal(run.calls.at(-1).params.bucket,'day');
+  wait.resolve();wait=null;fail=true;hours=49;const back=run.owner.apply(selection(),{restore:true});await Promise.all([sorting,back]);
+  assert.deepEqual([run.calls.at(-1).params.to,run.calls.at(-1).params.bucket],[after(49),'day']);
+  assert.deepEqual([run.state.timeline.page,run.state.timeline.error.status],[null,503]);
+});
+
+test('the Timeline button keeps its focus while an expired page link starts again at page one', async t => {
+  let expired = false, wait = null;
   const dom = screen(t, async (resource, options) => {
-    const changes = from ? { from } : {};
-    if (resource === 'executions') return overviewPage(changes);
-    if (resource === 'metrics/summary') return timelineSummary(changes);
+    if (resource !== 'executions') return response(resource, options);
+    if (options.params.cursor && expired) throw new ApiError('http', { status: 400, code: 'cursor_expired' });
     if (wait) await wait.promise;
-    return timelinePage(undefined, changes);
+    return overviewPage({ has_more: true, next_cursor: 'next' });
+  });
+  await dom.view.apply(selection()); click(dom, 'executions-next'); await flush(); await flush();
+  const toggle = dom.get('timeline-toggle'); toggle.focus();
+  expired = true; wait = deferred(); const refresh = dom.view.refresh(); await flush();
+  assert.deepEqual([dom.document.activeElement === toggle, toggle.disabled, toggle.getAttribute('aria-disabled')], [true, false, 'true']);
+  const reads = dom.calls.length; click(dom, 'timeline-toggle'); await flush();
+  assert.deepEqual([dom.calls.length, dom.get('timeline-panel').hidden], [reads, true]);
+  wait.resolve(); wait = null; await refresh;
+  assert.deepEqual([dom.document.activeElement === toggle, toggle.getAttribute('aria-disabled')], [true, null]);
+});
+
+test('a period that grows past the hours keeps its chart, buttons and focus until the chart by day is there', async t => {
+  const start = '2026-10-17T00:00:00.0000000Z', after = seconds => new Date(Date.UTC(2026, 9, 17) + seconds * 1000).toISOString().replace('.000Z', '.0000000Z');
+  const short = after(49 * 3600), long = after(49 * 3600 + 1);
+  let to = short, wait = null, fail = false;
+  const dom = screen(t, async (resource, { params }) => {
+    const bounds = { from: start, to };
+    if (resource === 'executions') return overviewPage(bounds);
+    if (resource === 'metrics/summary') return timelineSummary(bounds);
+    if (wait) await wait.promise;
+    if (fail) throw new ApiError('http', { status: 503 });
+    return timelinePage(params.bucket === 'day' ? [timelineBucket(start, after(72 * 3600))]
+      : Array.from({ length: 49 }, (_, index) => timelineBucket(after(index * 3600), after((index + 1) * 3600))), { ...bounds, bucket: params.bucket });
   });
   await dom.view.apply(selection()); click(dom, 'timeline-toggle'); await flush();
   const plot = dom.get('timeline-chart'), current = () => plot.children.find(node => node.getAttribute('aria-selected') === 'true');
-  const document = dom.get('timeline-panel').ownerDocument, second = '2026-10-17T00:00:00.000000';
-  for (const [index, elsewhere] of ['', 'timeline-day', 'timeline-toggle', 'timeline-choice'].entries()) {
-    (elsewhere === 'timeline-choice' ? dom.get(elsewhere) : current()).focus(); const { bucketStart } = current().dataset;
-    from = `${second}${index + 2}Z`; wait = deferred();
-    const refresh = dom.view.refresh(); await flush();
-    assert.ok(document.activeElement === dom.get('timeline-toggle'));
-    // Also when the reader is back on the button by then.
-    if (elsewhere && elsewhere !== 'timeline-choice') { dom.get('timeline-toggle').dispatchEvent(new Event('blur')); dom.get(elsewhere).focus(); }
-    wait.resolve(); await refresh;
-    assert.ok(document.activeElement === (elsewhere ? dom.get(elsewhere) : current()), elsewhere);
-    assert.equal(current().dataset.bucketStart, bucketStart);
+  const pressed = () => ['day', 'hour'].map(key => dom.get(`timeline-${key}`).getAttribute('aria-pressed'));
+  for (const place of ['bucket', 'timeline-choice', 'timeline-day', 'timeline-toggle']) {
+    const at = () => place === 'bucket' ? current() : dom.get(place);
+    at().focus(); const held = dom.document.activeElement, bars = [...plot.children]; assert.equal(bars.length, 49);
+    to = long; wait = deferred(); const refresh = dom.view.refresh(); await flush();
+    assert.equal(dom.calls.at(-1).params.bucket, 'day', 'only the chart by day is still missing');
+    assert.deepEqual([plot.children.length, pressed()], [49, ['false', 'true']]);
+    assert.ok(bars.every((bar, index) => plot.children[index] === bar) && dom.document.activeElement === held, place);
+    wait.resolve(); wait = null; await refresh;
+    assert.deepEqual([plot.children.length, pressed()], [1, ['true', 'false']]);
+    assert.ok(dom.document.activeElement === at(), place);
+    to = short; await dom.view.refresh();
   }
+  // The chart by hour does not outlive a failed read of the days.
+  to = long; fail = true; await dom.view.refresh();
+  assert.deepEqual([plot.children.length, pressed()], [0, ['true', 'false']]);
 });
 
 test('a timeline deadline retains only its current cohort and exposes a safe timeout without accepting late data',async t=>{
@@ -647,20 +780,19 @@ test('the timeline opens between the Executions toolbar and its table', () => {
   assert.doesNotMatch(html, /class="panel timeline-panel"/);
 });
 
-test('rolling refresh with moved bounds clears old timeline counts inside a reserved panel whose data-table row stays put', async t => {
-  const dom = overviewDOM(), metadata = timelineMetadata(), timeline = deferred(), nextFrom = '2026-10-17T00:00:00.0000002Z';
-  let moved = false;
+test('another status clears the timeline inside a reserved panel whose data-table row stays put', async t => {
+  const dom = overviewDOM(), metadata = timelineMetadata(), timeline = deferred();
+  let changed = false;
   const view = mountOverview(dom.root, { metadata, appBase: '/app/', api: { async get(resource) {
-    if (resource === 'executions') return overviewPage(moved ? { from: nextFrom } : {});
-    if (resource === 'metrics/summary') return timelineSummary(moved ? { from: nextFrom } : {});
-    return moved ? timeline.promise : timelinePage();
+    if (resource === 'executions') return overviewPage();
+    return resource === 'metrics/summary' ? timelineSummary() : changed ? timeline.promise : timelinePage();
   } } });
   t.after(view.dispose);
   await view.apply(defaultSelection(metadata)); clickNode(dom.get('timeline-toggle')); await flush();
   const panel = dom.get('timeline-panel'), values = dom.get('timeline-values');
   panel.layoutHeight = 299.2;
-  moved = true; const refresh = view.refresh(); await flush();
-  assert.equal(dom.get('timeline-chart').children.length, 0, 'Counts from the previous bounds are not shown as current');
+  changed = true; const applied = view.apply({ ...defaultSelection(metadata), status: [2] }); await flush();
+  assert.equal(dom.get('timeline-chart').children.length, 0, 'the chart counts the statuses of the other selection');
   assert.equal(dom.get('timeline-selected').textContent, '');
   assert.equal(panel.style.minHeight, '300px');
   assert.equal(panel.getAttribute('data-loading'), '');
@@ -668,7 +800,7 @@ test('rolling refresh with moved bounds clears old timeline counts inside a rese
   const choiceBox = dom.get('timeline-choice').parentElement;
   assert.equal(dom.get('timeline-choice').children.length, 0);
   assert.equal(choiceBox.style.minWidth, 'min(800px, 100%)', 'Emptied bucket options keep their former width, capped by the line');
-  timeline.resolve(timelinePage(undefined, { from: nextFrom })); await refresh;
+  timeline.resolve(timelinePage(undefined, { selected_statuses: [2] })); await applied;
   assert.equal(panel.style.minHeight, '');
   assert.equal(choiceBox.style.minWidth, '');
   assert.equal(panel.getAttribute('data-loading'), null);

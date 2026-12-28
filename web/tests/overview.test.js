@@ -696,10 +696,11 @@ test('expired deeper refresh clears stale rows before its single new-cohort fall
   assert.equal(lists, 4, 'the expired cursor starts one fallback read');
   assert.equal(states.at(-1).pageNumber, 1);
   assert.equal(states.at(-1).page, null);
-  assert.equal(states.at(-1).summary, null);
+  assert.equal(states.at(-1).summaryStale, true, 'the counts wait for the new ones');
   fallback.reject(new ApiError('http', { status: 503 }));
   await refreshing;
   assert.equal(lists, 4);
+  assert.equal(states.at(-1).summary, null, 'and go with rows that could not be read');
   assert.equal(states.at(-1).pageStale, false);
   assert.equal(states.at(-1).phase, 'list-error');
   owner.dispose();
