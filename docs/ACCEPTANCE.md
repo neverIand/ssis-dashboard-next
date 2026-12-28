@@ -19,26 +19,77 @@ No browser procedure closes the SQL/WSGI/network distinction; the [workload prot
 
 ## Next office run
 
-Previously reported office environment (9 December 2026): Windows 11 Enterprise 25H2, Python 3.14, Chrome 158 and Edge 158, SQL Server 2022 (Windows build 20348) and SQL Server 2016 (works; support not required), a catalog with executions from 1 January 2026 to the current day, and the backend versions pinned in `constraints.txt` (applied by `requirements.txt`). Observed results are listed under [browser gates](PROGRESS.md#browser-gates). On 11 December the configured connection reached SQL Server 2016 (`13.0.6500.1`, compatibility level 130). The office test server will be upgraded to match the local instance (SQL Server 2022, compatibility level 160), so the SQL changes get no separate compatibility-level-130 check (the user, 11 December 2026).
+For version 0.8.2 or later. The last office runs, on [10 December](#office-browser-run-10-december-2026) and [11 December](#office-follow-up-11-december-2026), used 0.6.8; nothing below under **New since then** has a recorded office check yet. What passed then, or locally since, is no longer listed; repeat it only where the browser or a changed screen gives a reason. Record results with the [evidence template](#evidence-template) and bring back counts and timings, not names or error texts.
 
-The [10 December office run](#office-browser-run-10-december-2026) and [11 December follow-up](#office-follow-up-11-december-2026) record the observed subcases. Repeat the open subcases when their required conditions are available.
+The environment at that time: Windows 11 Enterprise 25H2, Chrome and Edge 158, CPython 3.14.10, ODBC Driver 17, an administrator connection to SQL Server 2016 (`13.0.6500.1`, compatibility level 130), and 135 executions with recorded steps since 1 January 2026. The user plans to move that server to SQL Server 2022 at level 160 (11 December).
 
-These checks follow the Phase 5 close-out and do not block it (the user, 11 December 2026).
+### 1. Update and start
 
-1. **Before starting a preview:** use `LIVE_UPDATES_ENABLED` in the office configuration. Either old name (`CHANGE_DETECTION_ENABLED` or `CHANGE_STREAM_ENABLED`) stops startup. Record the serving backend revision, the SQL visibility scope, and the Python executable path, architecture, pip and `pyodbc` versions. If the browser or build changes, record the full Edge version (`edge://version`; the office policy requires the latest Edge), Windows version, profile management, application prefix and API capabilities again. Choose a creation range with at least two pages.
-2. **Windows 11 walkthrough follow-ups:** repeat the managed-browser failures when the browser or candidate changes. The [11 December follow-up](#office-follow-up-11-december-2026) covers prefix startup and deep links, green Polling with live updates disabled, a controlled denial and native cursor expiry. The 10 December run covered the title row, Live and fallback colours, narrow dropdown, summary layout and focus through a History poll. Use [BROWSER-01](#browser-01-target-environment) and the [screen checks](#screen-checks).
-3. **Real tab switches:** finish [VIS-01](#vis-01-idle-hide-and-return) with manual Refresh against a pending return timer. With live updates enabled, check a `resync` before an overdue cycle, a newer position and the calibration deadline. Also open with live updates: a join heard before the joining window's read begins or after it completes, and returns after a slow read or during backoff. For [VIS-02](#vis-02-hide-and-return-during-work), the switch during initial startup remains open. The running-detail branch of [VIS-03](#vis-03-pause-and-nonretryable-stopping) remains open. Each normal detail cycle is the base read, then the active section.
-4. **A long-running execution:** current-page change highlight (O10), elapsed/typical duration and expected end with estimates enabled, a later Overview page (R-01), and a natural status change during a read (N-01, NOT RUN unless observed). When it ends, check the open detail's refresh and focus: a focused Pause hands focus to Refresh. Do not start a shared package to obtain it.
-5. **Retained-document return:** [CACHE-01](#cache-01-retained-document-return).
-6. **Accessibility:** check reduced motion on the VDI when practical and hear the N-10 status and refresh-progress announcements on a real screen reader. High contrast was previously tried in the office.
-7. **SQL performance pass screens** ([status](PROGRESS.md#current-status)):
-   - first-page and 50-row continuation timings, SQL reads and compilation under real reader identities, starting with the [office administrator sample](#office-administrator-sql-sample-11-december-2026) for comparison;
-   - first and continuation pages of the warning and error sorts over a narrow, a wide and a months-old range (with many newer executions, as the threshold counts them too), with the per-grant and a role-based reader, cold and warm;
-   - detail counts for both readers on an empty, a denied and a large execution;
-   - exact and multi-package pattern History under real reader identities, including a continuation where available. Keep the driver phases and the SQL execution and compilation diagnostics used in the administrator sample.
-   - on a later visit to the upgraded server, the hinted page counts' plans and reads as the catalog grows ([plan reuse](#earlier-results)).
+1. Close or reload the pages opened before the update. Update the checkout, run `python -m pip install -r requirements.txt` (click changed) and [build the browser assets](installation.md#build-the-browser-assets) or copy a finished build.
+2. The configuration needs no change since 0.6.8. `runserver.py` now refuses a `SERVER_HOST` that is not a loopback address; without one it uses `127.0.0.1`.
+3. Start it and check that the header shows the new version and the status says **Live** (**Polling** with `LIVE_UPDATES_ENABLED` off).
+4. Note the browser version and, if the server was upgraded, its version and the compatibility level of SSISDB.
 
-     The [11 December follow-up](#office-follow-up-11-december-2026) records the compatibility level and synchronous automatic statistics settings used by the [plan reuse study](#earlier-results). Refresh those settings if the source or configuration changes. Record first-page latency and reads for a real reader.
+### 2. Queries in SSMS
+
+All read only. The first two take one run each; the third is for the moment a page is slow.
+
+**Message type of errors.** **Show errors** finds the errors of a step by message type 120. No rows: that holds in the office too, and the list of all errors can be made faster for accounts without administrator rights. Any row: bring it back, as **Show errors** would miss those errors.
+
+```sql
+SELECT event_name, message_type, COUNT_BIG(*) AS events
+FROM SSISDB.catalog.event_messages
+WHERE event_name = N'OnError' AND message_type <> 120
+GROUP BY event_name, message_type;
+```
+
+**Executions worth opening in the Tree tab**, largest first. `third_iteration` above 0 means a loop with at least three iterations, which shows the dial; `event_handlers` above 0 means steps recorded in an event handler. Neither exists in the local SSISDB. On the production server, `steps` also answers whether an execution comes near the tab's limit of 2,000 rows; the test server's largest had 363.
+
+```sql
+SELECT TOP (20) s.execution_id, e.status, COUNT_BIG(*) AS steps,
+       SUM(CASE WHEN s.execution_path LIKE N'%[[]3]%' THEN 1 ELSE 0 END) AS third_iteration,
+       SUM(CASE WHEN s.execution_path LIKE N'%.EventHandlers[[]%' THEN 1 ELSE 0 END) AS event_handlers
+FROM SSISDB.catalog.executable_statistics AS s
+JOIN SSISDB.catalog.executions AS e ON e.execution_id = s.execution_id
+GROUP BY s.execution_id, e.status
+ORDER BY steps DESC;
+```
+
+**Slow Parameters page.** If the page takes noticeably longer than usual, run the query under [plan age](#plan-age-of-a-slow-parameters-page) right away and keep its result.
+
+### 3. New since then
+
+Open one failed execution with a loop, one that calls other packages, and one that succeeded.
+
+| Screen | Try | Expected |
+| --- | --- | --- |
+| Overview | Leave it open through several refreshes, then press each count box | Counts and timeline stay on view and change in place, no flash and no "–"; another status empties the table and the chart until theirs arrive |
+| Overview | Press column headers, change the page | The order covers the whole result; first and later pages stay quick, sorted by duration, warnings or errors as well |
+| Timeline | Ranges of one day, two days and a month; **Day** and **Hour** | Opens by hour for up to two days, by day for more; failures stand at the bottom of a bar and can be seen |
+| Custom range | Two dates without times, then open it again | Reopens as those dates |
+| Tree | The failed execution, then the one that calls packages | A box for each package, joined to the step that calls it; the results are right; **Failed iterations only** leads to the failures |
+| Tree, dial | A loop with three iterations or more: drag, wheel, arrows, failure buttons, keyboard | Opens at the first failed iteration, else at the newest; easy to handle on the VDI |
+| Tree, **Show errors** | A failed step, and a step in a loop | Events opens with the errors of that step only, as many as SSMS has for it |
+| Tree, **Package file** | The `.dtsx` of a package that ran, if possible one last saved by SQL Server 2014, and one with an "any of" constraint, beside Visual Studio | Same steps, places and constraints as in the designer; results of this execution on the steps; the file is not sent anywhere |
+| Tree, size | The largest execution from the query | Opens and closes without a noticeable wait; **Expand view** fills the window, Escape leaves it |
+| Parameters | Custom filter by scope and type, order by name and type | Only the chosen ones, over all pages |
+| Events | **Search** with an unchanged or empty field | Nothing is read again |
+| History | Failed runs in the list and the chart | Red in both, with a mark at the bottom of the chart |
+| Text and layout | Look at each page once at the usual zoom | Nothing cut off or overlapping, no unclear wording |
+
+### 4. Only if an execution is running
+
+Do not start a shared package for this. The Overview marks the changed row (O10) on page one and on a later page (R-01), and shows elapsed and typical time when estimates are on. In the open execution, the Tree tab gains steps without losing the selection, **Pause** holds through a hidden tab ([VIS-03](#vis-03-pause-and-nonretryable-stopping)), and when it ends the page refreshes once, says **Ended** and hands the focus of **Pause** to **Refresh**. A status that changes during a read (N-01) counts only if it was observed.
+
+### 5. Needs another account or more time
+
+- **An account without administrator rights:** the first and next page of the Overview, History, Parameters and the Tree tab, their times, and that it sees only its own folders ([C8.3](#environment-gates)). This is the case that most SQL changes since 0.6.8 were made for.
+- **After the server upgrade:** the times of the Overview and History again, and the plans and reads of the page counts as the catalog grows ([plan reuse](#earlier-results)).
+- **SQL detail for comparison with the [administrator sample](#office-administrator-sql-sample-11-december-2026):** another warm sample of pattern History, and a History continuation, with their SQL execution and compilation times.
+- **Tab switches not yet seen in a browser** ([VIS-01](#vis-01-idle-hide-and-return)): manual Refresh while a return's read is still waiting for its time, a return during a failure's backoff or after a slow read, and a second window that joins the stream while its own first read runs. The other cases passed on 10–11 December in the office and on 24 December in headless Chrome.
+- **A real screen reader:** the status line and the progress of a refresh (N-10), and the sortable headers.
+
+A page restored from the back/forward cache ([CACHE-01](#cache-01-retained-document-return)) is not on the list: Chrome and Edge keep no page with `no-store`, so it cannot occur there today.
 
 ## Browser procedures
 

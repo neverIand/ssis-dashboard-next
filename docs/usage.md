@@ -176,4 +176,4 @@ Legacy history bookmarks convert to `/app/history` in LIKE mode, keeping `%`, `_
 
 ## Remaining checks
 
-Real-browser checks (hidden-tab return, the reload of a page kept in the back/forward cache, the corporate browsers) are in [the next office run](ACCEPTANCE.md#next-office-run), with their status in [progress](PROGRESS.md#browser-gates). Deployed, reader, browser and cutover acceptance remain gated, and none of this permits retiring the legacy pages.
+The checks still open on the office machine are in [the next office run](ACCEPTANCE.md#next-office-run), with their status in [progress](PROGRESS.md#browser-gates). Deployed, reader, browser and cutover acceptance remain gated, and none of this permits retiring the legacy pages.
