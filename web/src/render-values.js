@@ -202,7 +202,7 @@ function mountValueTable(root, { metadata, actions }, resource) {
       row.value.hidden = item.redacted || item.value === null || clipped === null && !item.truncated;
       if (row.value.hidden) row.value.open = false;
       row.truncated.hidden = !item.truncated;
-      text(row.truncated, item.truncated ? `Truncated to ${metadata.limits.max_text_characters} characters.` : '');
+      text(row.truncated, item.truncated ? `First ${display.count(metadata.limits.max_text_characters)} characters.` : '');
       return row;
     }
     return {
@@ -240,7 +240,7 @@ function mountValueTable(root, { metadata, actions }, resource) {
       availability() {
         if (!parameter) get('policy').hidden = !enabled || metadata.capabilities.override_values;
       },
-      pageInfo: (page, state) => `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} ${resource}`
+      pageInfo: (page, state) => `Page ${display.count(state.pageNumber)} · ${display.quantity(page.data.length, resource.slice(0, -1))}`
     };
   });
 }

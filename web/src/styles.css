@@ -349,7 +349,8 @@ main {
   container-type: inline-size;
 }
 .page-heading > :is(.scope-heading, .detail-heading) { display: contents; }
-.page-heading > * > :is(.scope-path, .detail-breadcrumb) { grid-column: 1 / -1; }
+/* A long name in them takes no width from the columns of the title row. */
+.page-heading > * > :is(.scope-path, .detail-breadcrumb) { grid-column: 1 / -1; contain: inline-size; }
 .page-heading:has(> :is(.scope-heading, .detail-heading)) > .section-actions { grid-row: 2; grid-column: 2; }
 .page-heading > .section-actions {
   display: grid;
@@ -436,8 +437,8 @@ main {
 .table-toolbar > label, .table-toolbar > button, .pagination { flex: 0 0 auto; }
 .toolbar-meta { display: flex; align-items: center; flex: 1 1 12rem; gap: 0.4rem; min-width: 5rem; overflow: hidden; }
 .toolbar-meta > .inline-status { flex: 0 1 auto; margin: 0; }
-/* What is said of a package file, and that recorded rows are missing, is read in full. */
-.toolbar-meta > :is([data-file-status], [data-missing]) { white-space: normal; overflow-wrap: anywhere; }
+/* What is said of a package file, that a refresh failed and that recorded rows are missing is read in full. */
+.toolbar-meta > :is([data-file-status], [data-whole]) { white-space: normal; overflow-wrap: anywhere; }
 /* An error stated in full in the toolbar gets its own full-width line instead of squeezing the controls. */
 .table-toolbar:has(> .toolbar-meta > .inline-status[data-error]) { flex-wrap: wrap; }
 .toolbar-meta:has(> .inline-status[data-error]) { order: 1; flex-basis: 100%; overflow: visible; }
@@ -562,6 +563,7 @@ main {
 .suggestions ul { list-style: none; margin: 0; padding: 0; max-height: 15rem; overflow-y: auto; }
 .suggestions li, .suggestions p { padding: 0.35rem 0.5rem; margin: 0; }
 .suggestions p:empty { display: none; }
+.suggestions .inline-status { white-space: normal; overflow-wrap: anywhere; }
 
 /* ---- Overview summary ---- */
 
@@ -645,6 +647,10 @@ main {
   color: var(--sd-secondary);
 }
 .empty-state[data-error] { color: var(--sd-error); }
+[data-sticky-table] td.empty-state {
+  white-space: normal; overflow-wrap: anywhere;
+  & > div { position: sticky; inset-inline-start: 0.6rem; max-width: calc(100% - var(--sd-hidden-width, 0px)); }
+}
 
 .cell-detail {
   display: block;
@@ -1000,6 +1006,8 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 /* A replacement read clears the chart rows; keep the data-table row where it was. */
 .timeline-panel[data-loading]:not([hidden]) { display: flex; flex-direction: column; }
 .timeline-panel[data-loading] > details { margin-top: auto; }
+/* Interval reads like the label of the list beside it. */
+.timeline-panel .filter-presets > span { color: var(--sd-secondary); font-size: var(--sd-font-xs); font-weight: 600; }
 .timeline-choice { min-width: 5rem; max-width: 28rem; flex: 1 1 auto; }
 .timeline-choice select { width: 100%; }
 .timeline-panel .toolbar-meta { flex: 0 1 12rem; }
@@ -1102,6 +1110,12 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   .scope-trigger { max-width: 100%; }
   [data-status-choices] { grid-template-columns: minmax(0, 1fr); }
   .detail-title h1 { flex-basis: 100%; }
+  /* The date stands above the time or the execution number. The selected values always take two lines, with the button
+     below them, so that the page does not move with the selection. */
+  .chart-frame { grid-template-rows: 11rem auto; }
+  .chart-x-axis { height: auto; min-height: 1.4rem; & span { white-space: pre-line; } }
+  .chart-selection { min-height: 3rem; white-space: normal; }
+  .chart-selection-row { flex-wrap: wrap; & > .chart-selection { flex-basis: 100%; } }
   .history-choices { grid-template-columns: minmax(0, 1fr); }
   .parameter-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   main { padding: 1rem; }

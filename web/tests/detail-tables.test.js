@@ -58,7 +58,7 @@ for (const [section, key, start] of [['executables', 'started_at', 'asc'], ['chi
   });
 }
 
-for (const [section, counted] of [['executables', 'executables'], ['children', 'calls'], ['events', 'events']]) {
+for (const [section, counted] of [['executables', 'executable'], ['children', 'call'], ['events', 'event']]) {
   test(`${section}: the row count has a note only where recording is off or its coverage unknown`, async t => {
     let availability = 'available', rows = 1;
     const run = mount(t, section, { get(resource, options) {
@@ -66,12 +66,14 @@ for (const [section, counted] of [['executables', 'executables'], ['children', '
       return resource.endsWith(`/${section}`) ? { ...page, data: page.data.slice(0, rows), meta: { ...page.meta, availability } } : page;
     } });
     await settle();
-    const says = () => run.get(`${section}-status`).textContent;
+    // What is only announced, as the table shows it, comes last.
+    const says = () => run.get(`${section}-status`).textContent, told = () => run.get(`${section}-status`).children.map(node => node.textContent);
     assert.equal(says(), `Page 1 · 1 ${counted}`);
     for (const [next, count, note] of [['unknown', 0, ' · Some may not be recorded'], ['not-recorded', 0, ' · Not recorded'], ['available', 1, '']]) {
       availability = next; rows = count;
       run.get('detail-refresh').dispatchEvent(new Event('click')); await settle();
-      assert.equal(says(), `Page 1 · ${count} ${counted}${note}`);
+      assert.equal(says(), `Page 1 · ${count} ${counted}${count === 1 ? '' : 's'}${note}`);
+      assert.deepEqual(told(), note ? [note] : [], 'an empty first page says it where the rows would be');
     }
   });
 }

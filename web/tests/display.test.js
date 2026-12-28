@@ -163,3 +163,8 @@ test('whole-second table times drop ".000"; any nonzero fraction keeps it', () =
   assert.equal(display.tableTimestamp('2026-10-18T23:05:00.0000001Z', start), '00:05:00.000');
   assert.equal(display.tableTimestamp('2026-10-18T23:05:00.1230000Z', start), '00:05:00.123');
 });
+
+test('a count takes its noun in the singular only for one', () => {
+  assert.deepEqual([0, 1, 2, 1200].map(value => display.quantity(value, 'row')), ['0 rows', '1 row', '2 rows', '1,200 rows']);
+  assert.equal(display.quantity(2, 'match', 'matches'), '2 matches');
+});

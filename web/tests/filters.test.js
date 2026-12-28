@@ -325,7 +325,7 @@ test('switching Include time keeps each bound that the new form can show, exact 
   const dates = '?' + new URLSearchParams({ from: '2026-10-14T23:00:00Z', to: '2026-10-16T23:00:00Z' });
   const dom = setup(t, dates);
   dom.open('created'); dom.edit('#to', '2026-10-16T23:00:00'); include(dom, true); dom.click('[data-use-range]');
-  assert.match(dom.get('[data-time-notice]').textContent, /valid RFC 3339/);
+  assert.match(dom.get('[data-time-notice]').textContent, /valid time with Z or an offset/);
   assert.equal(dom.get('#to').value, '2026-10-16T23:00:00');
   // A valid exact timestamp stays as entered, fractional digits included, and shows in each form that has it.
   dom.click('[data-cancel-range]'); dom.open('created');
@@ -395,7 +395,7 @@ test('invalid exact text on one bound remains invalid after editing the other ca
   const dom = setup(t, '?' + new URLSearchParams({ from: '2026-10-17T00:00:00Z', to: '2026-10-18T00:00:00Z' }));
   dom.open('created'); dom.edit('#from', 'invalid'); dom.edit('#to-date', '2026-10-19');
   dom.click('[data-use-range]');
-  assert.match(dom.get('[data-time-notice]').textContent, /valid RFC 3339/);
+  assert.match(dom.get('[data-time-notice]').textContent, /valid time with Z or an offset/);
   assert.equal(dom.get('#from').value, 'invalid');
 });
 
@@ -841,6 +841,26 @@ test('an empty custom range reports the concise error and never applies it', t =
   assert.equal(dom.get('[data-time-notice]').textContent, 'Choose at least one date.');
   assert.equal(dom.applied.length, 1);
   assert.equal(dom.get('[data-created-preset="custom"]').getAttribute('aria-pressed'), 'true');
+});
+
+test('dates in the wrong order are named as such, and so is a period that is empty or too long', t => {
+  const dom = mount(t, 24, 744), notice = dom.get('[data-time-notice]');
+  const edit = (selector, value) => { dom.get(selector).value = value; dom.get(selector).dispatchEvent(new Event('input')); };
+  const use = () => { dom.get('[data-use-range]').click(); return notice.textContent; };
+  dom.get('[data-open-filter="created"]').click(); dom.get('[data-created-preset="custom"]').click();
+  edit('#from-date', '2026-10-17'); edit('#to-date', '2026-10-01');
+  assert.equal(use(), 'Choose an end date on or after the start date.');
+  edit('#from-date', '2026-08-01');
+  assert.equal(use(), 'The period can be at most 744 hours.');
+  edit('#from', '2026-10-17T00:00:00Z'); edit('#to', '2026-10-17T00:00:00Z');
+  assert.equal(use(), 'The end must be after the start.');
+  assert.equal(dom.applied.length, 1);
+  const hourly = mount(t, 1, 1);
+  hourly.get('[data-open-filter="created"]').click(); hourly.get('[data-created-preset="custom"]').click();
+  hourly.get('#from-date').value = '2026-10-17'; hourly.get('#from-date').dispatchEvent(new Event('input'));
+  hourly.get('#to-date').value = '2026-10-17'; hourly.get('#to-date').dispatchEvent(new Event('input'));
+  hourly.get('[data-use-range]').click();
+  assert.equal(hourly.get('[data-time-notice]').textContent, 'The period can be at most 1 hour.');
 });
 
 test('the capped 180-day preset leaves the flow while the remaining presets keep their order', async t => {

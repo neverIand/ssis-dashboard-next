@@ -1,6 +1,6 @@
 import { transient } from './api.js';
 import { drawIcon, mountFrame } from './diagram-frame.js';
-import { createDisplay } from './display.js';
+import { createDisplay, warningSign } from './display.js';
 import { mountErrorsButton } from './errors-button.js';
 import { mountDial } from './iteration-dial.js';
 import { mountParts } from './mount-parts.js';
@@ -72,7 +72,7 @@ export function mountPackageFile(root, { metadata, actions }) {
     };
     const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };
     const sizeOfText = () => window.getComputedStyle(scroll).fontSize;
-    const count = (value, one, many) => `${display.count(value)} ${value === 1 ? one : many}`;
+    const count = display.quantity;
     const records = new Map(), levels = new Map();   // the nodes of each step, and of the lines within each open container
     // The recorded side: the execution's data, its tree, the call of this package on view (`callKey` is the one wanted, by
     // default the first on view: it may be missing while package starts are read), the iteration each loop shows (`chosen`,
@@ -483,7 +483,8 @@ export function mountPackageFile(root, { metadata, actions }) {
         crowded && `${count(crowded, 'condition', 'conditions')} partly covered, select the step it leads to`,
         rough && 'too many conditions to keep them apart, select the step one leads to']
         .filter(Boolean).join(' · ') : '';
-      text(status, incoming ? `Reading ${incoming}…` : problem && model ? `⚠ ${problem} Previous file shown. ${notes}` : problem || notes);
+      text(status, incoming ? `Reading ${incoming}…`
+        : problem && model ? `${warningSign} ${problem} Previous file shown. ${notes}` : problem || notes);
       status.title = status.textContent;
       if (problem && !incoming) status.dataset.error = ''; else delete status.dataset.error;
     }

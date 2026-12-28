@@ -1,11 +1,11 @@
-import { createDisplay, errorLabel, formatCode, formatId, inProgress, overrun, refreshStatus } from './display.js';
+import { createDisplay, errorLabel, formatCode, formatId, inProgress, overrun, refreshStatus, warningSign } from './display.js';
 import { executionHref } from './detail-navigation.js';
 import { createOverview } from './overview.js';
 import { SelectionError, selectionSearch } from './selection.js';
 import { mountTimeline } from './render-timeline.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { readRefreshPause, saveRefreshPause } from './refresh-pause.js';
-import { breakableText, dotStatus, inlineStatus, modified, pollingButton } from './ui.js';
+import { breakableText, dotStatus, inlineStatus, messageRow, modified, pollingButton, statusText } from './ui.js';
 import { mountTableViewport } from './table-viewport.js';
 import { holdColumnWidths } from './column-widths.js';
 import { mountParts, requireNodes } from './mount-parts.js';
@@ -119,12 +119,7 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
 
   function empty(message, failed = false) {
     rows.clear();
-    const row = element('tr');
-    const cell = element('td', message, 'empty-state');
-    cell.colSpan = 9;
-    if (failed) cell.dataset.error = '';
-    row.append(cell);
-    body.replaceChildren(row);
+    body.replaceChildren(messageRow(document, message, 9, failed));
   }
 
   function renderRows(page, pageNumber, selection, refreshed = false) {
@@ -206,7 +201,7 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
           'cell-detail');
           if (estimate) {
             detail.dataset.estimate = overrun(item) ? 'over' : 'within';
-            detail.title = `Typical: mean of ${display.count(estimate.sample_count)} earlier successful runs`
+            detail.title = `Typical: mean of ${display.quantity(estimate.sample_count, 'earlier successful run')}`
               + ` · expected end ${display.timestamp(estimate.ended_at)}`;
           }
           duration.append(detail);
@@ -219,7 +214,7 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
           { appBase, origin: window.location.origin, metadata,
             section: metadata.capabilities.events ? { tab: 'events', kind } : null });
         if (link.getAttribute('href') !== target) link.setAttribute('href', target);
-        link.setAttribute('aria-label', `${display.count(count)} ${kind} for execution ${item.execution_id}`);
+        link.setAttribute('aria-label', `${display.quantity(count, kind.slice(0, -1))} for execution ${item.execution_id}`);
       }
       warnings.dataset.level = item.warning_count > 0 ? 'warning' : 'quiet';
       errors.dataset.level = item.error_count > 0 ? 'error' : 'quiet';
@@ -275,34 +270,34 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
       widths.after(false);
     }
     renderedPage = page;
-    const pageDetails = page ? `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} rows` : '';
+    const pageDetails = page ? `Page ${display.count(state.pageNumber)} · ${display.quantity(page.data.length, 'row')}` : '';
     // Each read starts without one, so a failed summary stays named while the timeline is read after it.
     const error = errorLabel(state.error);
-    const previousResults = error && state.pageStale ? 'Previous results shown.' : '';
-    const previousCounts = state.summaryStale ? 'Previous counts shown.' : '';
+    const kept = [error && state.pageStale && (state.page.data.length ? 'rows' : 'page'), state.summaryStale && 'counts'].filter(Boolean);
+    const older = kept.length ? `Previous ${kept.join(' and ')} shown.` : '';
     const pageTime = page ? display.timestamp(page.meta.generated_at) : '';
     const observed = pageTime ? `Observed ${pageTime}` : '';
     const failed = error ? `${state.errorPart ?? 'Executions'} unavailable` : '';
-    listStatus.title = [observed, error, previousCounts].filter(Boolean).join(' · ');
-    // A failure is named briefly beside the controls: its message and request ID are in the title and, without a page, in
-    // the table. A page without rows says so there, so then the status states it in full and wraps.
+    listStatus.title = [observed, error, older].filter(Boolean).join(' · ');
+    // Above rows a failure is named briefly beside the controls, with its message and request ID in the title. Without a page
+    // the table says that the list loads or failed. A page without rows says so there, so then the status states the failure
+    // in full.
     const inFull = error !== '' && page?.data.length === 0;
-    listStatus.textContent = error && !inFull
-      ? [`⚠ ${failed}.`, previousResults, previousCounts, pageDetails].filter(Boolean).join(' ')
-      : error ? [error, previousCounts, pageDetails].filter(Boolean).join(' ')
-      : state.pageStale ? pageDetails
-      : state.phase === 'loading-list' ? 'Loading executions…' : pageDetails || 'No selection';
+    const line = error ? [`${warningSign} ${failed}.`, inFull && error, older, pageDetails].filter(Boolean).join(' ')
+      : state.phase === 'loading-list' && !state.pageStale ? 'Loading executions…' : pageDetails;
+    statusText(listStatus, page ? line : '', page ? '' : line);
+    if (error && page) listStatus.dataset.whole = ''; else delete listStatus.dataset.whole;
     if (inFull) listStatus.dataset.error = ''; else delete listStatus.dataset.error;
     const countsTime = state.summaryStale && state.summary ? display.timestamp(state.summary.meta.generated_at) : '';
     const chartError = state.timeline.open && state.timeline.error ? errorLabel(state.timeline.error) : '';
     const details = [observed, countsTime && countsTime !== pageTime ? `Counts observed ${countsTime}` : '',
-      failed, error, chartError && 'Timeline unavailable', chartError, previousResults, previousCounts];
+      failed, error, chartError && 'Timeline unavailable', chartError, older];
     const refreshState = refreshStatus(state.poll);
     // With a page shown, a dot and the refresh state; the times, what failed and the state's detail are in the title.
     // While a new selection's first page loads the state stays too, so the label does not blink out and back.
     if (page) dotStatus(pollStatus, refreshState, [...details, refreshState.detail]);
     else if (state.selection && !failed) dotStatus(pollStatus, refreshState, ['Loading executions', refreshState.detail]);
-    else inlineStatus(pollStatus, failed ? `⚠ ${failed}` : 'No selection',
+    else inlineStatus(pollStatus, failed ? `${warningSign} ${failed}` : '',
       [...details, state.selection && !unreadable ? refreshState.detail : ''].filter(Boolean).join(' · '));
     tipWindow.textContent = page
       ? ` Window: ${display.timestamp(page.meta.from)} → ${display.timestamp(page.meta.to)} (end exclusive).` : '';
@@ -338,7 +333,8 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
       .reduce((total,item) => total + item.count, 0) ?? 0;
     otherNote.hidden = unknownCount === 0;
     otherNote.textContent = unknownCount
-      ? `Other includes ${display.count(unknownCount)} executions with unknown status codes; its filter selects supported statuses.` : '';
+      ? `Other includes ${display.quantity(unknownCount, 'execution')} with unknown status codes; `
+        + 'its filter selects supported statuses.' : '';
     // The Other card names its parts from the summary already loaded.
     const otherParts = state.summary ? state.summary.data.by_status.filter(item => !carded.includes(item.code) && item.count > 0)
       .map(item => `${formatCode(metadata.execution_statuses.find(status => status.code === item.code)
@@ -346,7 +342,7 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
     cardLinks.other.title = (otherParts.length ? `Other: ${otherParts.join(', ')}. ` : '')
       + 'Filter selects ' + metadata.execution_statuses.filter(item =>
       statusSets.other.includes(item.code)).map(formatCode).join(', ')
-      + (unknownCount ? `. Counts include ${display.count(unknownCount)} unknown codes, which the API cannot filter.` : '');
+      + (unknownCount ? `. Counts include ${display.quantity(unknownCount, 'unknown code')}, which the API cannot filter.` : '');
     if (values && otherParts.length) cardLinks.other.setAttribute('aria-label',
       `${display.count(values.other)} Other: ${otherParts.join(', ')}`);
     else cardLinks.other.removeAttribute('aria-label');

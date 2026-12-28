@@ -32,7 +32,7 @@ function daysBeforeYear(year) {
 export function timestampTicks(value) {
   const match = typeof value === 'string'
     && /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,7}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
-  const fail = () => invalid('Use valid RFC 3339 times with Z or an explicit offset, and up to 7 fractional digits.');
+  const fail = () => invalid('Enter a valid time with Z or an offset, such as 2026-12-27T22:00:00Z. Up to 7 fractional digits.');
   if (!match || match[8] === '-00:00') fail();
   const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number);
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
@@ -82,8 +82,9 @@ export function validateSelection(value, metadata) {
   const to = result.to === null ? null : timestampTicks(result.to);
   if (from !== null && to !== null) {
     const span = to - from;
-    if (span <= 0n || span > BigInt(metadata.limits.max_range_hours) * 3600n * ticksPerSecond) {
-      invalid(`The period must be positive and no longer than ${metadata.limits.max_range_hours} hours.`);
+    if (span <= 0n) invalid('The end must be after the start.');
+    if (span > BigInt(metadata.limits.max_range_hours) * 3600n * ticksPerSecond) {
+      invalid(`The period can be at most ${metadata.limits.max_range_hours} ${metadata.limits.max_range_hours === 1 ? 'hour' : 'hours'}.`);
     }
   }
   // Preserve the supplied offset and all fractional digits; ticks are for validation only.

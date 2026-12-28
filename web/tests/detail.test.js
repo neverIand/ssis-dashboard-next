@@ -99,7 +99,7 @@ test('hidden and absent return the same empty unavailable state, then explicit r
       } }, publish: state => states.push(state) });
     await loader.load();
     assert.equal(states.at(-1).response, null, scenario);
-    assert.equal(states.at(-1).error.message, 'The requested resource is unavailable.');
+    assert.equal(states.at(-1).error.message, 'Not found, or you have no access to it.');
     await loader.load();
     assert.equal(states.at(-1).phase, 'ready');
     loader.dispose();

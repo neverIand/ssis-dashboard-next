@@ -6,8 +6,10 @@ export function mountTableViewport(table, scroll, toolbar) {
   scroll.dataset.stickyTable = '';
   if (toolbar) toolbar.dataset.stickyToolbar = '';
   function fit() {
-    const fits = table.getBoundingClientRect().width <= scroll.clientWidth + 0.5;
+    const hidden = table.getBoundingClientRect().width - scroll.clientWidth, fits = hidden <= 0.5;
     if (fits) scroll.dataset.fits = ''; else delete scroll.dataset.fits;
+    // The message of a table without rows wraps in the part on view and stays there (ui.js, messageRow).
+    if (fits) scroll.style.removeProperty?.('--sd-hidden-width'); else scroll.style.setProperty?.('--sd-hidden-width', `${hidden}px`);
     if (toolbar) scroll.style.setProperty?.('--sd-list-toolbar-height', `${toolbar.getBoundingClientRect().height}px`);
     clearPinned(fits);
   }
@@ -65,7 +67,7 @@ export function mountTableViewport(table, scroll, toolbar) {
       delete scroll.dataset.stickyTable;
       delete scroll.dataset.fits;
       if (toolbar) delete toolbar.dataset.stickyToolbar;
-      for (const name of ['--sd-list-toolbar-height', '--sd-pinned-width']) scroll.style.removeProperty?.(name);
+      for (const name of ['--sd-list-toolbar-height', '--sd-pinned-width', '--sd-hidden-width']) scroll.style.removeProperty?.(name);
       page = pending = revealPage = null;
     },
   };

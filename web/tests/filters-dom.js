@@ -4,11 +4,14 @@ import { installPopover, popoverButton } from './popover-dom.js';
 class Control extends EventTarget {
   constructor(document, tag = 'div') {
     super();
-    Object.assign(this, { ownerDocument: document, tagName: tag.toUpperCase(), textContent: '', children: [],
+    Object.assign(this, { ownerDocument: document, tagName: tag.toUpperCase(), text: '', children: [],
       queries: new Map(), storedValue: '', dataset: {}, style: {}, attributes: new Map(), hidden: false, validity: {} });
   }
   get value() { return this.storedValue; }
   set value(value) { this.storedValue = this.tagName === 'INPUT' ? String(value).replace(/[\r\n]/g, '') : String(value); }
+  get textContent() { return this.text + this.children.map(child => child.textContent ?? '').join(''); }
+  set textContent(value) { this.children = []; this.text = String(value); }
+  append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
   querySelector(selector) {
     if (this.queries.has(selector)) return this.queries.get(selector);

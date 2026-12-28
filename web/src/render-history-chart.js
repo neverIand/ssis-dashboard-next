@@ -169,34 +169,37 @@ function buildHistoryChart(root, { metadata, remember = false, openExecution = n
     // Without any duration the marks of failed runs still show, but there is no time scale.
     if (!available) yAxis.replaceChildren();
     empty.hidden = available !== 0;
-    empty.textContent = page.data.length ? 'No durations are available on this loaded history page.'
-      : 'No executions on this loaded history page.';
+    empty.textContent = 'No durations or estimates on this page.';
     attribute(svg, 'data-empty', !available && !marked);
     mark();
   }
   function render(context) {
     current = context;
-    const { page, busy, visible } = context, focused = document.activeElement, plotFocused = svg.contains(focused),
-      active = open && visible;
+    // A page without executions has nothing to draw, and the table says so. The choice to show the chart stays.
+    const { page, busy, visible } = context, blank = page?.data.length === 0, active = open && visible && !blank;
+    const focused = document.activeElement, plotFocused = svg.contains(focused);
     reserveSpace(active && busy && !page, rendered !== null);
     if (!page && !busy) selected = null;
     toggle.disabled = !visible;
     toggle.textContent = 'Chart';
+    toggle.title = blank ? 'No executions on this page' : '';
+    attribute(toggle, 'aria-disabled', blank);
     attribute(toggle, 'aria-expanded', active);
+    const left = !active && panel.contains(focused);
     panel.hidden = !active;
     attribute(svg, 'aria-busy', busy);
-    if (!page) clear();
+    if (!page || blank) clear();
     else if (active && page !== rendered) {
       paint(page);
       rendered = page;
     }
     // An execution that moves to another place on the page loses the focus as well.
-    if (visible && plotFocused && (document.activeElement !== focused || !active)) {
+    if (visible && (left || plotFocused && document.activeElement !== focused)) {
       (active && (focused.isConnected ? focused : rows.get(selected)?.group) || toggle).focus({ preventScroll: true });
     }
   }
   const toggled = () => {
-    if (!current?.visible) return;
+    if (!current?.visible || current.page?.data.length === 0) return;
     open = !open;
     if (remember) try { window?.localStorage?.setItem(chartKey, open ? 'open' : 'closed'); } catch { /* preference only */ }
     render(current);

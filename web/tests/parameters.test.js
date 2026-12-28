@@ -109,18 +109,18 @@ test('Parameter, Scope and Type headers sort by name, scope or type, toggle dire
     header.focus(); click(header); await flush();
     assert.deepEqual(dom.calls.at(-1).params, { ...query, sort, direction });
     assert.deepEqual(sorted(), expected);
-    assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameters');
+    assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameter');
     assert.equal(dom.document.activeElement, header);
   }
   click(name); await flush();
   click(scopeButton(dom, 'system')); await flush();
   assert.deepEqual(dom.calls.at(-1).params, { ...query, sort: 'name', direction: 'desc', scope: 'system' });
-  assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameters');
+  assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameter');
   assert.equal(dom.parameterBody.children[0].dataset.scope, 'system');
   click(scopeButton(dom, 'all')); await flush();
   assert.deepEqual(dom.calls.at(-1).params, { ...query, sort: 'name', direction: 'desc' });
   assert.deepEqual(sorted(), ['descending', null, null]);
-  assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameters');
+  assert.equal(dom.get('parameters-status').textContent, 'Page 1 · 1 parameter');
   assert.equal(dom.parameterBody.children[0].dataset.scope, 'package');
 });
 
@@ -409,7 +409,7 @@ test('parameter UI renders literal types/flags and distinct redacted, NULL, empt
   const dom = screen(t, async resource => resource.endsWith('/values') ? parameterPage(rows) : response(resource));
   await flush(); assert.equal(dom.get('parameters-panel').hidden, true);
   dom.get('parameters-toggle').dispatchEvent(new Event('click')); await flush(); const text = dom.parameterBody.textContent;
-  for (const value of ['Decimal(18,4)', 'NULL', '(empty)', 'Redacted (sensitive)', 'Redacted (policy)', 'Unknown (32767)', 'Truncated to 16384 characters.']) assert.ok(text.includes(value));
+  for (const value of ['Decimal(18,4)', 'NULL', '(empty)', 'Redacted (sensitive)', 'Redacted (policy)', 'Unknown (32767)', 'First 16,384 characters.']) assert.ok(text.includes(value));
   const first = dom.parameterBody.children[0]; assert.equal(first.children[0].children[0].textContent, rows[0].name);
   assert.equal(first.children[3].children[1].children[1].textContent, rows[0].value);
   assert.deepEqual(first.children[4].children[0].children.filter(node => !node.hidden).map(node => node.textContent), ['Required', 'Value set']);
@@ -873,7 +873,7 @@ test('Done pressed while a slow read runs replaces it: the newer filter is the o
   assert.equal(presetRead.signal?.aborted, true, 'the preset read is aborted');
   const shown = () => [dom.get('parameters-status').textContent, [...dom.parameterBody.children].map(row => row.textContent)];
   const before = shown();
-  assert.match(before[0], /^Page 1 · 1 parameters?$/);
+  assert.match(before[0], /^Page 1 · 1 parameter$/);
   assert.equal(before[1].length, 1); assert.match(before[1][0], /Int32/);
   slow.shift()(); await flush();
   assert.deepEqual(shown(), before, 'the late preset response changes nothing shown');

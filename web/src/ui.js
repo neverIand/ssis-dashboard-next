@@ -168,10 +168,35 @@ export function mountHeaderMenu(root) {
   };
 }
 
-export function inlineStatus(node, text, detail = '') {
+export function inlineStatus(node, text, detail = '', said = '') {
   delete node.dataset.tone;
-  node.textContent = text;
+  statusText(node, text, said);
   node.title = detail;
+}
+
+// A status region: `said` is what stands elsewhere on the page already, so only a screen reader gets it here, as the
+// region is what it announces. A region announces each change, so an unchanged text is not written again.
+export function statusText(node, shown, said = '') {
+  if (node.textContent === shown + said && (node.children[0]?.textContent ?? '') === said) return;
+  node.textContent = shown;
+  if (!said) return;
+  const quiet = node.ownerDocument.createElement('span');
+  quiet.className = 'visually-hidden';
+  quiet.textContent = said;
+  node.append(quiet);
+}
+
+// The row of a table without data. A table can be wider than its region: the message is as wide as the part on view and
+// stays in it while the table scrolls sideways.
+export function messageRow(document, message, columns, failed = false) {
+  const row = document.createElement('tr'), cell = document.createElement('td'), text = document.createElement('div');
+  cell.className = 'empty-state';
+  cell.colSpan = columns;
+  if (failed) cell.dataset.error = '';
+  text.textContent = message;
+  cell.append(text);
+  row.append(cell);
+  return row;
 }
 
 // A refresh state line (P5.3e): a dot in its tone and one word; the details, the observation time included, are in

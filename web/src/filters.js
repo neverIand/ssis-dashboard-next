@@ -1,4 +1,4 @@
-import { errorLabel, formatCode } from './display.js';
+import { errorLabel, formatCode, plural } from './display.js';
 import { createCatalogSearch } from './catalog-search.js';
 import { executionHref, readDetailFragment } from './detail-navigation.js';
 import { mountRangeEditor } from './range-editor.js';
@@ -7,7 +7,7 @@ import { catalogName, createSelectionSession, packageNameUnits, SelectionError, 
   withPackageExtension }
   from './selection.js';
 import { rangeLabel } from './time-range.js';
-import { mountClearButton, positionPopover } from './ui.js';
+import { mountClearButton, positionPopover, statusText } from './ui.js';
 import { mountParts, requireNodes } from './mount-parts.js';
 
 // Enter that confirms an input-method candidate (isComposing, or keyCode 229) is not a submit.
@@ -179,12 +179,13 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
         more.setAttribute('aria-disabled', String(state.phase === 'loading'));
         more.textContent = search.value ? 'Search more' : 'Load more';
         retry.hidden = state.phase !== 'error';
+        const { length } = state.rows, matches = `${length} ${plural(length, 'match', 'matches')}`;
         message.textContent = state.phase === 'idle'
           ? 'Choose a folder to browse projects, or enter an exact project name across all folders.'
           : state.phase === 'loading' ? (search.value ? 'Searching the catalog…' : 'Loading…')
           : state.phase === 'error' ? errorLabel(state.error)
-          : state.complete ? (state.rows.length ? `${state.rows.length} ${search.value ? 'matches' : `${key}s`}` : 'No matches.')
-          : search.value ? `${state.rows.length} matches so far. Search more to continue through the catalog.` : '';
+          : state.complete ? (!length ? 'No matches.' : search.value ? matches : `${length} ${plural(length, key)}`)
+          : search.value ? `${matches} so far.` : '';
         if (state.phase === 'error' && ['invalid_cursor', 'cursor_expired'].includes(state.error.code)) {
           message.textContent = 'Choices expired. Retry restarts the search.';
         }
@@ -347,8 +348,9 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
       for (const control of Object.values(order)) control.disabled = true;
       for (const button of headers) { button.disabled = true; button.parentElement.removeAttribute('aria-sort'); }
       orderNotice.textContent = '';
-      notice.textContent = `${error instanceof SelectionError ? error.message
-        : 'Filters could not be restored.'} Reset invalid filters to start again.`;
+      // The button beside it says what to do; the announcement does too.
+      statusText(notice, error instanceof SelectionError ? error.message : 'Filters could not be restored.',
+        ' Reset invalid filters to start again.');
       onApplied(null);
       return;
     }

@@ -14,7 +14,7 @@ One run = one pass over the native pages: read the article, look, report, the us
 
 ## 0. Start
 
-- Require a clean tree on `dev-next` and no other `.active` run. Otherwise ask whether to wait.
+- Require a clean tree on `dev-next` and no other `.active` run. Otherwise ask whether to wait. Work on a branch `feature/ui-smells-<YYYYMMDD>` from `dev-next`.
 - Record `HEAD` as the baseline. Create `.local/tmp/ui-smells-<YYYYMMDD>-<NN>/` with `.active` (the run dir) and `.local/reports/frontend/<YYYYMMDD>-ui-smells-<NN>/` (the report dir), with the same number.
 - Read `smells.md`, then the findings of the earlier passes, for what was decided and why. Look up later decisions of the user in `docs/PROGRESS.md` (Tree view, Next actions) and `git log`; the list in [section 2](#2-report-on-every-point) may be behind.
 
@@ -31,7 +31,7 @@ One run = one pass over the native pages: read the article, look, report, the us
   - **Tree and Package file:** nothing selected, a step and a package selected, loops and packages closed and open, before a file, with a file, a refused file, another package's file, Expand view and Restore view. The iteration dial, in an execution of `Master.dtsx`: an open loop has it in the recorded tree from three iterations on offer, in the package file from two recorded ones; in both look at a loop below that, one just at it (the low dial) and one with more than twelve of which some failed (the tall dial with its strip and the buttons to the next failure); then Failed iterations only in the recorded tree;
   - **History:** the tab and the standalone page, before a search, with suggestions, an exact and a pattern search, no match, the chart and its table;
   - **States of each:** loading, empty, failed with nothing shown, failed with the previous rows kept, partial data, an execution that is denied or not found;
-  - **Refresh:** every word of `refreshStatus` and `streamStatus` in `display.js`: Polling, Paused (by the user, and a hidden tab), Retrying, Stopped, Ended, Connecting, Reconnecting, Live, and Polling after live updates failed; and in an ended execution both Failed (the whole refresh failed) and Ended with one section's error;
+  - **Refresh:** every word of `refreshStatus` and `streamStatus` in `display.js`: Polling, Paused (by the user, and a hidden tab), Retrying, Stopped, Ended, Connecting, Reconnecting, Live, and Polling after live updates failed; and in an ended execution both Refresh failed (the whole refresh failed) and Ended with one section's error;
   - **Switches off:** Events (the note, the counts as links to the old pages, the link shown with errors), Values (the notes in Parameters and Overrides), `override_values` alone (values redacted by policy), and sensitive values;
   - **Source:** one row for the comments and explaining strings of `web/src` and the templates, one for the titles and assertion messages of the tests in `web/tests` and the frontend tests in `tests/`, each with the files read. Leakage counts there too.
 - If the hidden browser pane cannot show a state, use headless Chrome. For a state no preview offers, let a stub server in the run dir answer with it.
@@ -76,7 +76,9 @@ Add later decisions here, with their date and how far they reach.
 
 A text is not surplus only because it is long. Keep what prevents a wrong reading (partial data, unknown results, inclusive and exclusive bounds, a value hidden by policy), what a screen reader needs, and the only name of an icon. Move an explanation of behaviour to `docs/usage.md` before it leaves the page.
 
-If nothing is worth a change, say so and stop.
+Before the user sees the report, Codex checks it, also when it proposes nothing. Run it as in [section 6](#6-review) with a brief of its own, question 1 there, and these: is a proposed text right in every state that can show it, does a removal take information or an announcement for screen readers away, and does a finding go against a decision of the user? Close the gaps it finds, look at the states it names, and send the corrected report again while the review does not accept it, within the rounds of section 6.
+
+If nothing is worth a change after that, say so, record the review and what was not looked at ([section 7](#7-record-and-finish)), and stop.
 
 ## 3. Ask
 
@@ -100,14 +102,14 @@ Group the findings into batches, normally: surplus text, internal terms, marks f
 
 ## 6. Review
 
-Codex reviews; Claude implements. Write `.local/reports/reviews/<YYYYMMDD>-ui-smells-<NN>-sol/brief-<n>.md` and run `.local/tools/codex-sol.sh read-only <brief> <last.md> <log>` in the background (`.local/venv314/Scripts` on `PATH`; check the log header for `gpt-6.2-sol` and `max`). Give the baseline, `smells.md`, the coverage, the findings with the user's words, the decisions that are not open, the checks and what was not run. Ask above all:
+Codex reviews twice: the report before the user chooses ([section 2](#2-report-on-every-point)) and the change after the checks. Claude implements. Write `.local/reports/reviews/<YYYYMMDD>-ui-smells-<NN>-sol/brief-<n>.md` and run `.local/tools/codex-sol.sh read-only <brief> <last.md> <log>` in the background (`.local/venv314/Scripts` on `PATH`; check the log header for `gpt-6.2-sol` and `max`). Give the baseline, `smells.md`, the coverage, the findings with the user's words, the decisions that are not open, the checks and what was not run. Ask above all:
 
 1. Compare `coverage.md` with the pages and the code, and `findings.md` with the article, row by row: is a reachable state or an example missing, and does each "none" rest on rows that were seen?
 2. Is a new text wrong or misleading in a state the code can reach?
 3. Did a removed text carry information that neither the page nor `docs/usage.md` gives now?
 4. Is an old term, a dead rule or a stale test left?
 
-Fix the findings you accept, rerun the checks they affect and get an accepting review. If accepted changes ask only for documentation, apply them without another round. At most five rounds, then ask the user.
+Fix the findings you accept, rerun the checks they affect and get an accepting review. If a review ends with "accept with changes" and asks only for documentation (the report is documentation), apply them without another round. At most five rounds for each of the two reviews, then ask the user. Number the briefs of the report `report-<n>` and those of the change `brief-<n>`.
 
 ## 7. Record and finish
 
@@ -115,4 +117,4 @@ Fix the findings you accept, rerun the checks they affect and get an accepting r
 - Put the receipt in the commit message: batches and the user's words, checks, review rounds and what was not run.
 - Say whether the design system artifact quotes or shows something that changed, and what in it would need an update. Update it on the user's word.
 - Stop the servers this run started and remove `.active`, also when the run stops early.
-- Commit accepted work on `dev-next` as the user's standing rule allows; never push without their word.
+- Commit accepted work on the run's branch as the user's standing rule allows. Merge it into `dev-next` and push only on their word.

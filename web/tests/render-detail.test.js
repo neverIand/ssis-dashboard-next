@@ -142,7 +142,10 @@ test('safe detail failure and retry expose only validated correlation; an unknow
   t.after(dispose);
   await settle();
   assert.equal(dom.get('execution-detail').hidden, true);
-  assert.match(dom.get('detail-status').textContent, /Execution unavailable.*The requested resource is unavailable/);
+  assert.match(dom.get('detail-status').textContent, /Execution unavailable.*Not found, or you have no access to it/);
+  const unavailable = dom.get('detail-unavailable');
+  assert.deepEqual([unavailable.hidden, unavailable.textContent], [false, `Not found, or you have no access to it. Request ID: ${requestId}`]);
+  assert.equal(dom.get('detail-status').children[0].textContent, ' · Not found, or you have no access to it.', 'only announced there');
   assert.ok(dom.get('detail-status').title.includes(`Request ID: ${requestId}`));
   assert.equal(dom.get('detail-refresh').hidden, false);
   dom.get('detail-refresh').dispatchEvent(new Event('click'));
@@ -203,10 +206,10 @@ test('transient refresh is labeled with its old observation time; denial clears 
   dom.get('detail-refresh').dispatchEvent(new Event('click'));
   await settle();
   assert.equal(dom.get('execution-detail').hidden, false);
-  assert.equal(dom.get('detail-status').textContent, 'Failed');
+  assert.equal(dom.get('detail-status').textContent, 'Refresh failed');
   assert.equal(dom.get('detail-status').dataset.tone, 'stopped');
   assert.match(dom.get('detail-status').title, /Previous data shown/);
-  assert.match(dom.get('detail-status').title, /Refresh failed · Execution ended$/);
+  assert.match(dom.get('detail-status').title, / · Previous data shown\. · Execution ended$/);
   assert.match(dom.get('detail-poll-status').title, /^Observed 2026-10-17 17:00:00 ·/);
   assert.ok(dom.get('detail-poll-status').title.includes(requestId));
   failure = new ApiError('http', { status: 403, requestId });
@@ -219,7 +222,7 @@ test('transient refresh is labeled with its old observation time; denial clears 
   assert.doesNotMatch(dom.root.textContent, /Main\.dtsx|succeeded/);
   assert.ok(!dom.get('detail-poll-status').title.includes('Observed'));
   assert.match(dom.get('detail-poll-status').textContent, /Execution unavailable/);
-  assert.match(dom.get('detail-poll-status').title, /Refresh failed · Execution ended$/, 'the refresh rule stays in the title');
+  assert.match(dom.get('detail-poll-status').title, / · Execution ended$/, 'the refresh rule stays in the title');
   t.mock.timers.tick(60000);
   await settle();
   assert.equal(attempts, 3);

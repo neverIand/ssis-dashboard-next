@@ -91,7 +91,9 @@ test('the view loads when it is first asked for, and the two diagrams take turns
 
 test('a view that cannot load says so, and the recorded diagram stays usable', async t => {
   const run = await mount(t, { load: async () => { throw new Error('gone'); } });
-  assert.deepEqual([run.get('status').textContent, 'error' in run.get('status').dataset], ['This part could not load. Reload the page.', true]);
+  const failure = 'This part could not load. Reload the page.', note = run.get('diagram').children[0];
+  assert.deepEqual([note.textContent, 'error' in note.dataset], [failure, true]);
+  assert.deepEqual(run.get('status').children.map(node => [node.className, node.textContent]), [['visually-hidden', failure]], 'announced, not shown twice');
   press(run.get('to-recorded'));
   assert.equal(run.dom.get('tree-panel').hidden, false);
 });
@@ -196,7 +198,7 @@ test('a refused file says why; one on view stays until another can be read', asy
   await run.open(packageText(steps));
   assert.equal('error' in run.get('status').dataset, false);
   await run.open('nothing', 'Bad.dtsx');
-  assert.match(run.get('status').textContent, /^⚠ Bad\.dtsx: The file is not valid XML\. Previous file shown\. Load\.dtsx · 5 steps/);
+  assert.match(run.get('status').textContent, /^⚠\uFE0E Bad\.dtsx: The file is not valid XML\. Previous file shown\. Load\.dtsx · 5 steps/);
   assert.equal('error' in run.get('status').dataset, true);
   assert.equal(run.boxes().length, 5);
   run.get('input').files = [{ name: 'Gone.dtsx', size: 1, arrayBuffer: async () => { throw new Error('locked'); } }];
@@ -222,7 +224,7 @@ test('conditions that cover something even with more height between the steps ar
   assert.match(run.get('status').textContent, / · \d conditions? partly covered, select the step it leads to$/);
   assert.equal(gap(), 96);
   await run.open('nothing', 'Bad.dtsx');
-  assert.match(run.get('status').textContent, /^⚠ Bad\.dtsx.* · \d conditions? partly covered/);
+  assert.match(run.get('status').textContent, /^⚠\uFE0E Bad\.dtsx.* · \d conditions? partly covered/);
   await run.open(three(1));
   assert.equal(run.get('status').textContent.includes('covered'), false);
   assert.ok(gap() < 96);

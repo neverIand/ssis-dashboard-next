@@ -24,14 +24,21 @@ function screen(t, { list = () => overviewPage(), summary = () => timelineSummar
 
 test('header stickiness and clipping depend on a measured fit, never on width alone', async t => {
   const dom = screen(t);
-  dom.scroll.clientWidth = 900;
+  dom.scroll.clientWidth = 900; dom.scroll.style.setProperty = (key, value) => { dom.scroll.style[key] = value; };
   await dom.view.apply(selection());
   assert.equal(dom.scroll.dataset.fits, '', 'an 800 px table fits a 900 px region');
   dom.scroll.clientWidth = 700;
   await dom.view.refresh();
   assert.equal(dom.scroll.dataset.fits, undefined, 'a wider table keeps its horizontal scroll');
+  assert.equal(dom.scroll.style['--sd-hidden-width'], '100px', 'a message without rows leaves that much free');
   const sheet = await loadStylesheet();
   await expectStyle(assert, sheet, '[data-sticky-table][data-fits]', 'overflow-x', 'clip', { width: 1400 });
+  // The message is as wide as the part on view and stays there while the table scrolls sideways.
+  const message = '[data-sticky-table] td.empty-state > div';
+  await expectStyle(assert, sheet, message, 'max-width', 'calc(100% - var(--sd-hidden-width, 0px))');
+  await expectStyle(assert, sheet, message, 'position', 'sticky');
+  await expectStyle(assert, sheet, message, 'inset-inline-start', '0.6rem');
+  await expectStyle(assert, sheet, '[data-sticky-table] td.empty-state', 'white-space', 'normal');
   for (const width of [420, 600, 1400]) {
     assert.equal(await sheet.get('[data-sticky-table]', 'overflow-x', { width }), undefined, 'no width-only clip');
   }

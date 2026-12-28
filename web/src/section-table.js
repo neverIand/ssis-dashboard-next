@@ -1,15 +1,20 @@
-import { createDisplay, errorLabel, observationTitle } from './display.js';
+import { createDisplay, errorLabel, observationTitle, warningSign } from './display.js';
 import { mountTableOrder } from './table-order.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { mountTableViewport } from './table-viewport.js';
 import { holdColumnWidths } from './column-widths.js';
 import { mountParts, requireNodes } from './mount-parts.js';
+import { messageRow, statusText } from './ui.js';
 
 // Own the DOM lifetime; adapters supply cells, filters and wording, never requests. The adapter's `build` receives
 // the shared table and returns its view; a table whose markup lacks a node, or whose adapter throws, leaves nothing
 // mounted.
 // Queries hold plain values; a refresh may publish an equal copy.
 const sameQuery = (a, b) => a === b || (a && b && Object.keys({ ...a, ...b }).every(key => a[key] === b[key]));
+
+// Normal coverage needs no note; only incomplete or unknown recording is called out.
+export const coverageNote = ({ meta }) => ({ available: '', 'not-recorded': 'Not recorded' })[meta.availability]
+  ?? 'Some may not be recorded';
 
 export function mountSectionTable(root, { metadata, actions }, {
   resource, columns, identity, sorts = [], enabled = true, capability = false,
@@ -66,11 +71,7 @@ export function mountSectionTable(root, { metadata, actions }, {
     });
     function empty(message, failed = false) {
       rows.clear();
-      const row = element('tr'), cell = element('td', message, 'empty-state');
-      cell.colSpan = columns;
-      if (failed) cell.dataset.error = '';
-      row.append(cell);
-      body.replaceChildren(row);
+      body.replaceChildren(messageRow(document, message, columns, failed));
     }
     function paint(page, executionStart, view) {
       if (!page.data.length) { empty(view.emptyMessage(page, state.pageNumber)); return; }
@@ -152,21 +153,29 @@ export function mountSectionTable(root, { metadata, actions }, {
         }
         status.title = panel.hidden ? ''
           : [observationTitle(display, page?.meta.generated_at), errorText].filter(Boolean).join(' · ');
-        const info = page ? view.pageInfo(page, state) : '';
-        // A failure is named briefly beside the controls: its message and request ID are in the title and, without a
-        // page, in the table. Only a page without rows says something else there, so then the status states it in full.
+        // What the rows leave out. An empty first page says the first of these where its rows would be.
+        const notes = page ? view.notes?.(page) ?? [] : [];
+        const told = page?.data.length === 0 && state.pageNumber === 1 ? notes.splice(0, 1) : [];
+        const info = page ? [view.pageInfo(page, state), ...notes].join(' · ') : '';
+        // Above rows a failure is named briefly beside the controls, with its message and request ID in the title. Without a
+        // page the table says that the read runs or failed. Only a page without rows says something else there, so then the
+        // status states the failure in full.
         const inFull = Boolean(error) && page?.data.length === 0;
-        status.textContent = panel.hidden ? '' : error && !inFull
-          ? `⚠ Request failed. ${state.stale ? `${view.previousPage} ` : ''}${info}`.trim()
+        const again = !error && retrying && busy && state.query === retryQuery;
+        const line = error && !inFull
+          ? `${warningSign} Request failed. ${state.stale ? `${view.previousPage} ` : ''}${info}`.trim()
           : error ? `${errorText} ${info}`.trim()
-          : retrying && busy && state.query === retryQuery ? `Retrying… ${state.stale ? `${view.previousPage} ` : ''}${info}`.trim()
+          : again ? `Retrying… ${state.stale ? `${view.previousPage} ` : ''}${info}`.trim()
           : state.stale ? info : state.phase === 'loading' ? view.loading : info;
+        if (panel.hidden) statusText(status, '');
+        else if (page || again) statusText(status, line, told.map(note => ` · ${note}`).join(''));
+        else statusText(status, '', line);
         if (!busy || state.query !== retryQuery) retrying = false;
         // A full error wraps instead of truncating, so the request ID stays readable and selectable.
         if (inFull && !panel.hidden) status.dataset.error = ''; else delete status.dataset.error;
-        // Nothing else on the page says that recorded rows are missing, so this note wraps too.
-        if (page?.meta.has_unidentified_events || page?.meta.has_unidentified_starts) status.dataset.missing = '';
-        else delete status.dataset.missing;
+        // Nothing else on the page says that a refresh failed or that recorded rows are missing, so these wrap too.
+        if (error || page?.meta.has_unidentified_events || page?.meta.has_unidentified_starts) status.dataset.whole = '';
+        else delete status.dataset.whole;
         view.afterStatus?.();
         if (panel.hidden && panelFocused && permitted) toggle.focus({ preventScroll: true });
         else if (focused === retry && retry.hidden) (toggle.hidden ? scroll : toggle).focus({ preventScroll: true });

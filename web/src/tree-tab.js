@@ -1,4 +1,5 @@
 import { mountParts, requireNodes } from './mount-parts.js';
+import { statusText } from './ui.js';
 
 const recordedNodes = ['toggle', 'panel', 'status', 'retry', 'diagram', 'notice', 'partial', 'current', 'scroll', 'failed', 'collapse',
   'expand', 'source', 'to-file'];
@@ -20,7 +21,6 @@ export function mountTreeTab(root, { metadata, actions, load = () => import('./r
     const recorded = find('tree', recordedNodes), file = find('file', fileNodes);
     const { toggle } = recorded;
     let source = recorded, disposed = false, last = null;
-    const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };
     const listen = (node, handler) => {
       node.addEventListener('click', handler);
       own(() => node.removeEventListener('click', handler));
@@ -28,21 +28,20 @@ export function mountTreeTab(root, { metadata, actions, load = () => import('./r
     // A view and how far its loading is; `waiting` stands in its place meanwhile.
     function part({ status, diagram, scroll }, load, mount, waiting) {
       let phase = 'idle';
-      const message = value => {
+      // The message stands where the diagram would be; the status line only announces it.
+      const message = (value, failed = false) => {
+        if (status.textContent === value) return;
         const note = root.ownerDocument.createElement('p');
         note.className = 'empty-state';
         note.textContent = value;
+        if (failed) note.dataset.error = '';
         diagram.replaceChildren(note);
+        statusText(status, '', value);
       };
       const own = { view: null, wait() {
-        if (phase === 'idle') { message(waiting); void start(); }
+        if (phase === 'idle') void start();
         scroll.setAttribute('aria-busy', String(phase !== 'failed'));
-        if (phase === 'failed') {
-          const failure = 'This part could not load. Reload the page.';
-          if (status.textContent !== failure) message(failure);
-          status.dataset.error = '';
-          text(status, failure);
-        } else text(status, waiting);
+        if (phase === 'failed') message('This part could not load. Reload the page.', true); else message(waiting);
       } };
       async function start() {
         phase = 'loading';

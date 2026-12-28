@@ -229,6 +229,24 @@ test('event category applies immediately without committing search drafts; Enter
   assert.equal(dom.get('events-q').value, ''); assert.ok(run.calls.length > count);
 });
 
+test('Search with the text that already applies reads nothing, unless the last read failed', async t => {
+  let fail = false;
+  const run = mounted(t, async (resource, { params }) => {
+    if (fail && resource.endsWith('/events')) throw new ApiError('invalid_request', { status: 400 });
+    return response(resource, params);
+  });
+  await flush(); run.action('toggle'); await flush();
+  const { dom } = run, q = dom.get('events-q'), rows = () => [...dom.eventBody.children];
+  const search = async text => { const before = run.calls.length; q.value = text; run.action('filters'); await flush(); return run.calls.length - before; };
+  const shown = rows(), same = () => rows().length > 0 && rows().every((row, index) => row === shown[index]);
+  assert.deepEqual([await search(''), same()], [0, true], 'an empty field without a search keeps the rows');
+  assert.deepEqual([await search('x'.repeat(513)), await search(''), dom.get('events-notice').textContent], [0, 0, ''], 'back from a text that is too long');
+  assert.deepEqual([await search('fuel'), await search('fuel')], [1, 0]);
+  assert.deepEqual([await search(''), run.calls.at(-1).params.q], [1, null], 'an emptied field lifts the search');
+  fail = true; await search('fuel');
+  fail = false; assert.deepEqual([await search('fuel') > 0, run.calls.at(-1).params.q], [true, 'fuel']);
+});
+
 test('an empty event table says when matching events were recorded without an event ID', async t => {
   let meta = { has_unidentified_events: true, availability: 'unknown' };
   const run = mounted(t, resource => Promise.resolve(resource.endsWith('/events') ? eventPage([], meta) : response(resource)));
@@ -245,7 +263,7 @@ test('keyed event rows keep literal text, expanded source/message and current fo
       { has_unidentified_events: true, availability: 'unknown' })) : pending.promise : Promise.resolve(response(resource)));
   await flush(); run.action('toggle'); await flush();
   const row = run.dom.eventBody.firstChild, message = row.children[2].children[1], source = row.children[1].children[1];
-  assert.match(row.textContent, /The server returned the first 16384 characters\./); assert.equal(run.dom.get('events-status').dataset.missing, '');
+  assert.match(row.textContent, /First 16,384 characters of the message\./); assert.equal(run.dom.get('events-status').dataset.whole, '');
   assert.match(run.dom.get('events-status').textContent, /^Page 1 · 2 events · Some matching events have no event ID and are not listed · /);
   assert.match(run.dom.eventBody.children[1].textContent, /\(empty\)/);
   message.open = source.open = true; source.firstChild.focus();
@@ -354,7 +372,7 @@ test('the table shows a message without its "<source name>:" prefix while Copy w
   assert.equal(information.children[0].textContent, `${'x'.repeat(160)}…`);
   assert.equal(information.children[1].children[1].textContent, 'x'.repeat(16378));
   // The truncation note names the server's limit on the recorded message, not the shortened display length.
-  assert.match(information.children[2].textContent, /^The server returned the first 16384 characters\. Search includes the full message\.$/);
+  assert.match(information.children[2].textContent, /^First 16,384 characters of the message\. Search covers the full message\.$/);
   error.children[3].dispatchEvent(new Event('click')); await flush();
   information.children[3].dispatchEvent(new Event('click')); await flush();
   assert.deepEqual(written, [recorded, `Probe:${'x'.repeat(16378)}`]);

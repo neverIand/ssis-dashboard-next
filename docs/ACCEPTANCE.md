@@ -141,7 +141,7 @@ Regression checks for each screen, at root and under a prefix, about 1280/800/37
 - Legacy history bookmarks convert to LIKE history with explicit 2/7; separator names use the strict query aliases.
 
 **Live updates**
-- Each page's status label shows Live, Connecting, Reconnecting, Polling, Paused, Retrying, Stopped (and Ended or Failed on detail); several tabs share one stream; a change refreshes Overview and History within the budget; a stale detector turns pages to Polling and back to Live after the probe.
+- Each page's status label shows Live, Connecting, Reconnecting, Polling, Paused, Retrying, Stopped (and Ended or Refresh failed on detail); several tabs share one stream; a change refreshes Overview and History within the budget; a stale detector turns pages to Polling and back to Live after the probe.
 
 **Layout stability:** `.local/tools/layout-shift-probe.js` with a 400 ms delay on same-origin API fetches: refreshes move no anchor; section reloads keep their area; painted initial-load CLS stays near the recorded 0.0023.
 

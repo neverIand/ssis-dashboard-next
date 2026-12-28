@@ -183,7 +183,7 @@ class FrontendShellTests(unittest.TestCase):
                        'Creation timeline', 'data-timeline-toggle disabled', 'data-timeline-panel aria-label="Creation timeline" hidden',
                        'data-timeline-chart', 'data-timeline-table', 'Selected bucket values', 'Data table',
                        'class="table-toolbar" data-executions-toolbar',
-                       'About timeline counts', 'Edge buckets include only the selected range. Failures are drawn at least 4 px high; the counts are exact.']:
+                       'About timeline counts', 'The first and last bucket hold only the selected range. Failures are drawn at least about 4 px high.']:
             self.assertIn(markup, html)
         references = re.findall(r'(?:href|src)="([^"]+)"', html)
         self.assertEqual(set(references), {

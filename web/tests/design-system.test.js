@@ -462,8 +462,8 @@ test('compact toolbar controls, inline Retry, aligned titles and grouped pagers'
   await expectStyle(assert, sheet, ['.table-toolbar select', '.table-toolbar > :where(label) > select'], 'min-width', '0');
   // The cap does not outrank a label's own limit: Bucket keeps 28rem on wide screens.
   await expectStyle(assert, sheet, ['.table-toolbar > :where(label)', '.timeline-choice'], 'max-width', '28rem', { width: 1280 });
-  // A note that recorded rows are missing is never cut short.
-  await expectStyle(assert, sheet, ['.inline-status', '.toolbar-meta > .inline-status', '.toolbar-meta > :is([data-file-status], [data-missing])'], 'white-space', 'normal');
+  // Neither a failed refresh nor a note that recorded rows are missing is cut short.
+  await expectStyle(assert, sheet, ['.inline-status', '.toolbar-meta > .inline-status', '.toolbar-meta > :is([data-file-status], [data-whole])'], 'white-space', 'normal');
   // The History chart heading wraps its legend and info tip.
   await expectStyle(assert, sheet, '.chart-heading', 'flex-wrap', 'wrap');
   const controls = source('../../dashboard/templates/app/controls.html');

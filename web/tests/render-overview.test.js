@@ -98,7 +98,8 @@ test('a failed refresh over a retained page with no rows states the error in ful
   fail = true;
   await view.refresh();
   const status = dom.get('executions-status');
-  assert.match(status.textContent, new RegExp(`^Unable to connect\. Try again\. Request ID: ${requestId}`));
+  assert.equal(status.textContent, '⚠\uFE0E Executions unavailable. Unable to connect. Try again. '
+    + `Request ID: ${requestId} Previous page and counts shown. Page 1 · 0 rows`);
   assert.equal(status.dataset.error, '');
 });
 
@@ -327,8 +328,9 @@ test('transient refresh errors retain and label existing DOM; denial removes it 
   assert.equal(dom.get('summary-status').textContent, 'Polling');
   await refreshing;
   assert.equal(dom.body.children[0], row);
-  assert.match(dom.get('executions-status').textContent, /Previous results shown/);
-  assert.match(dom.get('summary-status').title, /Previous counts shown/);
+  assert.match(dom.get('executions-status').textContent, /^⚠\uFE0E Executions unavailable\. Previous rows and counts shown\. Page 1 · 1 row$/);
+  assert.equal(dom.get('executions-status').dataset.whole, '', 'it wraps instead of being cut');
+  assert.match(dom.get('summary-status').title, /Previous rows and counts shown/);
   for (const key of ['executions-status', 'summary-status']) {
     assert.match(dom.get(key).title, /^Observed 2026-10-17 17:00:00 ·/);
     assert.ok(!dom.get(key).title.includes(wireTime));
@@ -346,8 +348,8 @@ test('transient refresh errors retain and label existing DOM; denial removes it 
   assert.equal(row.isConnected, false);
   assert.equal(dom.root.querySelector('[data-count="total"]').textContent, 'Not loaded');
   assert.equal(dom.root.querySelector('[data-count="total"]').getAttribute('data-empty'), 'true');
-  assert.doesNotMatch(dom.get('executions-status').textContent, /Previous results shown/);
-  assert.equal(dom.get('poll-status').textContent, '⚠ Executions unavailable');
+  assert.doesNotMatch(dom.get('executions-status').textContent, /Previous /);
+  assert.equal(dom.get('poll-status').textContent, '⚠\uFE0E Executions unavailable');
   assert.equal(dom.get('poll-status').dataset.tone, undefined);
   assert.match(dom.get('poll-status').title, /Auto refresh stopped; use Refresh$/);
   assert.equal(dom.get('overview-refresh').disabled, false);
@@ -368,21 +370,22 @@ for (const resource of ['executions', 'metrics/summary']) {
     } });
     t.after(view.dispose);
     await view.apply(defaultSelection(settings));
-    assert.equal(dom.get('poll-status').textContent, resource === 'executions' ? '⚠ Executions unavailable' : 'Retrying');
+    assert.equal(dom.get('poll-status').textContent, resource === 'executions' ? '⚠\uFE0E Executions unavailable' : 'Retrying');
     assert.match(dom.get('poll-status').title, resource === 'executions' ? /Executions unavailable/ : /Summary unavailable/,
       'the title names what failed');
     assert.match(dom.get('poll-status').title, /Refresh failed; retry scheduled$/);
     for (const key of ['poll-status', 'executions-status']) {
       assert.ok(dom.get(key).title.includes(requestId));
       assert.match(dom.get(key).title, /Unable to connect\. Try again\./);
-      assert.doesNotMatch(dom.get(key).title, /Previous (results|counts) shown/);
+      assert.doesNotMatch(dom.get(key).title, /Previous /);
     }
     if (resource === 'executions') {
       const cell = dom.body.children[0].children[0];
-      assert.equal(dom.get('executions-status').textContent, '⚠ Executions unavailable.');
+      assert.equal(dom.get('executions-status').textContent, '⚠\uFE0E Executions unavailable.');
+      assert.equal(dom.get('executions-status').children[0].className, 'visually-hidden', 'only announced beside the controls');
       assert.deepEqual([cell.textContent, cell.dataset.error], [`Unable to connect. Try again. Request ID: ${requestId}`, '']);
     } else {
-      assert.equal(dom.get('executions-status').textContent, '⚠ Summary unavailable. Page 1 · 1 rows');
+      assert.equal(dom.get('executions-status').textContent, '⚠\uFE0E Summary unavailable. Page 1 · 1 row');
     }
     assert.equal(dom.get('executions-status').dataset.error, undefined, 'one line beside the controls');
     assert.deepEqual(calls, resource === 'executions' ? ['executions'] : ['executions', 'metrics/summary']);
@@ -411,7 +414,7 @@ test('summary refresh failure uses the retained counts time and preserves full i
     assert.match(dom.get(key).title, /The service is unavailable.*Previous counts shown/);
     assert.doesNotMatch(dom.get(key).title, /Page 1|Updated |T\d{2}:/);
   }
-  assert.match(dom.get('executions-status').textContent, /Previous counts shown\. Page 1 · 1 rows/);
+  assert.match(dom.get('executions-status').textContent, /Previous counts shown\. Page 1 · 1 row$/);
   assert.deepEqual(calls, ['executions', 'metrics/summary', 'executions', 'metrics/summary']);
   fail = false; dom.get('overview-refresh').dispatchEvent(new Event('click'));
   await new Promise(resolve => setImmediate(resolve));
@@ -658,8 +661,11 @@ test('a failed summary keeps its message and request ID on view while the timeli
   failing = true;
   const refreshed = dom.view.refresh(); await new Promise(resolve => setTimeout(resolve));
   assert.equal(dom.calls.at(-1), 'metrics/timeline');
-  assert.match(status.textContent, new RegExp(`^The service is unavailable\\. Try again\\. Request ID: ${requestId}`));
+  assert.match(status.textContent, new RegExp(`^⚠\\uFE0E Summary unavailable\\. The service is unavailable\\. Try again\\. Request ID: ${requestId}`));
   assert.equal(status.dataset.error, '');
+  const [cell] = dom.body.children[0].children;
+  assert.deepEqual([cell.className, cell.children.length, cell.children[0].textContent], ['empty-state', 1, cell.textContent],
+    'the message has its own box, which follows the part on view');
   pending.resolve(timelinePage()); await refreshed;
   assert.ok(status.textContent.includes(requestId), 'and after it');
   failing = false; await dom.view.refresh();
@@ -982,7 +988,7 @@ test('an Overview mount missing a node throws and leaves no listener behind', t 
     ['[data-executions-latest]', /Missing overview markup/], ['[data-status-card="other"]', /Missing overview markup/],
     ['[data-summary]', /Missing overview markup/], ['[data-executions-toolbar]', /Missing overview markup/],
     ['[data-timeline-table]', /Missing timeline markup/], ['[data-timeline-retry]', /Missing timeline markup/],
-    ['[data-timeline-scope]', /Missing timeline markup/]]) {
+    ['[data-timeline-scope]', /Missing timeline markup/], ['[data-timeline-hour]', /Missing timeline markup/]]) {
     const dom = overviewDOM(), query = dom.root.querySelector;
     dom.root.querySelector = selector => selector === missing ? null : query(selector);
     const before = count();
@@ -990,9 +996,8 @@ test('an Overview mount missing a node throws and leaves no listener behind', t 
       error, missing);
     assert.equal(count(), before, `${missing}: every listener is removed`);
   }
-  // The Hour option the first render needs, and a registration that fails after other listeners attached.
-  const late = [['hour option', dom => { dom.get('timeline-bucket').querySelector = () => null; }, /Missing timeline markup/],
-    ['timeline retry', dom => { dom.get('timeline-retry').addEventListener = () => { throw new Error('late'); }; }, /late/],
+  // A registration that fails after other listeners attached.
+  const late = [['timeline retry', dom => { dom.get('timeline-retry').addEventListener = () => { throw new Error('late'); }; }, /late/],
     ['list retry', dom => { dom.get('list-retry').addEventListener = () => { throw new Error('late'); }; }, /late/],
     ['chart keydown', dom => {
       const chart = dom.get('timeline-chart'), add = chart.addEventListener.bind(chart);
