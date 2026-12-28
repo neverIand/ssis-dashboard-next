@@ -187,7 +187,10 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
   const emit = (changes) => {
     if ('page' in changes && changes.page !== state.page) pageSerial++;
     state = { ...state, ...changes };
-    if (state.page === null) state = {...state, timeline:{...state.timeline, page:null, scope:null, error:null, stale:false}};
+    // Rows that are not there yet leave the chart on view; rows that could not be read take it with them.
+    if (state.page === null && state.phase !== 'loading-list') {
+      state = {...state, timeline:{...state.timeline, page:null, scope:null, error:null, stale:false}};
+    }
     if (state.timeline.page === null) timelineFor = null;
     const errors = [state.error, state.timeline.open ? state.timeline.error : null].filter(Boolean);
     show(loop.update({ busy: busy(), eligible: state.selection !== null,
@@ -234,15 +237,16 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
   }
 
   async function summary(current, selection, page, cycle = null) {
-    // Carried counts cover the list's load only; counts of another window never stand beside the new page.
-    const previous = state.summary?.meta.from === page.meta.from && state.summary?.meta.to === page.meta.to
-      ? state.summary : null;
-    if (state.timeline.scope !== timelineScope(selection,page)) {
+    // The counts on view stay, marked stale, until the new ones replace them, so that they do not blink at each refresh of
+    // a moving period. A failed read keeps them only where they are of the page's own window.
+    const held = state.summary;
+    const previous = held?.meta.from === page.meta.from && held?.meta.to === page.meta.to ? held : null;
+    if (!state.timeline.open && state.timeline.scope !== timelineScope(selection,page)) {
       state = {...state, timeline:{...state.timeline, page:null, error:null, stale:false, scope:null}};
       timelineFor = null;
     }
     let afterPhase = 'ready';
-    emit({ phase: 'loading-summary', page, pageStale: false, summary: previous, summaryStale: previous !== null, error: null });
+    emit({ phase: 'loading-summary', page, pageStale: false, summary: held, summaryStale: held !== null, error: null });
     try {
       const response = await request('metrics/summary', { folder: selection.folder, project: selection.project, package: selection.package,
         from: page.meta.from, to: page.meta.to });
@@ -277,10 +281,14 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
     const bucket = chosenBucket ?? defaultBucket(page,metadata);
     if (state.timeline.bucket !== bucket) state = {...state,timeline:{...state.timeline,bucket}};
     const scope = timelineScope(selection,page);
-    const previous = state.timeline.scope === scope && state.timeline.page?.meta.bucket === bucket ? state.timeline.page : null;
+    // As with the counts: the chart on view stays, under the scope it was read for, also when the longer window is read by
+    // day. It outlives a failed read only where it answers the same request.
+    const held = state.timeline.page;
+    const previous = state.timeline.scope === scope && held?.meta.bucket === bucket ? held : null;
     timelineAfter = afterPhase;
     timelineCycle = cycle;
-    emit({phase:'loading-timeline', timeline:{...state.timeline, page:previous, scope, error:null, stale:previous !== null}});
+    emit({phase:'loading-timeline', timeline:{...state.timeline, page:held, scope:held ? state.timeline.scope : scope, error:null,
+      stale:held !== null}});
     try {
       const response = await request('metrics/timeline',timelineParams(selection,page,bucket));
       if (disposed || current !== generation) return;
@@ -288,18 +296,18 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
       const result = readTimeline(response,selection,page,bucket,metadata,display);
       timelineFor = state.page === page ? pageSerial : null;
       if (cycle && afterPhase === 'ready') loop.complete(cycle);
-      emit({phase:afterPhase,timeline:{...state.timeline,page:result,error:null,stale:false}});
+      emit({phase:afterPhase,timeline:{...state.timeline,page:result,scope,error:null,stale:false}});
     } catch (error) {
       if (disposed || current !== generation) return;
       if ([401,403].includes(error.status)) {
         denied(); failedRefresh = refreshCycle;
         emit({phase:'list-error',page:null,summary:null,pageStale:false,summaryStale:false,error,errorPart:'Timeline'});
-      } else emit({phase:afterPhase,timeline:{...state.timeline,error,page:transient(error) ? previous : null,
+      } else emit({phase:afterPhase,timeline:{...state.timeline,scope,error,page:transient(error) ? previous : null,
         stale:transient(error) && previous !== null}});
     }
   }
 
-  async function load(index, { notice = '', operation = 'page', carrySummary = false, cycle = loop.begin(),
+  async function load(index, { notice = '', operation = 'page', cycle = loop.begin(),
     serverTime = null, keepRows = false } = {}) {
     const previousPage = operation === 'refresh' ? state.page : null;
     // A page move within one selection leaves the rows on view until the new page arrives, so the table does not
@@ -307,8 +315,8 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
     // failed move drops them.
     const shownPage = keepRows ? state.page : previousPage;
     requested = null;
-    // Counts cover all statuses of the scope and window, so a status, sort or size change keeps them on view while reloading.
-    const previousSummary = operation === 'refresh' || carrySummary ? state.summary : null;
+    // The counts and the chart of the same question stay on view through every read of it; apply() drops the others.
+    const previousSummary = state.summary;
     cancel();
     const current = generation;
     const selection = state.selection;
@@ -316,8 +324,7 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
     const cursor = context.entries[index];
     const cohort = index === 0 && (operation === 'refresh' || selection.created) ? null : context.cohort;
     emit({ phase: 'loading-list', page: shownPage, summary: previousSummary,
-      timeline:{...state.timeline,page:operation === 'refresh' ? state.timeline.page : null,error:null,
-        stale:operation === 'refresh' && state.timeline.page !== null},
+      timeline:{...state.timeline,error:null,stale:state.timeline.page !== null},
       pageStale: previousPage !== null, summaryStale: previousSummary !== null, operation, error: null, notice });
     try {
       const bounds = cohort ? { from: cohort.from, to: cohort.to }
@@ -352,7 +359,7 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
         contexts.delete(key(selection));
         context = { entries: [null], index: 0, cohort: null };
         // This fallback has no cursor, so a second failure cannot reset again.
-        return load(0, { notice: 'The page link expired or is no longer valid. Reset to page one.', carrySummary, cycle });
+        return load(0, { notice: 'The page link expired or is no longer valid. Reset to page one.', cycle });
       }
       if ([401, 403].includes(error.status)) denied();
       const keep = transient(error) && previousPage !== null;
@@ -379,12 +386,14 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
       return;
     }
     const saved = restore ? contexts.get(key(selection)) : null;
-    const counted = ['folder', 'project', 'package', 'created', 'from', 'to'];
-    const carrySummary = state.summary !== null && state.selection !== null
-      && counted.every(field => state.selection[field] === selection[field]);
+    // The counts cover every status of the scope and period, the chart the chosen ones; neither depends on the sort, the
+    // page or its size.
+    const counted = ['folder', 'project', 'package', 'created', 'from', 'to'].every(field => state.selection?.[field] === selection[field]);
+    const charted = counted && String(state.selection.status) === String(selection.status);
     context = saved ? { ...saved, entries: [...saved.entries] } : { entries: [null], index: 0, cohort: null };
-    state = { ...state, selection };
-    return load(context.index, { carrySummary, serverTime, keepRows });
+    state = { ...state, selection, summary: counted ? state.summary : null,
+      timeline: charted ? state.timeline : { ...state.timeline, page: null, scope: null } };
+    return load(context.index, { serverTime, keepRows });
   }
 
   function refresh() {

@@ -13,7 +13,7 @@ The version is `X.Y.Z (stage)` in `dashboard/version.py`, for example `0.7.1 (al
 ## 0. Start
 
 - Require a clean tree on `dev-next` with the release's work committed, and no other `.active` run. Otherwise, ask the user whether to wait.
-- The version comes from the user. If they named none, propose the next patch number (or the next minor number for a new phase) and ask. Keep the current stage unless they name another.
+- The version comes from the user. If they named none, take the next patch number (`0.8.1` becomes `0.8.2`) without asking, and say so. Keep the current stage unless they name another.
 - Refuse if the tag already exists (`git rev-parse -q --verify refs/tags/X.Y.Z`). The exception is publishing a version that was bumped and tagged earlier but not published. Then check that the tag is annotated, that it points to a commit on `dev-next`, and that `bump.py --check` passes at that commit. Run it in a throwaway worktree of the tag, after copying in the current `.claude/skills/version-bump/bump.py` and `tests/export_openapi_examples.py`, since an older tag may predate them. Also check that the version and stage in that commit's `dashboard/version.py` match the tag's message. That stage, not the current branch's, decides the release title and pre-release flag. Create the run dir and go straight to section 5, with the same approval for that version.
 - Create `.local/tmp/version-bump-<YYYYMMDD>-<NN>/` and put `.active` in it (the run dir).
 
@@ -73,7 +73,7 @@ If any fail, fix them before committing.
 
 ## 4. Commit and tag
 
-- Commit only the bump: the edited places, the PROGRESS and roadmap lines, any other current-version statements, and the four images. The message is `Bump to X.Y.Z for <what the release marks>`, with the commit trailer.
+- Commit only the bump: the edited places, the PROGRESS and roadmap lines, any other current-version statements, and the four images. The message is `chore: bump to X.Y.Z for <what the release marks>`, with the commit trailer.
 - No Codex review is needed for the bump itself. If this run changed `bump.py`, `screenshots.mjs` or `preview.py`, those changes go through the usual Sol review in a separate commit first.
 - Tag that commit: `git tag -a X.Y.Z -m "X.Y.Z (stage)" <commit>`.
 - Keep `<run>/.active` until section 5 is finished or the user defers publishing.

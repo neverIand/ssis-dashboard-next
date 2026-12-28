@@ -897,12 +897,13 @@ test('a folder change clears the counts while a refresh spins the Refresh button
   waiting.resolve(overviewPage()); waiting = null; await changing; await flush();
 });
 
-test('carried counts are not actionable while loading and leave as soon as a page for a moved window arrives', async t => {
+test('counts are not actionable while loading and stay until those of a moved window replace them', async t => {
   const dom = overviewDOM(), metadata = timelineMetadata(), selected = [];
-  let list = null, summary = null, bounds = {};
+  let list = null, summary = null, bounds = {}, count = 10;
   const view = mountOverview(dom.root, { metadata, appBase: '/app/', onSelect: changes => selected.push(changes), api: { async get(resource) {
     if (resource === 'executions') return list ? list.promise : overviewPage(bounds);
-    if (resource === 'metrics/summary') { if (summary) await summary.promise; return timelineSummary(bounds); }
+    if (resource === 'metrics/summary') { if (summary) await summary.promise;
+      const answer = timelineSummary(bounds); answer.data.total = count; answer.data.by_status[3].count = count - 7; return answer; }
     return timelinePage();
   } } });
   t.after(view.dispose);
@@ -913,12 +914,22 @@ test('carried counts are not actionable while loading and leave as soon as a pag
   assert.equal(total.textContent, '10'); assert.equal(failed.getAttribute('aria-disabled'), 'true');
   const enter = new Event('click', { cancelable: true }); failed.dispatchEvent(enter);
   assert.equal(enter.defaultPrevented, true); assert.deepEqual(selected, []);
-  // The list comes back for a moved window: the old window's counts go before its own counts arrive.
+  // The list comes back for a moved window: the old window's counts stay, not actionable and named in the title, until its
+  // own arrive.
   bounds = { from: '2026-10-17T00:00:30.0000000Z', to: '2026-10-17T18:00:30.0000000Z' }; summary = deferred();
   list.resolve(overviewPage(bounds)); list = null; await flush(); await flush();
+  assert.equal(total.textContent, '10'); assert.equal(failed.getAttribute('aria-disabled'), 'true');
+  assert.match(dom.get('poll-status').title, /Previous counts shown/);
+  count = 11; summary.resolve(); summary = null; await changing; await flush();
+  assert.equal(total.textContent, '11'); assert.equal(failed.getAttribute('aria-disabled'), 'false');
+  assert.doesNotMatch(dom.get('poll-status').title, /Previous counts shown/);
+  // Counts that cannot be read leave: those of the old window never stand beside the new rows after the read.
+  bounds = { from: '2026-10-17T00:01:00.0000000Z', to: '2026-10-17T18:01:00.0000000Z' }; summary = deferred();
+  const refreshing = view.refresh(); await flush(); await flush();
+  assert.equal(total.textContent, '11');
+  summary.reject(new ApiError('http', { status: 503 })); summary = null; await refreshing; await flush();
   assert.equal(total.textContent, 'Not loaded'); assert.equal(total.getAttribute('data-empty'), 'true');
-  summary.resolve(); summary = null; await changing; await flush();
-  assert.equal(total.getAttribute('data-empty'), 'false');
+  assert.match(dom.get('executions-status').textContent, /Summary unavailable\. Page 1/);
 });
 
 test('overview keeps the open timeline, both reserved areas and the all-status counts through a delayed status change', async t => {

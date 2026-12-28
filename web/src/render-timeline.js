@@ -36,8 +36,7 @@ function buildTimeline(root, { metadata, actions }, own) {
   // Emptying the bucket options would shrink this content-sized control and rewrap the toolbar.
   const reserveChoiceWidth = reserveLoadingSpace(choice.parentElement ?? choice, 'width');
   let grainChanged = false, painted = null;   // the interval of the last chart
-  let returns = null;   // the bucket or the list of buckets that gets the focus back, once another window is read
-  let current = null, rendered = null, busy = true, selected = null, order = [];
+  let current = null, listed = null, rendered = null, busy = true, selected = null, order = [];
   const element = (tag, text) => {
     const node = document.createElement(tag);
     if (text !== undefined) node.textContent = text;
@@ -209,14 +208,15 @@ function buildTimeline(root, { metadata, actions }, own) {
     listeners.push([node, event, handler]);
     own(() => node.removeEventListener(event, handler));
   };
-  // Drill-down filters the list to the bucket, clamped to the applied window so edge buckets never widen it.
+  // Drill-down filters the list to the bucket, clamped to the applied window so edge buckets never widen it. The window is
+  // that of the rows: a chart that waits for its successor can still show a bucket which that window has left behind.
   function showBucket(start) {
-    const row = rows.get(start), meta = current?.page?.meta;
+    const row = rows.get(start), meta = (listed ?? current?.page)?.meta;
     if (!row || !actions.drill) return;
     const bound = (value, edge, pick) => edge === null || edge === undefined ? value
       : pick(timestampTicks(value), timestampTicks(edge)) ? value : edge;
-    actions.drill({ from: bound(row.item.start, meta?.from, (a, b) => a >= b),
-      to: bound(row.item.end, meta?.to, (a, b) => a <= b) });
+    const from = bound(row.item.start, meta?.from, (a, b) => a >= b), to = bound(row.item.end, meta?.to, (a, b) => a <= b);
+    if (timestampTicks(from) < timestampTicks(to)) actions.drill({ from, to });
   }
   const activate = event => {
     if (event.type === 'keydown' && event.key !== 'Enter') return;
@@ -228,7 +228,6 @@ function buildTimeline(root, { metadata, actions }, own) {
   listen(svg, 'dblclick', activate);
   listen(drill, 'click', () => showBucket(selected));
   listen(toggle, 'click', actions.toggle);
-  listen(toggle, 'blur', () => { returns = null; });
   // A Retry click keeps the button and names the wait until that read ends.
   let retrying = false, retryScope = null;
   listen(retry, 'click', () => {
@@ -245,6 +244,7 @@ function buildTimeline(root, { metadata, actions }, own) {
     render(state, isBusy, selection, page) {
       if (current && state.bucket !== current.bucket) grainChanged = true;
       current = state;
+      listed = page;
       busy = isBusy;
       reserveSpace(state.open && selection !== null && busy && state.page === null, rendered !== null);
       reserveTableSpace(state.open && selection !== null && busy && state.page === null, rendered !== null);
@@ -253,18 +253,21 @@ function buildTimeline(root, { metadata, actions }, own) {
         left: scroll.scrollLeft,
         top: scroll.scrollTop
       };
-      toggle.disabled = selection === null || page === null;
+      // While the first rows are read the button keeps its focus and does nothing, as the owner ignores it.
+      toggle.disabled = selection === null || page === null && !busy;
+      if (!toggle.disabled && page === null) toggle.setAttribute('aria-disabled', 'true'); else toggle.removeAttribute('aria-disabled');
       toggle.textContent = 'Timeline';
       toggle.title = state.open ? 'Hide timeline' : 'Show timeline';
       panel.hidden = !state.open || selection === null || !page && !busy;
       toggle.setAttribute('aria-expanded', String(!panel.hidden));
       const hourFits = !page || hourBucketsFit(page, metadata);
-      // A range that hours cannot fill is read by day, once its counts are in.
-      const byHour = state.bucket === 'hour' && hourFits;
+      // The chart on view names its own interval and window. A range that hours cannot fill is read by day, once its counts
+      // are in.
+      const byHour = state.page ? state.page.meta.bucket === 'hour' : state.bucket === 'hour' && hourFits;
       day.setAttribute('aria-pressed', String(!byHour));
       hour.setAttribute('aria-pressed', String(byHour));
-      if (!hourFits && focused === hour) day.focus({ preventScroll: true });
-      hour.disabled = panel.hidden || !hourFits;
+      hour.disabled = panel.hidden || !hourFits && !byHour;
+      if (hour.disabled && !panel.hidden && focused === hour) day.focus({ preventScroll: true });
       hour.title = hourFits ? '' : `Hour needs a period of ${display.quantity(metadata.limits.max_timeline_buckets, 'hour')} or less.`;
       day.disabled = retry.disabled = panel.hidden;
       for (const node of [day, hour]) {
@@ -296,25 +299,18 @@ function buildTimeline(root, { metadata, actions }, own) {
           : response ? '' : busy ? 'Loading timeline…' : 'Timeline not loaded, as the executions could not be read.';
       // An error is stated in full, on a line of its own.
       if (!panel.hidden && error) status.dataset.error = ''; else delete status.dataset.error;
-      scope.title = panel.hidden || !page ? ''
-        : `Created ${display.timestamp(page.meta.from)} → ${display.timestamp(page.meta.to)} (exclusive)`;
+      const { from, to } = (response ?? page)?.meta ?? {};
+      scope.title = panel.hidden || !from ? '' : `Created ${display.timestamp(from)} → ${display.timestamp(to)} (exclusive)`;
       scope.textContent = panel.hidden ? '' : `Counts by creation time · ${selection.status.length
         ? selection.status.map(code => formatCode(metadata.execution_statuses.find(item => item.code === code))).join(', ')
         : 'All statuses'} · All execution pages.`;
-      // A bucket that moves to another place loses the focus as well. While another window is read the button above the
-      // chart has it for the bucket, unless the reader goes elsewhere.
-      if (!panel.hidden && response === null && (plotFocused || focused === choice)) returns = plotFocused ? 'bucket' : 'choice';
+      // A bucket that moves to another place loses the focus, and one that is gone gives it to the selected one.
       if (!panel.hidden && plotFocused && response !== null && document.activeElement !== focused) {
-        (focused.isConnected ? focused : choice).focus({ preventScroll: true });
+        (focused.isConnected ? focused : rows.get(selected)?.group ?? choice).focus({ preventScroll: true });
       } else if (panel.hidden && panelFocused || focused === retry && retry.hidden
           || response === null && (focused === choice || plotFocused)) {
         if (!toggle.disabled) toggle.focus({ preventScroll: true });
         else document.getElementById?.('main-content')?.focus({ preventScroll: true });
-      }
-      if (panel.hidden || document.activeElement !== toggle || (!busy && response === null)) returns = null;
-      if (returns && response !== null) {
-        (returns === 'choice' ? choice : rows.get(selected)?.group)?.focus({ preventScroll: true });
-        returns = null;
       }
       scroll.scrollLeft = position.left;
       scroll.scrollTop = position.top;
@@ -330,7 +326,7 @@ function buildTimeline(root, { metadata, actions }, own) {
       panel.hidden = true;
       values.open = false;
       scope.textContent = status.textContent = scope.title = status.title = '';
-      current = rendered = selected = null;
+      current = listed = rendered = selected = null;
     }
   };
 }
