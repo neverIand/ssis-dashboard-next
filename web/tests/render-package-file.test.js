@@ -253,7 +253,7 @@ test('the view fills the window, gives it back when it goes, and leaves nothing 
   const run = await mount(t);
   await run.open(packageText(steps));
   press(run.get('expand'));
-  assert.deepEqual([run.get('panel').getAttribute('data-expanded'), run.get('expand').textContent, run.dom.get('tree-panel').inert], ['', 'Restore view', true]);
+  assert.deepEqual([run.get('panel').getAttribute('data-expanded'), run.get('expand').getAttribute('aria-label'), run.dom.get('tree-panel').inert], ['', 'Restore view', true]);
   press(run.get('to-recorded'));
   assert.deepEqual([run.get('panel').getAttribute('data-expanded'), run.dom.get('tree-panel').inert], [null, false]);
   press(run.dom.get('tree-to-file')); assert.equal(run.boxes().length, 5);
@@ -294,8 +294,8 @@ test('a step with a failure at it or in it leads to its errors in the iteration 
   await run.open(packageText(steps));
   for (const name of ['Prepare', 'Loop', 'Load', 'Notify', 'Finish']) { run.focus(name); paths.push(run.errors().hidden ? null : run.errors().dataset.path); }
   assert.deepEqual(paths, [null, '\\Package\\Loop', '\\Package\\Loop[2]\\Load', null, null]);
-  run.focus('Load'); press(run.get('expand')); assert.equal(run.get('expand').textContent, 'Restore view'); press(run.errors());
-  assert.deepEqual([opened, run.get('expand').textContent], [['\\Package\\Loop[2]\\Load'], 'Expand view']);
+  run.focus('Load'); press(run.get('expand')); assert.equal(run.get('expand').getAttribute('aria-label'), 'Restore view'); press(run.errors());
+  assert.deepEqual([opened, run.get('expand').getAttribute('aria-label')], [['\\Package\\Loop[2]\\Load'], 'Expand view']);
   // Another iteration, without a failure, takes the button away and gives its focus to the diagram.
   run.errors().focus(); run.turn(1);
   assert.deepEqual([run.errors().hidden, run.errors().dataset.path, run.dom.document.activeElement === run.get('scroll')], [true, undefined, true]);

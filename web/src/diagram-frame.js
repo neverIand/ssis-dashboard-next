@@ -1,5 +1,6 @@
 import { mountParts } from './mount-parts.js';
 import { mountPan } from './pan.js';
+import { iconButton } from './ui.js';
 
 const leastHeight = 300, belowFrame = 24;   // px: the frame's least height, and what the page keeps below it
 
@@ -41,7 +42,7 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
       if (value === (outside !== null)) return;
       panel.toggleAttribute('data-expanded', value);
       onFill();
-      expand.textContent = value ? 'Restore view' : 'Expand view';
+      iconButton(expand, value ? 'restore' : 'expand', value ? 'Restore view' : 'Expand view');
       if (value) {
         outside = [];
         for (let node = panel; node !== document.body && node.parentElement; node = node.parentElement) {

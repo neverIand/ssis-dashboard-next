@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ApiError } from '../src/api.js';
 import { mountDetail } from '../src/render-detail.js';
@@ -815,7 +816,7 @@ test('the expanded view holds no focus stop outside the panel, and an Escape tha
   button.dispatchEvent(new Event('click'));
   assert.deepEqual([holder.getAttribute('tabindex'), dom.document.activeElement === button], [null, true]);
   const escape = Object.defineProperty(new Event('keydown', { cancelable: true }), 'key', { value: 'Escape' });
-  escape.preventDefault(); dom.document.dispatchEvent(escape); assert.equal(button.textContent, 'Restore view');
+  escape.preventDefault(); dom.document.dispatchEvent(escape); assert.equal(button.getAttribute('aria-label'), 'Restore view');
   run.rows()[0].focus(); button.dispatchEvent(new Event('click'));
   assert.deepEqual([holder.getAttribute('tabindex'), dom.document.activeElement === run.rows()[0]], ['0', true]);
   button.dispatchEvent(new Event('click')); assert.ok(dom.document.activeElement === run.rows()[0], 'focus inside the panel stays');
@@ -823,7 +824,7 @@ test('the expanded view holds no focus stop outside the panel, and an Escape tha
 
 test('Expand view fills the window and shuts off the rest of the page until Restore view, Escape or a closed tab', async t => {
   const run = await mount(t), { dom } = run, button = dom.get('tree-expand'), panel = dom.get('tree-panel');
-  const toolbar = dom.get('detail-refresh'), expanded = () => [panel.getAttribute('data-expanded') !== null, button.textContent];
+  const toolbar = dom.get('detail-refresh'), expanded = () => [panel.getAttribute('data-expanded') !== null, button.getAttribute('aria-label')];
   // The refresh button stands for the rest of the page; the panel's own controls stay in reach.
   const rest = new Set(); for (let node = panel; node.parentElement; node = node.parentElement) for (const other of node.parentElement.children) if (other !== node) rest.add(other);
   const inert = () => [...rest].filter(node => node.inert).length, press = () => button.dispatchEvent(new Event('click'));
@@ -842,6 +843,20 @@ test('Expand view fills the window and shuts off the rest of the page until Rest
   press(); run.serve([]); await run.refresh();
   assert.deepEqual([expanded(), inert()], [[false, 'Expand view'], 0], 'nothing to show, nothing to fill the window with');
   run.serve(loop); await run.refresh(); press(); run.screen.dispose(); assert.deepEqual([expanded()[0], inert()], [false, 0]);
+});
+
+test('Expand view and Restore view have an icon each, the words as name and tooltip, and the first icon is the one of the page', async t => {
+  const run = await mount(t), button = run.dom.get('tree-expand'), press = () => button.dispatchEvent(new Event('click'));
+  const words = () => [button.getAttribute('aria-label'), button.title, button.textContent], drawn = () => button.children[0].children[0].getAttribute('d');
+  press(); const restore = drawn(); assert.deepEqual(words(), ['Restore view', 'Restore view', '']);
+  press(); const expand = drawn(); assert.deepEqual(words(), ['Expand view', 'Expand view', '']);
+  assert.notEqual(restore, expand);
+  const icons = readFileSync(new URL('../../dashboard/templates/app/controls.html', import.meta.url), 'utf8');
+  assert.equal(icons.match(/'expand': '([^']+)'/)[1], expand);
+  const page = readFileSync(new URL('../../dashboard/templates/app/execution.html', import.meta.url), 'utf8');
+  const buttons = page.match(/<button [^>]*data-(?:tree|file)-expand[^>]*>.*?<\/button>/g);
+  assert.equal(buttons.length, 2);
+  for (const markup of buttons) assert.match(markup, /data-icon="expand" aria-label="Expand view" title="Expand view" hidden>\{\{ icon\('expand'\) \}\}</);
 });
 
 test('Retry that goes in the expanded view leaves its focus to the diagram', async t => {
