@@ -372,7 +372,7 @@ test('an unscoped History entry offers an empty Exact form and waits for Load hi
   assert.deepEqual(Object.fromEntries(Object.entries(dom.inputs).map(([key, input]) => [key, input.value])),
     { match: 'exact', folder: '', project: '', package: '' });
   assert.equal(dom.notice.textContent, '');
-  assert.equal(dom.historyBody.textContent, 'Enter a package name and choose Load history, or open History from an execution.');
+  assert.equal(dom.historyBody.textContent, 'Enter names or patterns and choose Load history, or open History from an execution.');
   Object.assign(dom.inputs.match, { value: 'like' });
   for (const key of ['folder', 'project']) dom.inputs[key].value = '*';
   dom.inputs.package.value = 'Main*';
@@ -388,7 +388,7 @@ test('an unscoped History entry offers an empty Exact form and waits for Load hi
   assert.equal(dom.history().length, 1);
   assert.equal(dom.inputs.match.value, 'exact');
   assert.equal(dom.inputs.package.value, '');
-  assert.equal(dom.historyBody.textContent, 'Enter a package name and choose Load history, or open History from an execution.');
+  assert.equal(dom.historyBody.textContent, 'Enter names or patterns and choose Load history, or open History from an execution.');
 });
 
 test('a scoped or invalid History URL loads or reports it on entry and on Back/Forward', async t => {
@@ -408,7 +408,7 @@ test('a scoped or invalid History URL loads or reports it on entry and on Back/F
   await settle();
   assert.equal(dom.history().length, 1);
   assert.match(dom.notice.textContent, /Invalid history link/);
-  assert.equal(dom.historyBody.textContent, 'Enter a package name and choose Load history, or open History from an execution.');
+  assert.equal(dom.historyBody.textContent, 'Enter names or patterns and choose Load history, or open History from an execution.');
 });
 
 const scopeOf = call => Object.fromEntries(['match', 'folder', 'project', 'package']
@@ -417,7 +417,7 @@ const formValues = dom => Object.fromEntries(Object.entries(dom.inputs).map(([ke
 const submit = async dom => { dom.form.dispatchEvent(new Event('submit', { cancelable: true })); await settle(); };
 
 test('empty, scope-less or malformed History links never become an all-package search', async t => {
-  const idle = 'Enter a package name and choose Load history, or open History from an execution.';
+  const idle = 'Enter names or patterns and choose Load history, or open History from an execution.';
   for (const [search, notice] of [['?&', ''], ['?', ''], ['?status=4&limit=5', ''], ['?package=%FF', /Invalid history link/],
     ['?folder=%', /Invalid history link/], ['?folder=', /Invalid history link/], ['?match=other&folder=x', /Invalid history link/],
     ['?folder=%0A*', /Invalid history link/], ['?package=Main%0D*', /Invalid history link/]]) {
@@ -510,7 +510,7 @@ test('a clear (×) button shows while a scope field has text; it empties the fie
   assert.equal(dom.inputs.folder.value, '');
   assert.equal(dom.document.activeElement, dom.inputs.folder);
   assert.equal(clear.hidden, true);
-  assert.equal(dom.notice.textContent, 'Scope changes are not applied yet. Choose Load history.');
+  assert.equal(dom.notice.textContent, 'Changes not applied.');
   assert.equal(dom.history().length, reads, 'clearing does not load history');
   dom.inputs.folder.value = 'F';
   dom.inputs.folder.dispatchEvent(new Event('input', { bubbles: true }));

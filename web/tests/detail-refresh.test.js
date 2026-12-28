@@ -343,7 +343,7 @@ test('after a failed base refresh a newly opened section offers Retry, which rel
   t.after(view.dispose); await flush();
   fail = true; click(dom.get('detail-refresh')); await flush();
   click(dom.get('children-toggle')); await flush();
-  assert.equal(dom.get('children-status').textContent, '⚠ Request failed.');
+  assert.equal(dom.get('children-status').textContent, '⚠\uFE0E Request failed.');
   assert.equal(dom.childBody.textContent, 'Unable to connect. Try again.');
   assert.equal(dom.get('children-retry').hidden, false);
   fail = false; calls.length = 0;
@@ -366,14 +366,14 @@ test('retrying a failed base read drops the old failure of a section without row
   requestId = first; click(dom.get('detail-refresh')); await flush();
   click(dom.get('children-toggle')); await flush();
   const status = dom.get('children-status');
-  assert.equal(status.textContent, '⚠ Request failed.');
+  assert.equal(status.textContent, '⚠\uFE0E Request failed.');
   assert.match(dom.childBody.textContent, /Request ID: a{32}$/);
   requestId = second; click(dom.get('children-retry')); await flush();
   assert.equal(status.textContent, 'Retrying…');
   assert.doesNotMatch(status.title + dom.childBody.textContent, /a{32}/);
   assert.equal(dom.get('children-retry').hidden, false);
   next.reject(new ApiError('http', { status: 503, requestId: second })); await flush();
-  assert.equal(status.textContent, '⚠ Request failed.');
+  assert.equal(status.textContent, '⚠\uFE0E Request failed.');
   assert.match(dom.childBody.textContent, /Request ID: b{32}$/);
   assert.match(status.title, /Request ID: b{32}$/);
 });
@@ -390,13 +390,13 @@ test('retrying a failed base read drops the old failure of a section that kept i
   t.after(view.dispose); await flush();
   const status = dom.get('executables-status'), rows = dom.body.textContent;
   phase = 'down'; click(dom.get('detail-refresh')); await flush();
-  assert.match(status.textContent, /^⚠ Request failed\. Previous executable page shown\./);
+  assert.match(status.textContent, /^⚠\uFE0E Request failed\. Previous executable page shown\./);
   phase = 'retry'; click(dom.get('executables-retry')); await flush();
   assert.match(status.textContent, /^Retrying… Previous executable page shown\./);
   assert.doesNotMatch(status.title, /a{32}/);
   assert.equal(dom.body.textContent, rows);
   next.reject(new ApiError('http', { status: 503, requestId: 'b'.repeat(32) })); await flush();
-  assert.match(status.textContent, /^⚠ Request failed\./); assert.match(status.title, /b{32}/);
+  assert.match(status.textContent, /^⚠\uFE0E Request failed\./); assert.match(status.title, /b{32}/);
 });
 
 test('a section page move that fails temporarily keeps its target for Retry and refresh; Latest and lasting failures drop it', async t => {

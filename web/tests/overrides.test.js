@@ -220,7 +220,7 @@ test('override UI shows only property, value and sensitivity with exact path exp
   assert.equal(first.children[0].children[0].textContent, [...path].slice(0,160).join('') + '…');
   assert.equal(first.children[0].children[1].children[1].textContent, path);
   assert.equal(first.children[1].children[1].children[1].textContent, rows[0].value);
-  for (const value of ['NULL', '(empty)', 'Redacted (sensitive)', 'Redacted (policy)', 'Truncated to 16384 characters.']) assert.ok(dom.overrideBody.textContent.includes(value));
+  for (const value of ['NULL', '(empty)', 'Redacted (sensitive)', 'Redacted (policy)', 'First 16,384 characters.']) assert.ok(dom.overrideBody.textContent.includes(value));
   assert.equal(dom.get('overrides-policy').hidden, true);
   for (const index of [1,2,3,4]) assert.equal(dom.overrideBody.children[index].children[1].children[1].hidden, true);
 });
@@ -307,7 +307,7 @@ test('Overrides start in Property order and the header toggles its direction', a
     header.focus(); click(dom, 'overrides-header-property_path'); await flush();
     assert.deepEqual(dom.calls.at(-1).params, { ...query, direction });
     assert.equal(sorted(), expected);
-    assert.equal(dom.get('overrides-status').textContent, 'Page 1 · 1 overrides');
+    assert.equal(dom.get('overrides-status').textContent, 'Page 1 · 1 override');
     assert.equal(dom.document.activeElement, header);
   }
 });

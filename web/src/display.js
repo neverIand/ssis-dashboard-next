@@ -1,6 +1,9 @@
 import { repeatedTimeOffset } from './time-range.js';
 
 const missing = '—';
+// U+FE0E asks for the text form: some systems draw the bare sign as a coloured emoji.
+export const warningSign = '⚠\uFE0E';
+export const plural = (value, one, many = `${one}s`) => value === 1 ? one : many;
 
 // Running or stopping, with a start and no end. A run with another status and no recorded end is not "in progress",
 // however long ago it started.
@@ -63,12 +66,14 @@ export function createDisplay({ timeZone } = {}) {
     return { day, clock, milliseconds: p.fractionalSecond,
       suffix: offset ? ` (${offset})` : '' };
   }
+  function count(value) {
+    if (value === null) return missing;
+    if (!Number.isSafeInteger(value) || value < 0) throw new TypeError('Invalid count.');
+    return counts.format(value);
+  }
   return {
-    count(value) {
-      if (value === null) return missing;
-      if (!Number.isSafeInteger(value) || value < 0) throw new TypeError('Invalid count.');
-      return counts.format(value);
-    },
+    count,
+    quantity: (value, one, many) => `${count(value)} ${plural(value, one, many)}`,
     duration(value) {
       if (value === null) return missing;
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {

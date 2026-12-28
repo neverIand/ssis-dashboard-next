@@ -19,8 +19,9 @@ function buildTimeline(root, { metadata, actions }, own) {
   const { toggle, day, hour, choice, retry, scroll } = controls;
   const panel = get('panel'), status = get('status'), scope = get('scope'), svg = get('chart'), values = get('values');
   const xAxis = get('x-axis'), yAxis = get('y-axis'), drill = get('drill'), table = get('table');
+  const zero = get('zero');
   requireNodes('timeline', ...Object.values(controls), panel, status, scope, svg, values, xAxis, yAxis, drill, table,
-    table?.querySelector('tbody'), get('selected'), get('scale'), get('zero'));
+    table?.querySelector('tbody'), get('selected'), get('scale'), zero);
   function hideDrill() {
     if (!drill || drill.hidden) return;
     const focused = document.activeElement === drill;
@@ -66,7 +67,7 @@ function buildTimeline(root, { metadata, actions }, own) {
     xAxis.replaceChildren();
     yAxis.replaceChildren();
     get('selected').textContent = get('selected').title = get('scale').textContent = '';
-    get('zero').hidden = true;
+    zero.hidden = true;
     hideDrill();
   }
   function mark() {
@@ -132,7 +133,7 @@ function buildTimeline(root, { metadata, actions }, own) {
       };
     }), maximum, (value) => display.count(value), { counts: true });
     get('scale').textContent = 'Created executions';
-    get('zero').hidden = maximum !== 0;
+    zero.hidden = maximum !== 0;
     attribute(svg, 'data-empty', maximum === 0);
     mark();
   }
@@ -264,7 +265,7 @@ function buildTimeline(root, { metadata, actions }, own) {
       hour.setAttribute('aria-pressed', String(byHour));
       if (!hourFits && focused === hour) day.focus({ preventScroll: true });
       hour.disabled = panel.hidden || !hourFits;
-      hour.title = hourFits ? '' : `Hour needs a period of ${display.count(metadata.limits.max_timeline_buckets)} hours or less.`;
+      hour.title = hourFits ? '' : `Hour needs a period of ${display.quantity(metadata.limits.max_timeline_buckets, 'hour')} or less.`;
       day.disabled = retry.disabled = panel.hidden;
       for (const node of [day, hour]) {
         if (node.disabled) node.removeAttribute('aria-disabled'); else node.setAttribute('aria-disabled', String(busy));
@@ -277,6 +278,8 @@ function buildTimeline(root, { metadata, actions }, own) {
       // A hidden panel keeps what it painted; it repaints only for new data while shown, and clears with the data.
       const response = state.page;
       choice.disabled = panel.hidden || response === null;
+      text(zero, selection && (selection.folder || selection.project || selection.package || selection.status.length)
+        ? 'No executions match these filters in this period.' : 'No executions created in this period.');
       if (response !== rendered && (!panel.hidden || response === null)) {
         if (response) paint(response);
         else clear();
@@ -291,11 +294,13 @@ function buildTimeline(root, { metadata, actions }, own) {
         : retrying ? `Retrying…${state.stale ? ' Previous timeline shown.' : ''}`
         : state.stale && !busy ? 'Previous timeline shown.'
           : response ? '' : busy ? 'Loading timeline…' : 'Timeline not loaded, as the executions could not be read.';
+      // An error is stated in full, on a line of its own.
+      if (!panel.hidden && error) status.dataset.error = ''; else delete status.dataset.error;
       scope.title = panel.hidden || !page ? ''
         : `Created ${display.timestamp(page.meta.from)} → ${display.timestamp(page.meta.to)} (exclusive)`;
       scope.textContent = panel.hidden ? '' : `Counts by creation time · ${selection.status.length
         ? selection.status.map(code => formatCode(metadata.execution_statuses.find(item => item.code === code))).join(', ')
-        : 'All statuses'} · All execution pages`;
+        : 'All statuses'} · All execution pages.`;
       // A bucket that moves to another place loses the focus as well. While another window is read the button above the
       // chart has it for the bucket, unless the reader goes elsewhere.
       if (!panel.hidden && response === null && (plotFocused || focused === choice)) returns = plotFocused ? 'bucket' : 'choice';

@@ -387,7 +387,7 @@ test('a continuation page from a different cohort is refused instead of being sh
     await settle();
     dom.click('history-next'); await settle();
     assert.equal(dom.history().at(-1).cursor, 'cursor-two');
-    assert.equal(dom.get('history-status').textContent, '⚠ Request failed.', Object.keys(other)[0]);
+    assert.equal(dom.get('history-status').textContent, '⚠\uFE0E Request failed.', Object.keys(other)[0]);
     assert.match(dom.historyBody.textContent, /^The server returned an unexpected response\. Request ID: /);
     // The other cohort's row is not rendered, and Retry is offered.
     assert.doesNotMatch(dom.historyBody.textContent, /Succeeded/);
@@ -461,7 +461,7 @@ test('a status preset applies to the loaded scope, keeps the unapplied draft and
   await settleOnce();
   dom.inputs.package.value = 'Draft.dtsx';
   dom.form.dispatchEvent(new Event('input'));
-  assert.match(dom.get('history-scope-notice').textContent, /not applied yet/);
+  assert.match(dom.get('history-scope-notice').textContent, /^Changes not applied\.$/);
   assert.equal(dom.get('history-load').className, 'button-primary');
   const failed = dom.get('history-presets').children.find(button => button.dataset.historyPreset === 'failed');
   failed.dispatchEvent(new Event('click'));
@@ -471,7 +471,7 @@ test('a status preset applies to the loaded scope, keeps the unapplied draft and
   assert.equal(sent.get('status'), '4,6', 'Failed includes ended unexpectedly');
   assert.match(dom.get('history-status').textContent, /^Page 1 · 1 execution/, 'the Failed page loads');
   assert.equal(dom.inputs.package.value, 'Draft.dtsx', 'the draft survives');
-  assert.match(dom.get('history-scope-notice').textContent, /not applied yet/);
+  assert.match(dom.get('history-scope-notice').textContent, /^Changes not applied\.$/);
 });
 
 test('switching to Exact clears pure wildcards and explains literal * and %', async t => {
@@ -483,7 +483,7 @@ test('switching to Exact clears pure wildcards and explains literal * and %', as
   assert.equal(dom.inputs.package.value, '');
   assert.equal(dom.inputs.project.value, 'Pro%', 'a name containing % is kept');
   assert.match(dom.get('history-mode-note').textContent, /^Exact names/);
-  assert.match(dom.get('history-scope-notice').textContent, /not applied yet/);
+  assert.match(dom.get('history-scope-notice').textContent, /^Changes not applied\.$/);
   assert.equal(dom.history().length, 1, 'switching mode sends nothing');
 });
 
@@ -752,7 +752,7 @@ for (const [status, rule] of [[503, /Refresh failed; retry scheduled$/], [403, /
     const dom = screen(t, scoped, { respond: () => jsonResponse({ type: 'about:blank', title: 'Failed', status,
       code: status === 403 ? 'forbidden' : 'unavailable' }, { status }) });
     await settle();
-    assert.equal(dom.get('history-poll-status').textContent, '⚠ History unavailable');
+    assert.equal(dom.get('history-poll-status').textContent, '⚠\uFE0E History unavailable');
     assert.match(dom.get('history-poll-status').title, rule);
   });
 }

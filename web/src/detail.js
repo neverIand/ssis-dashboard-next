@@ -59,7 +59,7 @@ export function readExecutionDetail(response, executionId, display) {
   } catch { throw badResponse(response); }
 }
 
-// The tree is read in full on every refresh, up to this many rows (the user, 21 December 2026).
+// The tree is read in full on every refresh, up to this many rows.
 const treeRows = 2000;
 
 export function createDetailLoader({ api, executionId, metadata, publish, timeoutMs = 30000,

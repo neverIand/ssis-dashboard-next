@@ -182,7 +182,7 @@ test('keyed child rendering updates incomplete pairs without result links, retai
   assert.equal(row.children[0].children[2].children.length, 0);
   assert.match(dom.get('children-status').textContent, /Some calls have no event ID and are not listed/);
   assert.match(dom.get('children-status').textContent, /^Page 1 · 2 calls · Some calls have no event ID and are not listed · Some may not be recorded$/);
-  assert.equal(dom.get('children-status').dataset.missing, '', 'the note wraps');
+  assert.equal(dom.get('children-status').dataset.whole, '', 'the note wraps');
   // Started and Ended are separate one-line cells.
   assert.equal(row.children[1].children.length, 1);
   assert.equal(row.children[2].textContent, '—');
@@ -221,7 +221,7 @@ test('visible call paths distinguish loops and tasks without merging repeated ca
   assert.equal(details.children[3].textContent, '(empty)');
   assert.equal(details.children[5].textContent, '0');
   assert.equal(dom.get('children-status').textContent, 'Page 1 · 4 calls');
-  assert.equal(dom.get('children-status').dataset.missing, undefined);
+  assert.equal(dom.get('children-status').dataset.whole, undefined);
   assert.equal(dom.get('children-next').getAttribute('aria-disabled'), 'false');
 });
 

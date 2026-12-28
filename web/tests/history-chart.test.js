@@ -96,13 +96,24 @@ test('finite huge and sub-millisecond durations keep finite plot geometry and se
   assert.equal(group(dom,'2').children[3].getAttribute('display'),'none');
 });
 
-test('empty and unavailable-duration pages have explicit text without invented zero observations',async t=>{
-  for(const rows of [[],[historyRow('1',{started_at:null,ended_at:null,duration_seconds:null,elapsed_seconds:null})]]){
-    const dom=screen(t,async()=>historyPage(rows,{upper_id:rows.length?'1':null}));await open(dom);
-    assert.equal(dom.get('history-chart-empty').hidden,false);assert.equal(dom.get('history-chart-scale').textContent,'');
-    assert.match(dom.get('history-chart-empty').textContent,rows.length?/No durations are available/:/No executions/);
-    assert.equal(plot(dom).getAttribute('data-empty'),'true');
-  }
+test('a page without durations says so without invented zero observations',async t=>{
+  const dom=screen(t,async()=>historyPage([historyRow('1',{started_at:null,ended_at:null,duration_seconds:null,elapsed_seconds:null})]));await open(dom);
+  assert.equal(dom.get('history-chart-empty').hidden,false);assert.equal(dom.get('history-chart-scale').textContent,'');
+  assert.equal(dom.get('history-chart-empty').textContent,'No durations or estimates on this page.');
+  assert.equal(plot(dom).getAttribute('data-empty'),'true');
+});
+
+test('a page without executions shows no chart; its button keeps the choice and the focus, and the next rows bring the chart back',async t=>{
+  let rows=[historyRow('1')];const dom=screen(t,async()=>historyPage(rows,{upper_id:rows[0]?.execution_id??null}));await open(dom);
+  const toggle=dom.get('history-chart-toggle'),panel=dom.get('history-chart-panel');
+  const look=()=>[panel.hidden,toggle.getAttribute('aria-expanded'),toggle.getAttribute('aria-disabled'),toggle.disabled,toggle.title];
+  assert.deepEqual(look(),[false,'true','false',false,'']);
+  group(dom,'1').focus();rows=[];click(dom,'detail-refresh');await flush();
+  assert.deepEqual(look(),[true,'false','true',false,'No executions on this page']);
+  assert.equal(dom.document.activeElement,toggle);assert.equal(groups(dom).length,0);assert.equal(dom.get('history-chart-empty').hidden,true);
+  click(dom,'history-chart-toggle');assert.equal(panel.hidden,true,'a press changes nothing');
+  rows=[historyRow('2')];click(dom,'detail-refresh');await flush();
+  assert.deepEqual(look(),[false,'true','false',false,'']);assert.equal(groups(dom).length,1);assert.equal(dom.document.activeElement,toggle);
 });
 
 test('a page without any durations still shows the marks of failed runs, with the notice and without a time scale',async t=>{
@@ -111,7 +122,7 @@ test('a page without any durations still shows the marks of failed runs, with th
   const shown=()=>groups(dom).filter(node=>node.children.find(part=>part.dataset.failed).getAttribute('display')==='inline').map(node=>node.dataset.executionId);
   const check=(expected,empty)=>{
     assert.deepEqual(shown(),expected);assert.equal(plot(dom).getAttribute('data-empty'),String(empty));
-    assert.equal(dom.get('history-chart-empty').hidden,false);assert.match(dom.get('history-chart-empty').textContent,/No durations are available/);
+    assert.equal(dom.get('history-chart-empty').hidden,false);assert.match(dom.get('history-chart-empty').textContent,/^No durations or estimates on this page\.$/);
     assert.equal(dom.get('history-chart-scale').textContent,'');assert.equal(dom.get('history-chart-y-axis').children.length,0);
   };
   rows=[missing('1',6,'halted',{ended_at:null,elapsed_seconds:30})];await open(dom);check(['1'],false);

@@ -23,7 +23,7 @@ export class ApiError extends Error {
       400: 'The request could not be accepted.',
       401: 'Sign-in is required.',
       403: 'Access is denied.',
-      404: 'The requested resource is unavailable.',
+      404: 'Not found, or you have no access to it.',
       503: 'The service is unavailable. Try again.',
       504: 'The service did not respond in time. Try again.',
     };

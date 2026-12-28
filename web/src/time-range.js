@@ -214,7 +214,8 @@ export function rangeLabel(selection, timeZone, defaultHours = 24) {
   if (selection.created) return createdPresets[selection.created];
   if (selection.from === null && selection.to === null) {
     return createdPresets[defaultRangePreset(defaultHours)]
-      ?? `Last ${defaultHours % 24 === 0 ? `${defaultHours / 24} days` : `${defaultHours} hours`}`;
+      ?? `Last ${defaultHours % 24 === 0 ? `${defaultHours / 24} days`
+        : defaultHours === 1 ? 'hour' : `${defaultHours} hours`}`;
   }
   const dates = wholeDates(selection, timeZone);
   if (dates) return `${dates.from ?? 'Default'} → ${dates.to ?? 'Default'}`;

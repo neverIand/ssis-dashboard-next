@@ -9,6 +9,7 @@ import { wireTime } from './fixtures.js';
 import { ApiError } from '../src/api.js';
 import { timelineMetadata } from './timeline-fixture.js';
 import { mountedFailure as mounted } from './detail-screen-fixture.js';
+import { plural } from '../src/display.js';
 import { geometry } from './table-geometry.js';
 
 function mount(t, options = {}, hooks = {}) {
@@ -21,7 +22,7 @@ function mount(t, options = {}, hooks = {}) {
   }, base => (owner = base, {
     loading: 'Loading rows…', notLoaded: 'No rows loaded.', previousPage: 'Previous row page shown.',
     emptyMessage: (_page, number) => number > 1 ? 'No rows remain.' : 'No rows.',
-    pageInfo: (page, state) => `Page ${state.pageNumber} · ${page.data.length} rows`,
+    pageInfo: (page, state) => `Page ${state.pageNumber} · ${page.data.length} ${plural(page.data.length, 'row')}`,
     paintRow(item, row) {
       if (!row) {
         const node = owner.element('tr'), cell = owner.element('td');
@@ -161,13 +162,18 @@ test('a failure is brief in the status and in full where the rows would be, or i
   const run = mount(t), status = run.get('events-status');
   run.view.render(state([{ id: '1' }], { stale: true,
     error: { message: 'Unavailable.', requestId: 'req-1' } }), false, true);
-  assert.equal(status.textContent, '⚠ Request failed. Previous row page shown. Page 1 · 1 rows');
+  assert.equal(status.textContent, '⚠\uFE0E Request failed. Previous row page shown. Page 1 · 1 row');
   assert.equal(status.title, 'Observed 2026-10-17 17:00:00 · Unavailable. Request ID: req-1');
-  assert.equal(status.dataset.error, undefined, 'the brief text keeps one line');
+  assert.deepEqual([status.dataset.error, status.dataset.whole], [undefined, ''], 'brief, and wrapped instead of cut');
+  const announced = () => status.children.map(node => [node.className, node.textContent]);
+  assert.deepEqual(announced(), []);
   run.view.render(state([], { page: null, phase: 'error', error: { message: 'Unavailable.', requestId: 'req-2' } }),
     false, true);
-  assert.equal(status.textContent, '⚠ Request failed.');
-  assert.equal(status.dataset.error, undefined, 'the brief text stays beside the controls');
+  assert.deepEqual(announced(), [['visually-hidden', '⚠\uFE0E Request failed.']], 'the table says it, so the status only announces it');
+  const [span] = status.children;
+  run.view.render(state([], { page: null, phase: 'error', error: { message: 'Unavailable.', requestId: 'req-2' } }), false, true);
+  assert.equal(status.children[0], span, 'an unchanged announcement is not written again');
+  assert.equal(status.dataset.error, undefined);
   const cell = () => run.eventBody.children[0].children[0];
   assert.equal(cell().textContent, 'Unavailable. Request ID: req-2');
   assert.equal(cell().dataset.error, '');
@@ -177,10 +183,11 @@ test('a failure is brief in the status and in full where the rows would be, or i
   assert.equal(cell().textContent, 'No rows.');
   assert.equal(cell().dataset.error, undefined);
   run.view.render(state([{ id: '1' }], { error: { message: 'Unavailable.', requestId: 'req-4' } }), false, true);
-  assert.equal(status.textContent, '⚠ Request failed. Page 1 · 1 rows', 'rows shown, not stale: brief');
+  assert.equal(status.textContent, '⚠\uFE0E Request failed. Page 1 · 1 row', 'rows shown, not stale: brief');
   assert.equal(status.dataset.error, undefined);
   run.view.render(state([], { page: null, phase: 'loading' }), true, true);
-  assert.equal(status.textContent, 'Loading rows…');
+  assert.deepEqual(announced(), [['visually-hidden', 'Loading rows…']]);
+  assert.equal(status.dataset.whole, undefined);
   assert.equal(cell().dataset.error, undefined, 'a new read is no failure');
   assert.equal(status.title, '');
   assert.equal(run.eventBody.firstChild.firstChild.colSpan, 3);
@@ -296,7 +303,7 @@ test('a failed section read with nothing shown states the error and request ID i
   await flush(); await flush();
   assert.match(dom.eventBody.textContent, /Request ID: 0123456789abcdef0123456789abcdef/);
   assert.equal('error' in dom.get('events-status').dataset, false);
-  assert.equal(dom.get('events-status').textContent, '⚠ Request failed.');
+  assert.equal(dom.get('events-status').textContent, '⚠\uFE0E Request failed.');
   assert.match(dom.get('events-status').title, /Request ID: 0123456789abcdef0123456789abcdef/);
 });
 

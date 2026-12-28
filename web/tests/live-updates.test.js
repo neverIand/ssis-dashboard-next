@@ -306,7 +306,7 @@ test('a status word is written only when it changes, so the status region is not
   assert.equal(writes, 2);
 });
 
-test('overview: without a selection the status says so, with no refresh detail in its title', async t => {
+test('overview: without a selection the status is empty', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
   const settings = enabled(timelineMetadata()), dom = overviewDOM(), factory = fakeFactory();
   const live = openChangeStream({ config, metadata: settings, window: dom.window, create: factory.create });
@@ -315,7 +315,7 @@ test('overview: without a selection the status says so, with no refresh detail i
   live.attach(view);
   t.after(() => { live.dispose(); view.dispose(); });
   await view.apply(null);
-  assert.equal(dom.get('poll-status').textContent, 'No selection');
+  assert.equal(dom.get('poll-status').textContent, '');
   assert.equal(dom.get('poll-status').title, '');
   assert.equal(dom.get('poll-status').dataset.tone, undefined);
 });
@@ -338,7 +338,7 @@ test('overview: a timeline that fails in a full refresh is named, with its error
   assert.match(dom.get('poll-status').title, /Timeline unavailable · .*Request ID: a{32}/);
 });
 
-test('detail: a section that fails is named in the title; on an ended execution the refresh says Failed', async t => {
+test('detail: a section that fails is named in the title; on an ended execution the label says Refresh failed', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
   for (const ended of [false, true]) {
     const dom = detailDOM();
@@ -350,7 +350,7 @@ test('detail: a section that fails is named in the title; on an ended execution 
       } } });
     for (let turn = 0; turn < 4; turn += 1) await flush();
     const status = dom.get('detail-poll-status');
-    assert.equal(status.textContent, ended ? 'Failed' : 'Retrying');
+    assert.equal(status.textContent, ended ? 'Refresh failed' : 'Retrying');
     assert.match(status.title, /Executables unavailable · /);
     view.dispose();
   }
@@ -380,8 +380,8 @@ test('detail: on an ended execution a section that fails on its own keeps Ended;
     assert.match(status.title, /Package calls unavailable · /);
     dom.get('detail-refresh').dispatchEvent(new Event('click'));    // a full read with the section open
     await settle();
-    assert.equal(status.textContent, 'Failed');
-    assert.match(status.title, /Package calls unavailable · .* · Refresh failed · Execution ended$/);
+    assert.equal(status.textContent, 'Refresh failed');
+    assert.match(status.title, /Package calls unavailable · .* · Execution ended$/);
     childrenFail = false;
     dom.get('detail-refresh').dispatchEvent(new Event('click'));
     await settle();
@@ -412,8 +412,8 @@ test('detail: a failed execution read is named once, not again for the sections 
 test('overview: a refresh that fails on the timeline or the summary names that part, also when access is denied',
   async t => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
-    for (const [part, status, text] of [['metrics/timeline', 503, 'Retrying'], ['metrics/timeline', 403, '⚠ Timeline unavailable'],
-      ['metrics/summary', 403, '⚠ Summary unavailable']]) {
+    for (const [part, status, text] of [['metrics/timeline', 503, 'Retrying'], ['metrics/timeline', 403, '⚠\uFE0E Timeline unavailable'],
+      ['metrics/summary', 403, '⚠\uFE0E Summary unavailable']]) {
       const settings = timelineMetadata(), dom = overviewDOM();
       let failing = false;
       const view = mountOverview(dom.root, { metadata: settings, appBase: '/ops/app/', monotonicNow: () => Date.now(),
@@ -455,7 +455,7 @@ test('detail: after a full read failed on one tab, a failure on a tab chosen lat
     executablesFail = true;
     dom.get('detail-refresh').dispatchEvent(new Event('click'));
     await settle();
-    assert.equal(status.textContent, 'Failed', 'the full read failed on Executables');
+    assert.equal(status.textContent, 'Refresh failed', 'the full read failed on Executables');
     dom.get('children-toggle').dispatchEvent(new Event('click'));   // another tab; only its read runs, and fails
     await settle();
     assert.equal(status.textContent, 'Ended');

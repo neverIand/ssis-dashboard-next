@@ -1,4 +1,4 @@
-import { createDisplay, errorLabel, inProgress, observationTitle, overrun, refreshStatus } from './display.js';
+import { createDisplay, errorLabel, inProgress, observationTitle, overrun, refreshStatus, warningSign } from './display.js';
 import { transient } from './api.js';
 import { createDetailLoader, detailFields } from './detail.js';
 import { readOverviewReturn, readDetailFragment, detailFragment, detailTabs } from './detail-navigation.js';
@@ -28,6 +28,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
     const refresh = root.querySelector('[data-detail-refresh]');
     const toggle = root.querySelector('[data-detail-poll-toggle]');
     const pollStatus = root.querySelector('[data-detail-poll-status]');
+    const unavailable = root.querySelector('[data-detail-unavailable]');
     const main = document.getElementById('main-content');
     const returnLink = root.querySelector('[data-overview-link]');
     const returnNotice = root.querySelector('[data-overview-return-notice]');
@@ -95,8 +96,8 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       latest: () => { void loader.section(key).latest(); },
     });
     // The History return link, legacy links, tab notes and the earliest-error summary are optional.
-    requireNodes('execution detail', content, elapsed, estimate, refresh, toggle, pollStatus, main, returnLink, returnNotice, title,
-      badge, titleId, endedNote, ...Object.values(breadcrumb), ...Object.values(countLabels),
+    requireNodes('execution detail', content, elapsed, estimate, refresh, toggle, pollStatus, unavailable, main, returnLink,
+      returnNotice, title, badge, titleId, endedNote, ...Object.values(breadcrumb), ...Object.values(countLabels),
       ...(firstError ? [firstErrorLink, firstErrorMessage] : []));
     const executableView = own(mountObservationTable(root, { metadata, actions: actionsFor('executables') }));
     const treeView = own(mountTreeTab(root, { metadata, actions: { ...actionsFor('tree'),
@@ -198,14 +199,17 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       const sectionErrors = failures.map(({ label, error: failure }) => `${label} unavailable · ${errorLabel(failure, ' · ')}`);
       const details = [observed, error, ...sectionErrors, state.stale ? 'Previous data shown.' : ''];
       // An ended execution has no retry to show, so a full read that failed (the execution, or an open section in it)
-      // says Failed; a section action that failed on its own keeps Ended and names the section in the title.
+      // says Refresh failed; a section action that failed on its own keeps Ended and names the section in the title.
       const refreshState = (state.phase === 'error' || failures.some(failure => failure.failedIn === 'full'))
         && state.terminal
-        ? { word: 'Failed', tone: 'stopped', detail: 'Refresh failed · Execution ended' }
+        ? { word: 'Refresh failed', tone: 'stopped', detail: 'Execution ended' }
         : refreshStatus(state.poll, state.terminal);
       if (state.response) dotStatus(pollStatus, refreshState, [...details, refreshState.detail]);
-      else inlineStatus(pollStatus, state.phase === 'error' ? `⚠ Execution unavailable · ${state.error.message}`
-        : 'Loading execution…', [...details, state.phase === 'error' ? refreshState.detail : ''].filter(Boolean).join(' · '));
+      else if (state.phase === 'error') inlineStatus(pollStatus, `${warningSign} Execution unavailable`,
+        [...details, refreshState.detail].filter(Boolean).join(' · '), ` · ${state.error.message}`);
+      else inlineStatus(pollStatus, 'Loading execution…', details.filter(Boolean).join(' · '));
+      unavailable.hidden = Boolean(state.response) || state.phase !== 'error';
+      unavailable.textContent = unavailable.hidden ? '' : errorLabel(state.error);
       if (!state.response) clear();
       else if (state.response !== rendered) {
         const values = detailFields(state.response, display);
@@ -223,8 +227,8 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
           const time = { created: data.created_at, started: data.started_at, ended: data.ended_at }[key];
           if (time) { field.setAttribute('datetime', time); field.setAttribute('title', time); }
           else { field.removeAttribute('datetime'); field.removeAttribute('title'); }
-          if (key === 'estimate') field.title = data.estimate === null ? '' : `Mean of ${display.count(
-            data.estimate.sample_count)} earlier successful runs · expected end ${data.estimate.ended_at}`;
+          if (key === 'estimate') field.title = data.estimate === null ? '' : `Mean of ${display.quantity(
+            data.estimate.sample_count, 'earlier successful run')} · expected end ${data.estimate.ended_at}`;
           if (key === 'elapsed') { if (overrun(data)) field.dataset.level = 'warning'; else delete field.dataset.level; }
           if (key === 'status') field.dataset.status = data.status.name === 'unknown' ? 'unknown' : String(data.status.code);
           if (key in data.event_counts) field.dataset.level =
@@ -300,7 +304,8 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       disposeParts();
       refresh.disabled = toggle.disabled = true;
       pollStatus.textContent = '';
-      pollStatus.title = '';
+      pollStatus.title = unavailable.textContent = '';
+      unavailable.hidden = true;
       rendered = null;
       clear();
     } };

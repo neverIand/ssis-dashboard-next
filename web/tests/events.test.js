@@ -263,7 +263,7 @@ test('keyed event rows keep literal text, expanded source/message and current fo
       { has_unidentified_events: true, availability: 'unknown' })) : pending.promise : Promise.resolve(response(resource)));
   await flush(); run.action('toggle'); await flush();
   const row = run.dom.eventBody.firstChild, message = row.children[2].children[1], source = row.children[1].children[1];
-  assert.match(row.textContent, /The server returned the first 16384 characters\./); assert.equal(run.dom.get('events-status').dataset.missing, '');
+  assert.match(row.textContent, /First 16,384 characters of the message\./); assert.equal(run.dom.get('events-status').dataset.whole, '');
   assert.match(run.dom.get('events-status').textContent, /^Page 1 · 2 events · Some matching events have no event ID and are not listed · /);
   assert.match(run.dom.eventBody.children[1].textContent, /\(empty\)/);
   message.open = source.open = true; source.firstChild.focus();
@@ -372,7 +372,7 @@ test('the table shows a message without its "<source name>:" prefix while Copy w
   assert.equal(information.children[0].textContent, `${'x'.repeat(160)}…`);
   assert.equal(information.children[1].children[1].textContent, 'x'.repeat(16378));
   // The truncation note names the server's limit on the recorded message, not the shortened display length.
-  assert.match(information.children[2].textContent, /^The server returned the first 16384 characters\. Search includes the full message\.$/);
+  assert.match(information.children[2].textContent, /^First 16,384 characters of the message\. Search covers the full message\.$/);
   error.children[3].dispatchEvent(new Event('click')); await flush();
   information.children[3].dispatchEvent(new Event('click')); await flush();
   assert.deepEqual(written, [recorded, `Probe:${'x'.repeat(16378)}`]);

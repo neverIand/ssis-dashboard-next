@@ -4,14 +4,15 @@ import { createHistoryLoader } from './history-loader.js';
 import { mountSuggestions } from './history-suggestions.js';
 import { historyHref, historySelection, parseHistorySelection, scopedHistorySelection } from './history-navigation.js';
 import { defaultSelection, withPackageExtension } from './selection.js';
-import { dotStatus, inlineStatus, mountClearButton, pollingButton } from './ui.js';
-import { createDisplay, errorLabel, observationTitle, refreshStatus } from './display.js';
+import { dotStatus, inlineStatus, mountClearButton, pollingButton, statusText } from './ui.js';
+import { createDisplay, errorLabel, observationTitle, refreshStatus, warningSign } from './display.js';
 import { readRefreshPause, refreshPauseState, saveRefreshPause } from './refresh-pause.js';
 import { openChangeStream } from './live-updates.js';
-const invalid = 'Invalid history link. Enter names or patterns and choose Load history.';
-const idleText = 'Enter a package name and choose Load history, or open History from an execution.';
+// The table below says how to go on; the announcement holds it too.
+const invalid = ['Invalid history link.', ' Enter names or patterns and choose Load history.'];
+const idleText = 'Enter names or patterns and choose Load history, or open History from an execution.';
 const modeNotes = {
-  exact: 'Exact names: each field must match the catalog name exactly. All creation dates.',
+  exact: 'Exact names. Wildcards are literal. All creation dates.',
   like: 'LIKE patterns: * or % matches any text, _ matches one character, [abc] matches a set. All creation dates.',
 };
 
@@ -29,7 +30,7 @@ export function mountHistoryScreen(root) {
     let selection = parseHistorySelection('', metadata), paused = readRefreshPause(window);
     const controls = Object.fromEntries(['match', 'folder', 'project', 'package'].map(key => [key, form.elements.namedItem(key)]));
     const show = () => { for (const [key, input] of Object.entries(controls)) input.value = selection[key]; };
-    let loaded = false, persistent = '', shown = null;
+    let loaded = false, persistent = [''], shown = null;
     // Scope edits stay drafts until Load history; other actions apply to the loaded scope and say so.
     const draftChanged = () => loaded && Object.entries(controls).some(([key, input]) => input.value !== selection[key]);
     const removers = [];
@@ -57,8 +58,8 @@ export function mountHistoryScreen(root) {
         const literal = controls.match.value === 'exact'
           && ['folder', 'project', 'package'].some(key => /[*%]/.test(controls[key].value));
         modeNote.textContent = modeNotes[controls.match.value] ?? modeNotes.like;
-        notice.textContent = changed ? 'Scope changes are not applied yet. Choose Load history.'
-          : literal ? 'Exact names treat * and % as literal characters.' : persistent;
+        statusText(notice, ...changed ? ['Changes not applied.']
+          : literal ? ['Exact names treat * and % as literal characters.'] : persistent);
       };
       // Exact mode suggests catalog names; a project needs the folder field and a package both fields.
       // Each widget is recorded as it mounts, so a later one that fails cannot strand it.
@@ -81,7 +82,7 @@ export function mountHistoryScreen(root) {
           const drafts = keepDraft ? Object.fromEntries(Object.entries(controls).map(([key, input]) => [key, input.value])) : null;
           selection = historySelection(value, metadata); navigation.historySelection = selection; show();
           if (restart) view.cancelPageChange();
-          notice.textContent = persistent = '';
+          persistent = ['']; notice.textContent = '';
           if (drafts) for (const [key, input] of Object.entries(controls)) input.value = drafts[key];
           loaded = true; showIdle(false); showTitle();
           if (push) window.history.pushState(refreshPauseState(paused), '', historyHref(selection, navigation));
@@ -115,7 +116,7 @@ export function mountHistoryScreen(root) {
         if (event && search === shown) return;
         shown = search;
         view.cancelPageChange();
-        persistent = '';
+        persistent = [''];
         let scoped = null;
         try { scoped = scopedHistorySelection(search, metadata); } catch { persistent = invalid; }
         selection = scoped ?? parseHistorySelection('', metadata);
@@ -162,7 +163,7 @@ export function mountHistoryScreen(root) {
           } else if (state.phase === 'loading') {
             dotStatus(status, refreshState, ['Loading history', refreshState.detail]);
           } else if (state.error) {
-            inlineStatus(status, '⚠ History unavailable', [errorLabel(state.error), refreshState.detail].join(' · '));
+            inlineStatus(status, `${warningSign} History unavailable`, [errorLabel(state.error), refreshState.detail].join(' · '));
           } else inlineStatus(status, '');
           pollingButton(toggle, state.poll.paused);
           paused = state.poll.paused;

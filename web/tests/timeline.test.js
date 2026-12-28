@@ -300,6 +300,7 @@ test('zero buckets have a chart, keyboard selector and complete data table witho
   click(dom,'timeline-toggle');await flush();
   assert.equal(dom.get('timeline-toggle').getAttribute('aria-expanded'),'true');assert.equal(dom.get('timeline-toggle').getAttribute('aria-pressed'),null);
   assert.equal(dom.get('timeline-chart').children.length,1);assert.equal(dom.get('timeline-chart').children[0].children[1].getAttribute('height'),'0');assert.equal(dom.get('timeline-zero').hidden,false);
+  assert.equal(dom.get('timeline-zero').textContent,'No executions created in this period.');
   assert.equal(dom.timelineBody.children[0].children.length,7);assert.equal(dom.timelineBody.children[0].children[2].textContent,'0');assert.equal(dom.get('timeline-choice').children.length,1);
   assert.equal(dom.timelineBody.children[0].children[0].children[0].getAttribute('datetime'),zero.data[0].start);assert.match(dom.get('timeline-scope').textContent,/All statuses/);
   const reads=dom.calls.length;click(dom,'timeline-toggle');await flush();
@@ -388,6 +389,24 @@ test('closing a refused timeline leaves a summary that failed for a while to its
   down = false; const count = run.calls.length;
   t.mock.timers.tick(5000); await flush();
   assert.deepEqual([run.calls.length, run.state.phase], [count + 2, 'ready']);
+});
+
+test('a timeline without executions says whether filters may be the reason, and an error is marked to wrap', async t => {
+  const zero = timelinePage([timelineBucket(undefined, undefined, { created_count: 0, started_count: 0, succeeded_count: 0, failed_count: 0 })]);
+  let down = false;
+  const dom = screen(t, async (resource, options) => {
+    if (down && resource === 'metrics/timeline') throw new ApiError('http', { status: 503 });
+    return resource === 'metrics/timeline' ? zero : response(resource, options);
+  });
+  const note = dom.get('timeline-zero'), status = dom.get('timeline-status');
+  await dom.view.apply(selection({ status: [4] })); click(dom, 'timeline-toggle'); await flush();
+  assert.deepEqual([note.hidden, note.textContent], [false, 'No executions match these filters in this period.']);
+  await dom.view.apply(selection()); await flush();
+  assert.deepEqual([note.hidden, note.textContent, status.dataset.error], [false, 'No executions created in this period.', undefined]);
+  down = true; await dom.view.refresh();
+  assert.match(status.textContent, /^The service is unavailable/); assert.equal(status.dataset.error, '');
+  down = false; await dom.view.refresh();
+  assert.deepEqual([status.textContent, status.dataset.error], ['', undefined]);
 });
 
 test('a timeline whose executions cannot be read says so and offers Retry', async t => {

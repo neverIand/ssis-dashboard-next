@@ -1,10 +1,11 @@
 import { drawIcon, mountFrame } from './diagram-frame.js';
-import { createDisplay, errorLabel } from './display.js';
+import { createDisplay, errorLabel, warningSign } from './display.js';
 import { mountErrorsButton } from './errors-button.js';
 import { mountDial } from './iteration-dial.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { mountParts } from './mount-parts.js';
 import { createMark, resultKey, resultText } from './result-mark.js';
+import { statusText } from './ui.js';
 import { buildTree, choose, diagram, leafKey, leastDial, recorded, stateKey } from './tree.js';
 
 const pageRows = 10;
@@ -52,7 +53,7 @@ export function mountTree(root, { metadata, actions }) {
       if (value === null) node.removeAttribute(name);
       else if (node.getAttribute(name) !== String(value)) node.setAttribute(name, value);
     };
-    const count = (value, one, many) => `${display.count(value)} ${value === 1 ? one : many}`;
+    const count = display.quantity;
     const listen = (node, event, handler) => {
       node.addEventListener(event, handler);
       own(() => node.removeEventListener(event, handler));
@@ -612,7 +613,7 @@ export function mountTree(root, { metadata, actions }) {
       for (const key of [...dials.keys()]) dropDial(key);
       letGo();
     }
-    function clearDiagram(message) {
+    function clearDiagram(message, failed) {
       const focused = canvas.contains(document.activeElement);
       dropDials();
       records.clear();
@@ -626,6 +627,7 @@ export function mountTree(root, { metadata, actions }) {
       describe(null);
       const note = element('p', 'empty-state');
       note.textContent = message;
+      if (failed) note.dataset.error = '';
       canvas.replaceChildren(note);
       scroll.removeAttribute('data-pannable');
       if (focused && execution !== null) toggle.focus({ preventScroll: true });
@@ -700,7 +702,7 @@ export function mountTree(root, { metadata, actions }) {
             if (before) openWays();
             paint();
           }
-        } else clearDiagram(hidden ? '' : page ? emptyMessage() : problem || 'Loading the tree…');
+        } else clearDiagram(hidden ? '' : page ? emptyMessage() : problem || 'Loading the tree…', !page && problem !== '');
         offerFailed();
         if (!tree) hide(collapse, true);
         hide(expand, !tree);
@@ -713,12 +715,14 @@ export function mountTree(root, { metadata, actions }) {
           ? ', perhaps some without a confirmed end' : ''}`;
         const notes = [info, calls?.meta.has_unidentified_starts && 'Some package starts have no event ID and are not shown',
           callsError && `Package starts unavailable${calls ? '. Previous ones shown' : ''}`, more].filter(Boolean).join(' · ');
-        text(status, hidden ? '' : error && page ? `⚠ Request failed. Previous tree shown. ${notes}`
-          : problem || (page ? notes : 'Loading the tree…'));
+        // Without a page the diagram says that the read runs or failed.
+        if (hidden) statusText(status, '');
+        else if (!page) statusText(status, '', problem || 'Loading the tree…');
+        else statusText(status, error ? `${warningSign} Request failed. Previous tree shown. ${notes}` : notes);
         const observed = page && `First page observed ${display.timestamp(page.meta.generated_at)}`;
         status.title = hidden ? '' : [observed, problem || errorLabel(callsError)].filter(Boolean).join(' · ');
-        if (error && !page) status.dataset.error = ''; else delete status.dataset.error;
-        if (!hidden && calls?.meta.has_unidentified_starts) status.dataset.missing = ''; else delete status.dataset.missing;
+        if (!hidden && (error || callsError || calls?.meta.has_unidentified_starts)) status.dataset.whole = '';
+        else delete status.dataset.whole;
         fit();
       },
       dispose() {

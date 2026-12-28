@@ -1,7 +1,7 @@
 import { eventMessage, eventQuery } from './events.js';
 import { clippedText } from './observation-page.js';
 import { showReset } from './filter-picker.js';
-import { mountSectionTable } from './section-table.js';
+import { coverageNote, mountSectionTable } from './section-table.js';
 import { requireNodes } from './mount-parts.js';
 
 export function mountEvents(root, { metadata, actions }) {
@@ -154,8 +154,8 @@ export function mountEvents(root, { metadata, actions }) {
       if (row.message.hidden) row.message.open = false;
       row.truncated.hidden = !item.truncated;
       // The limit counts the recorded message, before the displayed text drops its "<source name>:" prefix.
-      text(row.truncated, item.truncated ? `The server returned the first ${metadata.limits.max_text_characters
-      } characters. Search includes the full message.` : '');
+      text(row.truncated, item.truncated ? `First ${display.count(metadata.limits.max_text_characters)
+      } characters of the message. Search covers the full message.` : '');
       for (const [key] of fields) text(row.values[key], literal(item[key]));
       return row;
     }
@@ -211,12 +211,9 @@ export function mountEvents(root, { metadata, actions }) {
         text(path, applied.path ?? '');
         showDraft();
       },
-      pageInfo(page, state) {
-        const coverage = page.meta.availability === 'available' ? '' : page.meta.availability === 'not-recorded' ? ' · Not recorded'
-          : ' · Some may not be recorded';
-        return `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} events`
-          + (page.meta.has_unidentified_events ? ' · Some matching events have no event ID and are not listed' : '') + coverage;
-      },
+      pageInfo: (page, state) => `Page ${display.count(state.pageNumber)} · ${display.quantity(page.data.length, 'event')}`,
+      notes: page => [page.meta.has_unidentified_events && 'Some matching events have no event ID and are not listed',
+        coverageNote(page)].filter(Boolean),
       clearStatus() {
         status.textContent = notice.textContent = q.value = status.title = path.textContent = '';
         step.hidden = true;

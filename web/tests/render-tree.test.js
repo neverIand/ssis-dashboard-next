@@ -1628,7 +1628,7 @@ test('the first package start shows before any step has a row; a recorded end is
     coverage: { has_unidentified_starts: true, availability: 'unknown' } });
   assert.deepEqual(run.figures('Child.dtsx'), ['0 ms', 'Start/end recorded']);
   assert.match(run.dom.get('tree-status').textContent, /Some package starts have no event ID and are not shown/);
-  assert.equal(run.dom.get('tree-status').dataset.missing, '');
+  assert.equal(run.dom.get('tree-status').dataset.whole, '');
 });
 
 test('empty, failed and denied reads say what happened; a failed refresh keeps the previous tree', async t => {
@@ -1721,12 +1721,13 @@ test('a refresh is under way until the package calls are read, and drops what th
   const ended = () => { const response = detailResponse('17'); response.data.status = { code: 4, name: 'failed' }; return response; };
   const run = await mount(t, async () => treePage(loop), { base: ended, starts: () => answer() }), { dom } = run;
   const look = () => [dom.get('tree-status').textContent, dom.get('detail-status').textContent, dom.get('tree-scroll').getAttribute('aria-busy')];
-  assert.deepEqual(look(), ['4 rows · Package starts unavailable', 'Failed', 'false']);
+  assert.deepEqual(look(), ['4 rows · Package starts unavailable', 'Refresh failed', 'false']);
+  assert.equal(dom.get('tree-status').dataset.whole, '', 'what is missing is read in full');
   const late = deferred(); answer = () => late.promise; await run.refresh();
   assert.deepEqual(look(), ['4 rows', 'Ended', 'true']);
   assert.equal(dom.get('tree-retry').hidden, false, 'Retry keeps its place');
   late.reject(new ApiError('timeout')); await settle();
-  assert.deepEqual(look(), ['4 rows · Package starts unavailable', 'Failed', 'false']);
+  assert.deepEqual(look(), ['4 rows · Package starts unavailable', 'Refresh failed', 'false']);
 });
 
 test('a cut page of package starts that all ended says so too, after a note that some are missing', async t => {
@@ -1739,11 +1740,11 @@ test('a cut page of package starts that all ended says so too, after a note that
     '4 rows · Some package starts have no event ID and are not shown · More package starts are recorded');
 });
 
-test('on an ended execution a refresh without its package calls says Failed; their Retry alone does not', async t => {
+test('on an ended execution a refresh without its package calls says Refresh failed; their Retry alone does not', async t => {
   let failure = new ApiError('timeout');
   const ended = () => { const response = detailResponse('17'); response.data.status = { code: 4, name: 'failed' }; return response; };
   const run = await mount(t, async () => treePage(loop), { base: ended, starts: () => { throw failure; } }), page = run.dom.get('detail-status');
-  assert.equal(page.textContent, 'Failed');
+  assert.equal(page.textContent, 'Refresh failed');
   assert.match(page.title + run.dom.get('detail-poll-status').title, /Package starts unavailable · /);
   run.dom.get('tree-retry').dispatchEvent(new Event('click')); await settle();
   assert.equal(page.textContent, 'Ended');

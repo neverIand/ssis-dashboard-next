@@ -147,6 +147,10 @@ export function mountRangeEditor(form, { metadata, listen, onChoose }) {
         }
       }
       if (!range.from && !range.to) throw new SelectionError('Choose at least one date.');
+      const { from, to } = fields;
+      if (!include.checked && !exact.size && from.date.value && to.date.value && to.date.value < from.date.value) {
+        throw new SelectionError('Choose an end date on or after the start date.');
+      }
       choose(range);
     } catch (error) {
       notice.textContent = error instanceof SelectionError ? error.message : 'The range could not be resolved. Try again.';

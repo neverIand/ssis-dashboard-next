@@ -1,7 +1,7 @@
 import { formatCode, formatId } from './display.js';
 import { childSorts } from './children.js';
 import { executableSorts } from './executables.js';
-import { mountSectionTable } from './section-table.js';
+import { coverageNote, mountSectionTable } from './section-table.js';
 
 // A recorded step's result. A missing one means the step is still running only while the execution runs and the step has
 // started without an end; otherwise no result was recorded (the logging level, or an end that was never seen).
@@ -144,14 +144,10 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
         : page.meta.availability === 'not-recorded' ? `No ${singular}s recorded. Logging was disabled.`
           : page.meta.availability === 'unknown' ? `No ${singular}s. Some may not be recorded.`
             : `No ${singular}s.`,
-      pageInfo(page, state) {
-        // Normal coverage needs no note; only incomplete or unknown recording is called out.
-        const coverage = page.meta.availability === 'available' ? ''
-          : page.meta.availability === 'not-recorded' ? ' · Not recorded' : ' · Some may not be recorded';
-        return `Page ${display.count(state.pageNumber)} · ${display.count(page.data.length)} `
-          + (child ? 'calls' : 'executables')
-          + (child && page.meta.has_unidentified_starts ? ' · Some calls have no event ID and are not listed' : '') + coverage;
-      }
+      pageInfo: (page, state) => `Page ${display.count(state.pageNumber)} · `
+        + display.quantity(page.data.length, child ? 'call' : 'executable'),
+      notes: page => [child && page.meta.has_unidentified_starts && 'Some calls have no event ID and are not listed',
+        coverageNote(page)].filter(Boolean)
     };
   });
   // Lets rows say "package X" only for child packages; the detail screen knows the entry package.
