@@ -285,7 +285,13 @@ export function mountPackageFile(root, { metadata, actions }) {
       node.toggleAttribute('data-container', step.container);
       const icon = drawIcon(document, 'tree-icon', ...icons[typeOf(step.type).kind]);
       const words = element('span', 'package-text'), note = element('span', 'package-note'), result = createMark(document);
-      words.append(element('span', 'package-name', step.name), element('span', 'visually-hidden', more), note);
+      words.append(element('span', 'package-name', step.name), element('span', 'visually-hidden', more));
+      if (step.disabled) {
+        const tag = element('span', 'package-tag', 'Disabled');
+        tag.setAttribute('aria-hidden', 'true');   // the hidden words say it
+        words.append(tag);
+      }
+      words.append(note);
       head.append(icon, words, result.node);
       if (step.steps.length) {
         const toggle = element('span', 'package-toggle');
@@ -295,7 +301,6 @@ export function mountPackageFile(root, { metadata, actions }) {
         head.append(toggle);
       }
       node.append(head);
-      if (step.disabled) node.append(element('span', 'package-tag', 'Disabled'));
       node.addEventListener('keydown', event => keyDown(event, step));
       node.addEventListener('focus', () => {
         selected = true;
