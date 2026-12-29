@@ -80,9 +80,10 @@ export function createDisplay({ timeZone } = {}) {
         throw new TypeError('Invalid duration.');
       }
       if (value > 0 && value < 0.001) return '<1 ms';
-      const milliseconds = Math.round(value * 1000);
+      // The server gives units of 100 ns. Counting in them keeps halves exact: 0.5005 s times 1000 is 500.49999999999994.
+      const units = Math.round(value * 1e7), milliseconds = Math.round(units / 1e4);
       if (milliseconds < 1000) return `${milliseconds} ms`;
-      const seconds = Math.round(value * 10) / 10;
+      const seconds = Math.round(units / 1e6) / 10;
       if (seconds < 60) return `${seconds} s`;
       const whole = Math.round(value);
       if (whole < 3600) return `${Math.floor(whole / 60)} min ${String(whole % 60).padStart(2, '0')} s`;

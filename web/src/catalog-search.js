@@ -64,9 +64,11 @@ export function createCatalogSearch({ api, kind, limit, maxLimit = limit, publis
   }
   return {
     search(nextTerm = '', nextFolder = null, nextProject = null) {
+      const wanted = nextTerm.toLocaleLowerCase();
+      if (active && wanted === term && nextFolder === folder && nextProject === project) return;   // it is being read
       cancel();
       folder = nextFolder; project = nextProject;
-      term = nextTerm.toLocaleLowerCase();
+      term = wanted;
       cursor = null; rows = []; complete = false; failure = null; seenCursors = new Set();
       if (unscoped()) { emit('idle'); return; }
       return more();

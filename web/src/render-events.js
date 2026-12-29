@@ -55,7 +55,7 @@ export function mountEvents(root, { metadata, actions }) {
     const form = get('filters');
     const step = get('step'), path = get('path');
     requireNodes('events filter', copyStatus, form, step, path);
-    let applied = null;
+    let applied = null, link;
     const literal = (value) => value === null ? '—' : value === '' ? '(empty)' : String(value);
     const label = (value) => value === 'all' ? 'All events' : value.charAt(0).toUpperCase() + value.slice(1).replaceAll('-', ' ');
     kind.replaceChildren(...metadata.event_kinds.map((value) => {
@@ -204,8 +204,9 @@ export function mountEvents(root, { metadata, actions }) {
           : page.meta.availability === 'unknown' ? 'No matching events. Some may not be recorded.' : 'No matching events.',
       filters(state) {
         kind.value = state.query.kind;
-        if (!applied || applied.q !== state.query.q) q.value = state.query.q ?? '';
+        if (!applied || applied.q !== state.query.q || state.link !== link) q.value = state.query.q ?? '';
         applied = state.query;
+        link = state.link;
         showReset(reset, kind, applied.kind !== 'all' || applied.q !== null);
         step.hidden = applied.path === null;
         text(path, applied.path ?? '');

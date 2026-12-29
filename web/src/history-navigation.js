@@ -31,10 +31,13 @@ export function parseHistorySelection(search, metadata) {
   return historySelection(defaults, metadata);
 }
 // Only a URL that names a folder, project or package selects a scope; ?& or a bare status/order link stays unscoped.
-// Older links that name one field keep LIKE with * for the others, and explicit * patterns remain a deliberate search.
+// Older links that name one field keep LIKE with * for the others, and explicit * patterns remain a deliberate search. An exact
+// scope needs all three names: there a * would be a name nobody gave.
 export function scopedHistorySelection(search, metadata) {
   const selection = parseHistorySelection(search, metadata), params = new URLSearchParams(search);
-  return ['folder', 'project', 'package'].some(key => params.has(key)) ? selection : null;
+  const named = ['folder', 'project', 'package'].filter(key => params.has(key)).length;
+  if (selection.match === 'exact' && named % 3) throw new TypeError('Incomplete exact history scope.');
+  return named ? selection : null;
 }
 export function historySearch(selection, metadata) {
   const value = historySelection(selection, metadata);

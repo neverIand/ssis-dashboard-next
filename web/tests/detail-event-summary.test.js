@@ -179,3 +179,22 @@ test('event count wording follows zero, one and many while preserving links, lev
     assert.equal(dom.calls.length, (count + 1) * 2);
   }
 });
+
+test('when the earliest-error line goes away, its focus moves to the count of errors', async t => {
+  for (const change of ['denied', 'unlisted']) {
+    let gone = false;
+    const dom = mounted(t, { events: params => {
+      if (gone && change === 'denied') throw new ApiError('http', { status: 403 });
+      return eventPage([errorRow('1')], gone ? partial(params) : params);
+    } });
+    await flush(); await flush();
+    dom.get('first-error-link').focus();
+    dom.get('detail-refresh').dispatchEvent(new Event('click')); await flush(); await flush();
+    assert.ok(dom.document.activeElement === dom.get('first-error-link'), 'a line that stays keeps it');
+    gone = true;
+    dom.get('detail-refresh').dispatchEvent(new Event('click')); await flush(); await flush();
+    assert.equal(dom.get('first-error').hidden, true, change);
+    assert.ok(dom.document.activeElement === dom.field('errors'), change);
+    dom.dispose();
+  }
+});

@@ -28,7 +28,7 @@ class Control extends EventTarget {
   closest(selector) {
     return selector.split(', ').some(part => {
       const key = { '[data-selection-link]':'selectionLink', '[data-sort]':'sort', '[data-execution-link]':'executionLink',
-        '[data-selection-action]':'selectionAction' }[part];
+        '[data-selection-action]':'selectionAction', '[data-timeline-toggle]':'timelineToggle', '[data-reset-filters]':'resetFilters' }[part];
       return key && key in this.dataset;
     }) ? this : null;
   }
@@ -51,6 +51,7 @@ export function filtersDOM(metadata, search = '') {
   };
   add('fieldset');
   for (const key of ['filter-notice', 'reset-filters', 'apply-filters', 'recover-filters', 'time-notice', 'use-range', 'custom-window', 'time-fields', 'time-help']) add(`[data-${key}]`);
+  form.queries.get('[data-reset-filters]').dataset.resetFilters = '';
   add('.exact-times'); add('#include-time', 'input');
   const presets = [];
   for (const value of ['today', '24h', '7d', '30d', '180d', 'custom']) {
