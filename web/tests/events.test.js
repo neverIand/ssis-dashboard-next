@@ -493,3 +493,18 @@ test('the event reader checks time order with ties by event ID in the direction;
     assert.throws(() => eventQuery({ ...query, sort: 'event_id', direction }, metadata));
   }
 });
+
+test('a link to a category takes away a search that was typed but not applied; the tab itself keeps it', async t => {
+  const run = mounted(t, async (resource, { params }) => response(resource, params)); await flush(); run.action('toggle'); await flush();
+  const { dom } = run, q = dom.get('events-q');
+  const follow = async hash => { dom.window.location.hash = hash; dom.window.dispatchEvent(new Event('hashchange')); await flush(); await flush(); };
+  for (const from of ['events', 'executables']) {
+    await follow('#events/errors'); q.value = 'draft'; q.dispatchEvent(new Event('input'));
+    if (from !== 'events') { await follow(`#${from}`); dom.get('events-toggle').dispatchEvent(new Event('click')); await flush(); await flush(); }
+    assert.equal(q.value, 'draft'); assert.equal(dom.get('events-apply').className, 'button-primary');
+    if (from !== 'events') await follow(`#${from}`);
+    await follow('#events/warnings');
+    assert.equal(run.calls.at(-1).params.kind, 'warnings'); assert.equal(run.calls.at(-1).params.q, null);
+    assert.equal(q.value, '', from); assert.equal(dom.get('events-apply').className, '', from);
+  }
+});

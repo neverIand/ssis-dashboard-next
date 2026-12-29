@@ -681,7 +681,7 @@ test('a single timeline click keeps the Status draft visible and cancellable or 
 });
 
 test('a canceled selection pointer leaves Status open and allows a later keyboard close', t => {
-  for (const action of ['selectionAction', 'selectionLink', 'sort', 'executionLink']) {
+  for (const action of ['selectionAction', 'selectionLink', 'sort', 'executionLink', 'timelineToggle', 'resetFilters']) {
     const dom = setup(t); dom.open('status');
     const status = dom.get('#status'), panel = dom.get('[data-filter-panel="status"]');
     status.children[1].checked = true; status.dispatchEvent(new Event('change'));
@@ -915,4 +915,63 @@ test('a filter mount whose first apply throws reports that error and leaves no l
     api: { get: async () => envelope() }, onApplied: () => { throw failure; } }), error => error === failure);
   assert.equal(count(), before);
   assert.deepEqual(observed, ['disconnected']);
+});
+
+// The pointer goes down, the popover closes itself and the control takes the focus, all before the click.
+function press(dom, target) {
+  dom.document.dispatchEvent(eventAt('pointerdown', target));
+  dom.get('[data-filter-panel="status"]').hidePopover();
+  dom.document.dispatchEvent(eventAt('focusin', target));
+}
+function draftStatus(dom, index) {
+  dom.open('status');
+  const status = dom.get('#status'); status.children[index].checked = true; status.dispatchEvent(new Event('change'));
+}
+
+test('Timeline takes its click before an open Status draft applies', t => {
+  const dom = setup(t); draftStatus(dom, 1);
+  const toggle = dom.document.createElement('button'); toggle.dataset.timelineToggle = '';
+  press(dom, toggle);
+  assert.equal(dom.applied.length, 1, 'the list on view stays until the click');
+  dom.document.dispatchEvent(eventAt('click', toggle));
+  assert.equal(dom.applied.length, 2);
+  assert.deepEqual(dom.applied.at(-1).status, [1]);
+});
+
+test('Reset drops an open Status draft without applying it first', t => {
+  const dom = setup(t, '?' + new URLSearchParams({ folder, sort: 'created_at' })), pushed = t.mock.method(dom.window.history, 'pushState');
+  draftStatus(dom, 1);
+  const reset = dom.get('[data-reset-filters]');
+  press(dom, reset); reset.click(); dom.document.dispatchEvent(eventAt('click', reset));
+  assert.equal(dom.applied.length, 1, 'the filters are as before, so nothing is read');
+  assert.equal(pushed.mock.callCount(), 0);
+  assert.equal(dom.get('#status').children[1].checked, false);
+});
+
+test('a folder or project opened in another tab takes the Status draft with it, a card keeps its own statuses', t => {
+  for (const [card, expected] of [[false, [1]], [true, [2]]]) for (const activation of ['click', 'auxclick']) {
+    const dom = setup(t); draftStatus(dom, 1);
+    const link = dom.document.createElement('a'); link.dataset.selectionLink = '';
+    if (card) link.dataset.statusCard = 'running';
+    const query = new URLSearchParams({ folder, project, sort: 'created_at', ...card ? { status: '2' } : {} });
+    link.href = `/dashboard/app/?${query}`; link.setAttribute('href', link.href);
+    press(dom, link); dom.document.dispatchEvent(eventAt(activation, link));
+    assert.deepEqual(dom.applied.at(-1).status, [1]);
+    const opened = parseSelection(new URL(link.getAttribute('href'), dom.window.location.origin).search, settings);
+    assert.deepEqual(opened, { ...parseSelection(`?${query}`, settings), status: expected });
+  }
+});
+
+test('Enter during a catalog search that is being read leaves it alone', async t => {
+  const dom = filtersDOM(settings), reads = [];
+  const filters = mountFilters(dom.root, { metadata: settings, appBase: '/dashboard/app/', effectiveWindow: () => null, onApplied() {},
+    api: { get: (kind, { params, signal }) => { const wait = deferred(); reads.push({ params, signal }); return wait.promise; } } });
+  t.after(() => filters.dispose());
+  const enter = () => dom.get('#folder-search').dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' }));
+  dom.open('folder'); dom.edit('#folder-search', 'Fol'); enter();
+  const count = reads.length;
+  enter(); await settled();
+  assert.equal(reads.length, count); assert.equal(reads.at(-1).signal.aborted, false);
+  dom.edit('#folder-search', 'Fold'); enter();
+  assert.equal(reads.length, count + 1, 'other text is read'); assert.equal(reads.at(-2).signal.aborted, true);
 });

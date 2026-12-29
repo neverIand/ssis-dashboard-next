@@ -400,6 +400,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     // Without an execution, not read yet or no longer there, the choice waits for the next one read.
     if (!state.response) { initialTab = target; tabInitialized = false; return; }
     const key = target.tab;
+    // A link to a category of events, unlike the tab itself, also takes away a search that was typed but not applied.
+    if (key === 'events' && target.kind !== undefined) updateSection('events', { link: target });
     if (state[key].open && state.activeTab === key) {
       return key === 'events' && target.kind !== undefined
         ? applySection(key, { kind: target.kind, q: null, path: target.path ?? null }) : undefined;

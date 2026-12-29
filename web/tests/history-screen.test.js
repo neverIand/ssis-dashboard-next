@@ -474,6 +474,30 @@ test('a status preset applies to the loaded scope, keeps the unapplied draft and
   assert.match(dom.get('history-scope-notice').textContent, /^Changes not applied\.$/);
 });
 
+test('a control of the loaded scope does not write to a field that is being edited', async t => {
+  const dom = rowsScreen(t, scoped);
+  await settleOnce();
+  const field = dom.inputs.package; field.value = 'New.dtsx';
+  let writes = 0, value = field.value;
+  Object.defineProperty(field, 'value', { get: () => value, set: next => { writes += 1; value = next; } });
+  dom.get('history-presets').children.find(button => button.dataset.historyPreset === 'failed').dispatchEvent(new Event('click'));
+  await settleOnce();
+  assert.equal(new URL(dom.history().at(-1), 'https://example.test').searchParams.get('status'), '4,6');
+  assert.deepEqual([value, writes], ['New.dtsx', 0], 'a write would move the caret to the end');
+});
+
+test('an exact link without all three names reads nothing and shows an empty Exact form', async t => {
+  for (const search of ['?match=exact&folder=Sales&project=Orders', '?match=exact&package=Main.dtsx']) {
+    const dom = rowsScreen(t, search);
+    await settleOnce();
+    assert.equal(dom.history().length, 0, search);
+    assert.deepEqual(['match', 'folder', 'project', 'package'].map(key => dom.inputs[key].value), ['exact', '', '', '']);
+  }
+  const star = rowsScreen(t, '?match=exact&folder=Sales&project=Orders&package=*');
+  await settleOnce();
+  assert.equal(star.history().length, 1, 'a * that is written out is a name');
+});
+
 test('switching to Exact clears pure wildcards and explains literal * and %', async t => {
   const dom = rowsScreen(t, '?match=like&folder=*&project=Pro%25&package=*');
   await settleOnce();

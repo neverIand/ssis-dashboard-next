@@ -79,11 +79,10 @@ export function mountHistoryScreen(root) {
       // here leaves that move alone.
       const select = (value, push = true, keepDraft = false, restart = false) => {
         try {
-          const drafts = keepDraft ? Object.fromEntries(Object.entries(controls).map(([key, input]) => [key, input.value])) : null;
-          selection = historySelection(value, metadata); navigation.historySelection = selection; show();
+          selection = historySelection(value, metadata); navigation.historySelection = selection;
+          if (!keepDraft) show();   // writing a draft back would move the caret of a field being edited
           if (restart) view.cancelPageChange();
           persistent = ['']; notice.textContent = '';
-          if (drafts) for (const [key, input] of Object.entries(controls)) input.value = drafts[key];
           loaded = true; showIdle(false); showTitle();
           if (push) window.history.pushState(refreshPauseState(paused), '', historyHref(selection, navigation));
           shown = window.location.search;

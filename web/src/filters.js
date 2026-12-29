@@ -3,7 +3,7 @@ import { createCatalogSearch } from './catalog-search.js';
 import { executionHref, readDetailFragment } from './detail-navigation.js';
 import { mountRangeEditor } from './range-editor.js';
 import { readRefreshPause, refreshPauseState, saveRefreshPause } from './refresh-pause.js';
-import { catalogName, createSelectionSession, packageNameUnits, SelectionError, selectionSearch, validateSelection,
+import { catalogName, createSelectionSession, packageNameUnits, parseSelection, SelectionError, selectionSearch, validateSelection,
   withPackageExtension }
   from './selection.js';
 import { rangeLabel } from './time-range.js';
@@ -267,7 +267,7 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
   listen(document, 'pointerdown', event => {
     if (opened?.key === 'status') {
       opened.activation = event.target.closest?.(
-        '[data-selection-link], [data-selection-action], [data-sort], [data-execution-link]');
+        '[data-selection-link], [data-selection-action], [data-sort], [data-execution-link], [data-timeline-toggle], [data-reset-filters]');
     }
   });
   listen(document, 'pointercancel', () => { if (opened) opened.activation = null; });
@@ -288,6 +288,13 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
       link.setAttribute('href', executionHref(link.dataset.executionId,
         validateSelection(session.draft, metadata), { metadata, appBase, origin: window.location.origin,
           section: readDetailFragment(new URL(link.href, window.location.origin).hash, metadata) }));
+    }
+    // A folder or project opened in another tab takes the draft with it too; a card has statuses of its own.
+    const scope = event.target.closest?.('[data-selection-link]');
+    if (opened.key === 'status' && scope && scope.dataset.statusCard === undefined) {
+      const { search } = new URL(scope.href, window.location.origin);
+      scope.setAttribute('href', appBase
+        + selectionSearch({ ...parseSelection(search, metadata), status: session.draft.status }, metadata));
     }
     close();
   }

@@ -278,6 +278,9 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       }
       if (metadata.capabilities.events && state.response) showEarliestError(state.events, state.response.data.event_counts);
       else hideEarliestError();
+      if (focused === firstErrorLink && firstError.hidden && !content.hidden) {
+        countLinks.find(link => link.dataset.eventCountLink === 'errors')?.focus({ preventScroll: true });
+      }
       tabView.render(state);
       if (content.hidden && protectedFocus) main.focus({ preventScroll: true });
       if (currentPosition) restorePosition(currentPosition);

@@ -97,7 +97,7 @@ test('every time formatter distinguishes both fold occurrences, including half-h
 test('durations use readable units and carry rounding across unit boundaries', () => {
   for (const [seconds, text] of [[0.001, '1 ms'], [0.85, '850 ms'], [0.9996, '1 s'],
     [1, '1 s'], [4.56, '4.6 s'], [59.94, '59.9 s'], [59.99, '1 min 00 s'],
-    [65.255, '1 min 05 s'], [3599.9, '1 h 00 min'], [7380, '2 h 03 min']]) {
+    [0.5005, '501 ms'], [4.35, '4.4 s'], [65.255, '1 min 05 s'], [3599.9, '1 h 00 min'], [7380, '2 h 03 min']]) {
     assert.equal(display.duration(seconds), text);
   }
 });
