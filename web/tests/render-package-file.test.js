@@ -54,7 +54,7 @@ async function mount(t, { load = async () => view, show = true, rows = null, met
       .map(({ children: [, value] }) => (value.children[0] ?? value).textContent),
     errors: () => get('current').children[1],
     // What stands under the name of a step, and its result; null where that is not shown.
-    says(label) { const node = this.find(label), note = words(node).children[2], result = node.children[0].children[2]; return [note, result].map(item => item.hidden || item.style.visibility === 'hidden' ? null : item.textContent); },
+    says(label) { const node = this.find(label), note = words(node).children.at(-1), result = node.children[0].children[2]; return [note, result].map(item => item.hidden || item.style.visibility === 'hidden' ? null : item.textContent); },
     toggle(label) { press(this.find(label).children[0].children[3]); },
     dials: () => get('diagram').children.filter(node => node.className === 'package-dial').map(node => node.children[0].children[2].children[1].children[1].textContent),
     turn(by, at = 0) { const wheel = get('diagram').children.filter(node => node.className === 'package-dial')[at].children[0].children[2].children[1]; press(wheel.children[by < 0 ? 0 : 2]); },
@@ -107,6 +107,9 @@ test('an opened file shows its steps in reading order with their names, types an
   assert.deepEqual(run.boxes().map(node => ['level', 'posinset', 'setsize', 'expanded'].map(name => node.getAttribute(`aria-${name}`))),
     [['1', '1', '3', null], ['1', '2', '3', 'true'], ['2', '1', '2', null], ['2', '2', '2', null], ['1', '3', '3', null]]);
   assert.equal(run.find('Notify').textContent, 'Notify, Contoso.Notify · Disabled, after Load (on failure and if an expression is true)Disabled');
+  // In the box and under the name, where it covers nothing else.
+  const tag = run.find('Notify').children[0].children[1].children[2];
+  assert.deepEqual([tag.className, tag.textContent, tag.getAttribute('aria-hidden')], ['package-tag', 'Disabled', 'true']);
   assert.match(run.find('Finish').textContent, /after any of Loop \(on completion\), Prepare$/);
   assert.deepEqual([run.labels(), run.get('diagram').getAttribute('role')], [['Completion', 'Failure · fx'], 'tree']);
   const [plain, any, heads] = run.get('diagram').children[0].children.map(path => path.getAttribute('d').match(/M/g).length);

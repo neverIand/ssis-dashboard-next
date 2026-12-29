@@ -67,7 +67,6 @@ The 28 December run covered all four status boxes, refreshes, column sorts, pagi
 | Tree, dial | A loop with a failed iteration | Opens at the first failure. Previous and next failure reach the expected iterations. |
 | Tree, **Show errors** | Compare a failed step inside a loop with SQL | The Events path and count match the step and its descendants |
 | Tree, **Package file** | A file saved by SQL Server 2014 | Check class names, positions, constraints and results |
-| Tree, **Call** | Retest the long paths from [29 December](#office-package-files-29-december-2026) in both layouts after a fix | Mode switches, file picker, summary and restore button stay usable without scrolling the page horizontally |
 | Tree, size | Repeat on a larger execution if the query finds one beyond 363 rows | Opens and closes promptly, **Expand view** fills the window and Escape leaves it |
 
 ### 4. Only if an execution is running
@@ -344,9 +343,13 @@ Chrome on the office VDI showed 0.8.2 alpha with text buttons for Expand view an
 
 **Visual Studio 2022 comparison — PASS for the sampled constraints.** The project targeted SQL Server 2022. The designer showed the same relative placement of the 13 steps, the failure branch to the right and two expression constraints on the split. Two dashed arrows reached the final task from above and from the right in both diagrams. The dashboard uses neutral lines and text for the conditions. The six-step file also matched the designer on both loop containers, the four script tasks and the expression between the first two tasks inside the inner loop. This checks the visible structure only. The target version does not identify the SQL Server version hosting the dashboard.
 
-**FAIL for long call paths.** With eight calls and repeated caller names, the selector used full paths. At about 1,130 pixels of browser content width it occupied about 840 pixels. Open file obscured the mode controls, the status wrapped into a narrow column, and the inline page scrolled horizontally by about 200 pixels. In the expanded panel Restore view was off screen. Escape worked. Switching to a single-call file cleared the overflow. Verify separately on the newer icon build.
+**Long call paths on the text-button build — FAIL.** With eight calls and repeated caller names, the selector used full paths. At about 1,130 pixels of browser content width it occupied about 840 pixels. Open file obscured the mode controls, the status wrapped into a narrow column, and the inline page scrolled horizontally by about 200 pixels. In the expanded panel Restore view was off screen. Escape worked. Switching to a single-call file cleared the overflow.
 
 Visual Studio reported two warnings about protected project information and zero errors. No protected value was needed for this comparison. On exit the user settings file (`.dtproj.user`) had a new modification time. The two package files compared in the designer retained their original modification times. Visual Studio and the developer tools were closed and the Live 24-hour Overview restored. No package was run or saved.
+
+**Long call paths on the icon build — PASS on retest.** At the same approximate browser width, the same six-step file on the 325-row execution showed all eight calls in the menu. The closed selector took about 330 pixels. Both layouts kept the mode buttons, Open file, the summary and the view controls visible without horizontal page scrolling. Several calls still look alike in the closed field. Opening the list distinguishes them and hovering shows the full path.
+
+After selecting the sixth call, End selected the eighth. Expand view retained it. Selecting the second call in the expanded view updated the tooltip. Collapse all and Expand all worked. Restore view and a round trip through Recorded preserved the file and the second call. The browser returned to the Live 24-hour Overview.
 
 ### Office browser run, 28 December 2026
 
