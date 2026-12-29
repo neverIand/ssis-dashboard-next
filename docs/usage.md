@@ -133,7 +133,7 @@ The Tree tab draws the recorded executables of the execution as a diagram.
 
 - **Search** is literal (no wildcards) and matches the whole message, even when only its beginning is shown. Pressing it with the text that already applies does nothing, unless the last read failed; with the field emptied it lifts the search.
 - Opened with **Show errors** in the Tree tab, the list holds only the errors of that step and of what it holds, and names the step above the table. Search works within it; **All steps**, another category or **Reset** lifts it.
-- The earliest-error line appears only after the first Errors page of the whole execution is read, with no search or step and oldest first. It is hidden once a list of errors reports that some have no public ID.
+- The earliest-error line appears only after the first Errors page of the whole execution is read, with no search or step and oldest first. That list takes errors of message type 120, which are all errors seen so far; an earlier `OnError` event of another type would be in the count but not named here. It is hidden once a list of errors reports that some have no public ID.
 - Search text and the step stay out of the URL and browser history.
 
 ### Parameters and overrides

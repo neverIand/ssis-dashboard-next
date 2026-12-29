@@ -713,7 +713,8 @@ components:
         duplicate_warnings: {type: integer, minimum: 0, maximum: 9007199254740991}
         memory_warnings: {type: integer, minimum: 0, maximum: 9007199254740991}
       description: Counts of visible recorded messages. All includes other/unknown kinds; duplicate warnings are
-        a subset of warnings. Heuristics use full source text and catalog collation; zero does not prove no event occurred.
+        a subset of warnings. Errors are the OnError events of any message type, while the list of errors takes those
+        of type 120. Heuristics use full source text and catalog collation; zero does not prove no event occurred.
     Capabilities:
       type: object
       additionalProperties: false
@@ -2283,8 +2284,8 @@ components:
       name: kind
       in: query
       required: false
-      description: Category before search/paging; duplicate/memory categories retain documented legacy substring
-        heuristics.
+      description: Category before search/paging; errors are OnError events of message type 120, the type SSISDB gives
+        errors; duplicate/memory categories retain documented legacy substring heuristics.
       schema:
         type: string
         enum: [all, errors, warnings, duplicate-warnings, memory-warnings]
@@ -2302,9 +2303,8 @@ components:
       in: query
       required: false
       description: Execution path of a step, a container or an iteration; only with kind=errors. Only errors recorded at
-        exactly this path or beneath it (after a backslash or an opening bracket), case- and space-sensitive. With a path, an error is an OnError event
-        of message type 120, the type SSISDB gives errors; without one, any OnError event. has_unidentified_events is
-        about the same selection.
+        exactly this path or beneath it (after a backslash or an opening bracket), case- and space-sensitive.
+        has_unidentified_events is about the same selection.
       schema: {type: string, maxLength: 4000, minLength: 1, x-sql-max-utf16-units: 4000}
     Bucket:
       name: bucket
