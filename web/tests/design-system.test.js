@@ -652,7 +652,7 @@ test('boxes, steps and the dial of the Tree tab take their colours, corners and 
   for (const [selector, property, value] of [['.tree-box[data-result="0"]', 'border-color', 'var(--sd-success)'],
     ['.tree-box[data-result="1"]', 'border-color', 'var(--sd-error)'], [`${step}[data-result="0"]`, 'border-color', 'var(--sd-success)'],
     [failed, 'border-color', 'var(--sd-error)'], [[step, failed, `${step}[aria-selected="true"]`], 'border-color', 'var(--sd-action)'],
-    ['.package-tag', 'color', 'var(--sd-secondary)'], ['.package-tag', 'overflow-wrap', 'anywhere'], ['.package-label', 'border-radius', 'var(--sd-radius-chip)'],
+    ['.package-note', 'color', 'var(--sd-secondary)'], ['.package-label', 'border-radius', 'var(--sd-radius-chip)'],
     ['.dial-controls', 'border-radius', 'var(--sd-radius)'], ['.tree-row', 'scroll-margin', '1rem'],
     ['.dial-mark', 'fill', 'var(--sd-error)'], ['.dial-controls .dial-mark', 'stroke', 'none'],
     [':root', '--sd-font-dial', 'Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif'],

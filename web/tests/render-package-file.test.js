@@ -106,10 +106,9 @@ test('an opened file shows its steps in reading order with their names, types an
   assert.equal(run.get('status').textContent, 'Load.dtsx · 5 steps · reading the results…');
   assert.deepEqual(run.boxes().map(node => ['level', 'posinset', 'setsize', 'expanded'].map(name => node.getAttribute(`aria-${name}`))),
     [['1', '1', '3', null], ['1', '2', '3', 'true'], ['2', '1', '2', null], ['2', '2', '2', null], ['1', '3', '3', null]]);
-  assert.equal(run.find('Notify').textContent, 'Notify, Contoso.Notify · Disabled, after Load (on failure and if an expression is true)Disabled');
-  // In the box and under the name, where it covers nothing else.
-  const tag = run.find('Notify').children[0].children[1].children[2];
-  assert.deepEqual([tag.className, tag.textContent, tag.getAttribute('aria-hidden')], ['package-tag', 'Disabled', 'true']);
+  assert.equal(run.find('Notify').textContent, 'Notify, Contoso.Notify, after Load (on failure and if an expression is true)Disabled');
+  assert.deepEqual([run.says('Notify'), Boolean(run.find('Notify').title), run.find('Notify').children[0].title], [['Disabled', null], false, 'Contoso.Notify · Disabled']);
+  assert.deepEqual(run.boxes().map(node => node.getAttribute('data-disabled') !== null), [false, false, false, true, false]);
   assert.match(run.find('Finish').textContent, /after any of Loop \(on completion\), Prepare$/);
   assert.deepEqual([run.labels(), run.get('diagram').getAttribute('role')], [['Completion', 'Failure · fx'], 'tree']);
   const [plain, any, heads] = run.get('diagram').children[0].children.map(path => path.getAttribute('d').match(/M/g).length);
@@ -282,7 +281,7 @@ test('steps show what this execution recorded for them, and say so where it reco
   await run.open(packageText(steps));
   assert.equal(run.get('status').textContent, 'Load.dtsx · 5 steps · Failure, 0 ms');
   assert.deepEqual(['Prepare', 'Loop', 'Load', 'Notify', 'Finish'].map(name => run.says(name)), [['0 ms', 'Success'],
-    ['0 ms · 4 iterations · 1 failed', 'Failure'], ['0 ms', 'Failure'], ['Not recorded', null], ['Not recorded', null]]);
+    ['0 ms · 4 iterations · 1 failed', 'Failure'], ['0 ms', 'Failure'], ['Disabled', null], ['Not recorded', null]]);
   assert.deepEqual(['Prepare', 'Load', 'Finish'].map(name => run.find(name).dataset.result), ['0', '1', '']);
   run.focus('Load');
   assert.deepEqual(run.details().slice(0, 3), ['Load', 'Data Flow Task', 'Failure']);
@@ -734,6 +733,13 @@ test('steps that share a name, or whose name reads as a path, take no result', a
   run.focus('Work'); assert.equal(run.errors().hidden, true);
 });
 
+test('a disabled step that was recorded says both, on one line', async t => {
+  const run = await mount(t, { rows: [row('\\Work', { result: failure })] });
+  await run.open(packageText([{ name: 'Work', disabled: true }, { name: 'Box', disabled: true, steps: [{ name: 'Load' }] }]));
+  assert.deepEqual(['Work', 'Box', 'Load'].map(name => run.says(name)), [['Disabled · 0 ms', 'Failure'], ['Disabled', null], ['Not recorded', null]]);
+  run.focus('Box'); assert.equal(run.details()[2], 'Not recorded', 'the details still say it');
+});
+
 test('a step with a bracket in its name does not pass for an event handler', async t => {
   const run = await mount(t, { rows: [row('\\Loop.EventHandlers[OnError]\\Mail', { result: failure })] });
   await run.open(packageText([{ name: 'Loop.EventHandlers[OnError]', steps: [{ name: 'Mail' }] }]));
@@ -783,7 +789,7 @@ test('another version of the file, partial data, a failed read and another execu
   await run.open(packageText(steps));
   assert.equal(run.get('status').textContent, 'Load.dtsx · 5 steps · Failure, 0 ms · 2 recorded steps are not in this file, which may be another version'
     + ' · partial data: 10 rows loaded · other calls of this package may be missing');
-  assert.deepEqual([run.says('Finish'), run.says('Notify')], [['Not loaded', null], ['Not loaded', null]], 'a disabled step too');
+  assert.deepEqual([run.says('Finish'), run.says('Notify')], [['Not loaded', null], ['Disabled · Not loaded', null]], 'a disabled step too');
   const twice = [row('\\Prepare'), row('\\Prepare'), row('\\Finish', { ended_at: null, duration_seconds: null, result: null })];
   run.refresh(twice, { error: { message: 'Down', requestId: null } });
   assert.deepEqual([run.says('Prepare'), run.says('Finish')], [['2 rows', null], ['—', 'No result recorded']]);

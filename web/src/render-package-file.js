@@ -143,13 +143,15 @@ export function mountPackageFile(root, { metadata, actions }) {
     function noteOf(step) {
       const { place } = results.get(step), { seen, total } = recordedFor(step);
       const own = seen ? display.duration(seen.duration_seconds)
-        : total ? count(total, 'row', 'rows') : place?.iterations ? '' : missing();
-      return [own, place?.iterations && count(place.iterations, 'iteration', 'iterations'),
+        : total ? count(total, 'row', 'rows')
+        // That a disabled step was not recorded goes without saying.
+        : place?.iterations || (step.disabled && missing() === 'Not recorded') ? '' : missing();
+      return [step.disabled && 'Disabled', own, place?.iterations && count(place.iterations, 'iteration', 'iterations'),
         place?.failedIterations && `${display.count(place.failedIterations)} failed`].filter(Boolean).join(' · ');
     }
     function paintStep(step) {
       const { node, note, result } = records.get(step), { seen } = recordedFor(step);
-      text(note, call ? noteOf(step) : '');
+      text(note, call ? noteOf(step) : step.disabled ? 'Disabled' : '');
       if (note.title !== note.textContent) note.title = note.textContent;   // which the step may cut off
       note.hidden = note.textContent === '';
       // An empty place for the icon, so that the name wraps alike in every iteration.
@@ -278,20 +280,16 @@ export function mountPackageFile(root, { metadata, actions }) {
 
     function createRecord(step) {
       const node = element('div', 'package-step'), head = element('div', 'package-head');
-      const more = `, ${typeText(step)}${step.after.length ? `, after ${runsAfter(step)}` : ''}`;
+      // The note says of a disabled step that it is.
+      const more = `, ${step.disabled ? typeOf(step.type).name : typeText(step)}${step.after.length ? `, after ${runsAfter(step)}` : ''}`;
       node.setAttribute('role', 'treeitem');
-      node.title = typeText(step);
+      head.title = typeText(step);   // on the step itself it would be read out after the same words in its name
       node.toggleAttribute('data-off', step.off);
+      node.toggleAttribute('data-disabled', step.disabled);
       node.toggleAttribute('data-container', step.container);
       const icon = drawIcon(document, 'tree-icon', ...icons[typeOf(step.type).kind]);
       const words = element('span', 'package-text'), note = element('span', 'package-note'), result = createMark(document);
-      words.append(element('span', 'package-name', step.name), element('span', 'visually-hidden', more));
-      if (step.disabled) {
-        const tag = element('span', 'package-tag', 'Disabled');
-        tag.setAttribute('aria-hidden', 'true');   // the hidden words say it
-        words.append(tag);
-      }
-      words.append(note);
+      words.append(element('span', 'package-name', step.name), element('span', 'visually-hidden', more), note);
       head.append(icon, words, result.node);
       if (step.steps.length) {
         const toggle = element('span', 'package-toggle');
