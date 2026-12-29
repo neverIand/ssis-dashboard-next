@@ -54,7 +54,7 @@ class EventPathSQLTests(unittest.TestCase):
                     message = 'needle' if number == 2 else 'other'
                     self.events.append((identifier, operation, f'2026-12-27T00:00:{identifier * 7 % 60:02}+00:00', name, 120 if name == 'OnError' else 110, 40, message,
                                         'Main.dtsx', '\\Package', path, 'Task', None))
-        # An error by name alone is no error of its step.
+        # An error by name alone is in neither list of errors.
         self.events.append((len(self.events) + 1, EXECUTION, '2026-12-27T00:01:00+00:00', 'OnError', 110, 40, 'other', 'Main.dtsx',
                             '\\Package', STEP, 'Task', None))
         # A step whose name ends in a character of two units.
@@ -90,8 +90,8 @@ class EventPathSQLTests(unittest.TestCase):
         return upper, found
 
     def expected(self, path, *, kind=1, search=None, by_time=1, descending=0):
-        rows = [event for event in self.events if event[1] == EXECUTION and (path is None or event[4] == 120 and beneath(event[9], path))
-                and (kind == 0 or event[3] == 'OnError') and (search is None or search in event[6])]
+        rows = [event for event in self.events if event[1] == EXECUTION and (path is None or beneath(event[9], path))
+                and (kind == 0 or event[3] == 'OnError' and event[4] == 120) and (search is None or search in event[6])]
         rows.sort(key=lambda event: (event[2], event[0]) if by_time else event[0], reverse=bool(descending))
         return max((event[0] for event in rows), default=None), [event[0] for event in rows]
 

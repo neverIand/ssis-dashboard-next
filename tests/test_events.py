@@ -43,11 +43,11 @@ class EventTests(DetailSectionTests, unittest.TestCase):
             if r['execution_id']!=identifier:
                 continue
             name,message = r['event_name'],r['message']
-            match = (kind==0 or kind==1 and name=='OnError' or kind==2 and name=='OnWarning'
+            match = (kind==0 or kind==1 and name=='OnError' and r['message_type']==120 or kind==2 and name=='OnWarning'
                      or kind==3 and name=='OnWarning' and message is not None and 'duplicate' in message.lower()
                      or kind==4 and name=='OnInformation' and message is not None and 'memory allocation' in message.lower())
             place = r['execution_path']
-            match = match and (path is None or r['message_type']==120 and place is not None
+            match = match and (path is None or place is not None
                                and (place==path or place.startswith((path+'\\',path+'['))))
             if match and (text is None or message is not None and text.lower() in message.lower()):
                 source.append(r)
@@ -117,7 +117,7 @@ class EventTests(DetailSectionTests, unittest.TestCase):
         self.query.assert_not_called()
 
     def test_categories_search_full_text_and_literal_character_binding(self):
-        self.rows=[event(1,event_name='OnError',message='error'),event(2,message='warning'),
+        self.rows=[event(1,event_name='OnError',message_type=120,message='error'),event(2,message='warning'),
                    event(3,message='DUPLICATE warning'),event(4,event_name='OnInformation',message='memory allocation'),
                    event(5,event_name=None,message=None)]
         for kind,expected in (('all',['1','2','3','4','5']),('errors',['1']),('warnings',['2','3']),

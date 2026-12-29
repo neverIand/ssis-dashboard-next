@@ -11,7 +11,8 @@ END;
 DECLARE @filter nvarchar(max) = N' FROM catalog.event_messages AS m WHERE m.operation_id = @execution_id'
     + CASE @kind
         WHEN 0 THEN N''
-        WHEN 1 THEN N' AND m.event_name = N''OnError'''
+        -- The message type is in the table whose rows the view checks one by one for a reader, so it spares it all others.
+        WHEN 1 THEN N' AND m.message_type = 120 AND m.event_name = N''OnError'''
         WHEN 2 THEN N' AND m.event_name = N''OnWarning'''
         WHEN 3 THEN N' AND m.event_name = N''OnWarning'' AND m.message LIKE N''%duplicate%'''
         WHEN 4 THEN N' AND m.event_name = N''OnInformation'' AND m.message LIKE N''%memory allocation%'''
@@ -22,9 +23,8 @@ DECLARE @filter nvarchar(max) = N' FROM catalog.event_messages AS m WHERE m.oper
         LOWER(@q COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2,
         LOWER(m.message COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2) > 0' END
     -- A step or what it holds, by the exact text: its path, then nothing, a separator or an iteration. The length tells
-    -- the step itself, as a comparison takes a space at the end for nothing. Only errors are asked for by path: their
-    -- message type is in the table whose rows the view checks one by one for a reader, so it spares it all others.
-    + CASE WHEN @path IS NULL THEN N'' ELSE N' AND m.message_type = 120
+    -- the step itself, as a comparison takes a space at the end for nothing. Only errors are asked for by path.
+    + CASE WHEN @path IS NULL THEN N'' ELSE N'
         AND LEFT(m.execution_path COLLATE Latin1_General_100_BIN2, @units) = @path
         AND (DATALENGTH(m.execution_path) = 2 * @units
             OR SUBSTRING(m.execution_path COLLATE Latin1_General_100_BIN2, @units + 1, 1) IN (N''\'', N''[''))' END;
