@@ -7,9 +7,9 @@
   --sd-tree-frame-head: light-dark(#e8edf9, #20263a);
   --sd-tree-edge: light-dark(#8a97af, #56617b);
   --sd-tree-line: light-dark(#5f6d87, #8a96b0);
+  --sd-tree-pass: light-dark(#eaecf1, #2c313a);
   --sd-dial-glass: light-dark(#fdf4dd, #10170f);
   --sd-dial-glow: light-dark(#fffdf5, #1a2618);
-  --sd-dial-rim: light-dark(#b9a677, #3c4c36);
   --sd-dial-ink: light-dark(#6b5426, #a9c49a);
   --sd-dial-needle: light-dark(#2c2415, #e6f5da);
   --sd-dial-bar: light-dark(#dcc48c, #5b7550);
@@ -68,18 +68,18 @@
    --tree-depth is the depth of the frame, --level that of the row, --rail the place of its line and --outer that of the line
    it branches from; past the fifth level each takes a quarter of the step. */
 .tree-box { --step: clamp(0.6rem, 4vw, 1.4rem); --node: 0.95rem; --line: linear-gradient(var(--sd-tree-edge), var(--sd-tree-edge)); }
-.tree-row, .tree-dial, .tree-frame::after {
+.tree-row, .tree-dial, .tree-pass::before, .tree-frame::after {
   --level: var(--tree-depth, 0);
-  --rail: calc(1.1rem + var(--step) * (min(var(--level), 5) + max(0, var(--level) - 5) / 4));
-  --outer: calc(1.1rem + var(--step) * (min(var(--level) - 1, 5) + max(0, var(--level) - 6) / 4));
+  --rail: calc(var(--shift, 0rem) + 1.1rem + var(--step) * (min(var(--level), 5) + max(0, var(--level) - 5) / 4));
+  --outer: calc(var(--shift, 0rem) + 1.1rem + var(--step) * (min(var(--level) - 1, 5) + max(0, var(--level) - 6) / 4));
 }
 .tree-frame > .tree-row:first-child, .tree-frame::after { --level: calc(var(--tree-depth) - 1); }
 /* Where a name would keep less than 7rem, the duration goes below it. The line runs from --from to --to. */
 .tree-row {
-  --ground: var(--sd-tree-box); --from: 0px; --to: 100%;
+  --ground: var(--sheet, var(--sd-tree-box)); --from: 0px; --to: 100%;
   position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; min-height: 1.9rem;
-  padding: 0.25rem 0.8rem 0.25rem calc(var(--rail) + 0.95rem); font-size: var(--sd-font-s); scroll-margin: 1rem;
-  background: var(--line) calc(var(--rail) - 0.75px) var(--from) / 1.5px calc(var(--to) - var(--from)) no-repeat var(--ground);
+  padding: 0.25rem var(--end, 0.8rem) 0.25rem calc(var(--rail) + 0.95rem); font-size: var(--sd-font-s); scroll-margin: 1rem;
+  background: var(--line) calc(var(--rail) - 0.75px) var(--from) / 1.5px calc(var(--to) - var(--from)) no-repeat var(--floor, var(--ground));
 }
 .tree-row:last-child { --to: var(--node); }
 /* Past a step that holds others and has one after it, the frame draws the line down to that one; past the last, the line
@@ -91,26 +91,24 @@
 .tree-frame > .tree-frame > .tree-row:first-child { --stem: 0px; }
 .tree-frame:last-child > .tree-frame > .tree-row:first-child { --stem: 100%; }
 .tree-frame:last-child > .tree-row:first-child { --to: var(--node); }
-.tree-frame:last-child > .tree-row:first-child[aria-expanded="true"]:not(:last-child, :has(+ .tree-dial:last-child)) { --to: 100%; }
-/* A dial with nothing beneath it, as when the iteration only calls a package, ends the line at the row above it. */
-.tree-row:not(:first-child):has(+ .tree-dial:last-child) { --to: var(--node); }
-/* The first of what a step holds branches off in a bend, beneath the dial of a loop. */
-:is(.tree-frame > .tree-row:first-child, .tree-frame > .tree-dial:nth-child(2)) + .tree-row,
-:is(.tree-frame > .tree-row:first-child, .tree-frame > .tree-dial:nth-child(2)) + .tree-frame > .tree-row:first-child {
+.tree-frame:last-child > .tree-row:first-child[aria-expanded="true"]:not(:last-child, :has(+ .tree-dial)) { --to: 100%; }
+/* The first of what a step holds branches off in a bend. */
+.tree-frame > .tree-row:first-child + .tree-row,
+.tree-frame > .tree-row:first-child + .tree-frame > .tree-row:first-child {
   --from: var(--node); --bend: min(0.5rem, var(--rail) - var(--outer));
   background:
     var(--line) calc(var(--outer) - 0.75px) 0 / 1.5px min(var(--stem), var(--node) - var(--bend)) no-repeat,
     radial-gradient(circle at 100% 0, transparent calc(var(--bend) - 1px), var(--sd-tree-edge) calc(var(--bend) - 0.5px) calc(var(--bend) + 0.5px), transparent calc(var(--bend) + 1px))
       calc(var(--outer) - 0.75px) calc(var(--node) - var(--bend)) / calc(var(--bend) + 0.75px) calc(var(--bend) + 0.75px) no-repeat,
     var(--line) calc(var(--outer) + var(--bend)) calc(var(--node) - 0.75px) / calc(var(--rail) - var(--outer) - var(--bend)) 1.5px no-repeat,
-    var(--line) calc(var(--rail) - 0.75px) var(--from) / 1.5px calc(var(--to) - var(--from)) no-repeat var(--ground);
+    var(--line) calc(var(--rail) - 0.75px) var(--from) / 1.5px calc(var(--to) - var(--from)) no-repeat var(--floor, var(--ground));
 }
 .tree-frame { position: relative; }
 .tree-frame:not(:last-child)::after {
   content: ''; position: absolute; inset-block: 0; left: calc(var(--rail) - 0.75px); width: 1.5px; background: var(--sd-tree-edge); pointer-events: none;
 }
-:is(.tree-frame > .tree-row:first-child, .tree-frame > .tree-dial:nth-child(2)) + .tree-frame::after { top: var(--node); }
-.tree-row:hover { --ground: var(--sd-subtle); }
+.tree-frame > .tree-row:first-child + .tree-frame::after { top: var(--node); }
+.tree-row:hover { --ground: var(--sd-subtle); --floor: var(--ground); }
 /* What a row holds and its notes go on a line of their own. */
 .tree-row::before { content: ''; order: 1; flex: 0 0 100%; }
 .tree-frame:not([data-plain]) > .tree-row:first-child > .tree-label { font-weight: 600; }
@@ -165,16 +163,30 @@
 .tree-row[data-calls="1"]::after { border-color: var(--sd-error); }
 /* The dial of a loop, a radio's: warm glass in the light theme, a backlit calculator screen in the dark one.
    iteration-dial.js draws the scale and slides it beneath the needle. */
-.tree-dial { container-type: inline-size; padding: 0.5rem 0.65rem; cursor: default; }
-/* It stands beside the line that leads on to the steps of the iteration, or on the line of the loop's own rows. */
-.tree-frame > .tree-dial {
-  padding-inline: calc(var(--rail) - 0.3rem) 0.8rem;
-  background: var(--line) calc(var(--outer) - 0.75px) 0 / 1.5px var(--stem) no-repeat;
-  &:not(:nth-child(2)) { padding-inline-start: calc(var(--rail) + 0.95rem); background-position-x: calc(var(--rail) - 0.75px); background-size: 1.5px 100%; }
-  &:last-child { background: none; }
+.tree-dial { container-type: inline-size; cursor: default; }
+/* It is as wide as the names and times of the rows, and the steps of the iteration on view hang on a line that comes out of it. */
+.tree-box .tree-dial {
+  padding: 0.375rem var(--end, 0.8rem) 0 calc(var(--outer) + 0.95rem);
+  &:last-child { padding-bottom: 0.5rem; }
+  /* The line of the loop's own rows leads into it. */
+  &:not(:nth-child(2)) { background: var(--line) calc(var(--rail) - 0.75px) 0 / 1.5px 0.375rem no-repeat; }
+}
+/* These steps stand on a ground as wide as the dial, with their results 1.15rem inside it at every depth. A loop within shares
+   the ground and moves them no further in. */
+.tree-pass {
+  --shift: calc(2.1rem - var(--step) * clamp(0.25, 6 - var(--tree-depth, 0), 1));
+  --end: 1.3rem; --sheet: var(--sd-tree-pass); --floor: transparent;
+  position: relative; isolation: isolate; padding-bottom: 0.125rem;
+  &::before {
+    content: ''; position: absolute; z-index: -1; inset: 0 0.8rem 0.0625rem calc(var(--rail) - 1.15rem);
+    border-radius: 0 0 var(--sd-radius) var(--sd-radius); background: var(--sheet);
+  }
+  & .tree-pass { --shift: inherit; padding-bottom: 0; }
+  & .tree-pass::before { content: none; }
+  & .tree-dial { padding-inline-start: calc(var(--rail) - 0.45rem); }
 }
 .dial-face {
-  position: relative; overflow: hidden; border: 1px solid var(--sd-dial-rim); border-radius: 7px;
+  position: relative; overflow: hidden; border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius) var(--sd-radius) 0 0;
   background: radial-gradient(ellipse 60% 95% at 50% 60%, var(--sd-dial-glow), var(--sd-dial-glass));
   box-shadow: inset 0 2px 5px var(--sd-shadow-color); cursor: grab; touch-action: pan-y;
   &:active { cursor: grabbing; }
@@ -199,7 +211,10 @@
   position: absolute; top: 2px; right: 8px; color: var(--sd-dial-ink); font: 12px var(--sd-font-dial);
   pointer-events: none;
 }
-.dial-strip { display: block; width: 100%; height: 24px; margin-top: 0.4rem; cursor: pointer; touch-action: pan-y; }
+.dial-strip {
+  display: block; width: 100%; height: 31px; padding: 3px 0; border: solid var(--sd-tree-edge); border-width: 0 1px 1px;
+  background: var(--sd-dial-metal); cursor: pointer; touch-action: pan-y;
+}
 .dial-strip-bars { fill: var(--sd-tree-edge); opacity: 0.55; }
 .dial-strip-failed, .dial-mark { fill: var(--sd-error); }
 .dial-strip-view { fill: var(--sd-action); fill-opacity: 0.14; stroke: var(--sd-action); stroke-width: 1.5; }
@@ -207,8 +222,8 @@
 .dial-face, .dial-strip, .dial-controls { user-select: none; }
 /* One strip of controls: from failure to failure at its ends, the ridged wheel with the number in its middle. */
 .dial-controls {
-  display: flex; width: max-content; max-width: 100%; height: 28px; margin: 0.5rem auto 0; overflow: hidden;
-  border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius); background: var(--sd-dial-metal);
+  display: flex; height: 28px; overflow: hidden;
+  border: 1px solid var(--sd-tree-edge); border-top: 0; border-radius: 0 0 var(--sd-radius) var(--sd-radius); background: var(--sd-dial-metal);
   & button { min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; }
   & button:focus-visible { outline-offset: -3px; }
   & svg { display: block; margin: auto; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -219,9 +234,9 @@
   & > .dial-seek:hover:enabled { background: var(--sd-subtle); }
 }
 .dial-wheel {
-  display: flex; flex: none; touch-action: pan-y;
+  display: flex; flex: 1; min-width: 0; touch-action: pan-y;
   & > button, & > button:hover:enabled:not([aria-disabled="true"]) {
-    flex: none; width: clamp(28px, 16cqi, 52px); cursor: ew-resize;
+    flex: 1; min-width: clamp(28px, 16cqi, 52px); cursor: ew-resize;
     background:
       repeating-linear-gradient(90deg, color-mix(in srgb, var(--sd-dial-ridge) 45%, var(--sd-dial-metal)) 0 1px, transparent 1px 6px) var(--dial-turn, 0) 0;
   }
@@ -307,7 +322,14 @@
 .package-note {
   display: block; overflow: hidden; color: var(--sd-secondary); font-size: var(--sd-font-2xs); font-weight: 400; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap;
 }
-.package-dial { position: absolute; }
+/* The dial joins the head of its container from edge to edge. */
+.package-dial {
+  position: absolute;
+  & .dial-face { border-width: 0 0 1px; border-radius: 0; }
+  & .dial-face:has(:focus-visible) { outline-offset: -2px; }
+  & .dial-strip { border-inline-width: 0; }
+  & .dial-controls { border-inline-width: 0; border-radius: 0; }
+}
 .package-toggle {
   display: grid; flex: none; place-items: center; width: 1.6rem; height: 1.6rem;
   border: 1px solid var(--sd-control-border); border-radius: 50%; background: var(--sd-surface); cursor: pointer;

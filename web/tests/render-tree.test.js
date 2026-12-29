@@ -886,7 +886,8 @@ test('a refresh updates the details of the selected row', async t => {
 // The frames around a row within its box, outermost first, each by its own row, a plain one in brackets.
 const framesOf = (run, label) => {
   const list = [];
-  for (let node = run.find(label).parentElement; node.className === 'tree-frame'; node = node.parentElement) {
+  for (let node = run.find(label).parentElement; ['tree-frame', 'tree-pass'].includes(node.className); node = node.parentElement) {
+    if (node.className === 'tree-pass') continue;
     const name = run.name(node.children[0]);
     list.unshift(node.getAttribute('data-plain') === null ? name : `(${name})`);
   }
@@ -925,7 +926,7 @@ test('a refresh gives a step a frame once it holds others, and takes it away aga
   run.serve(loop); await run.refresh();
   assert.deepEqual([framesOf(run, 'Prepare'), run.find('Prepare') === node, focused()], [[], true, true]);
   // No empty frame is left behind.
-  const empty = []; const look = item => { for (const child of item.children) { if (child.className === 'tree-frame' && !child.children.length) empty.push(child); look(child); } };
+  const empty = []; const look = item => { for (const child of item.children) { if (['tree-frame', 'tree-pass'].includes(child.className) && !child.children.length) empty.push(child); look(child); } };
   look(run.dom.treeDiagram); assert.deepEqual(empty, []);
 });
 
@@ -947,6 +948,8 @@ const dialIn = (run, label) => {
     needle(width, gap) { return 1 + (width / 2 - Number(/-?[\d.]+/.exec(face.children[0].children[0].getAttribute('transform'))[0])) / gap; } };
 };
 const click = node => node.dispatchEvent(new Event('click'));
+// What the iteration on view holds, on its ground beneath the dial.
+const stepsOf = dial => { const next = dial.node.parentElement.children[dial.node.parentElement.children.indexOf(dial.node) + 1]; return next?.className === 'tree-pass' ? next : null; };
 const long = (count, bad = []) => Array.from({ length: count }, (_, at) => ['Load', 'Check'].map((name, step) =>
   row(String(at * 2 + step + 1), `\\Package\\Loop[${at + 1}]\\${name}`, bad.includes(at + 1) ? { result: failure } : {}))).flat();
 
@@ -959,8 +962,22 @@ test('a loop with three iterations or more opens with a dial above the steps of 
     ['group', 'Iterations of Loop', 'Iteration']);
   assert.equal(dial.says(), '2 of 3, 0 ms from first start to last end, failure recorded');
   assert.deepEqual([dial.seek.map(node => node.hidden), dial.strip.getAttribute('hidden'), dial.note.hidden], [[true, true], '', true]);
-  assert.deepEqual(dial.node.parentElement.children.map(node => node.className), ['tree-row', 'tree-dial', 'tree-row']);
+  assert.deepEqual(dial.node.parentElement.children.map(node => node.className), ['tree-row', 'tree-dial', 'tree-pass']);
+  assert.ok(run.find('Load').parentElement === stepsOf(dial));
   click(run.find('Loop')); assert.deepEqual([dialIn(run, 'Loop'), run.names()], [null, ['Package', 'Prepare', 'Loop']]);
+});
+
+test('only what the iteration holds stands on the ground beneath the dial, which goes with it', async t => {
+  const rows = [...long(3), row('20', '\\Package\\Loop\\Handler')], run = await mount(t, async () => treePage(rows)); click(run.find('Loop'));
+  const dial = dialIn(run, 'Loop'), frame = dial.node.parentElement, steps = stepsOf(dial), names = node => node.children.map(run.name);
+  assert.deepEqual([frame.children.map(node => node.className), names(steps)], [['tree-row', 'tree-row', 'tree-dial', 'tree-pass'], ['Load', 'Check']]);
+  dial.turn(1); assert.ok(stepsOf(dial) === steps, 'another iteration keeps it');
+  // Two iterations are listed: no dial, and no ground is left behind.
+  const load = run.find('Load'); select(run, 'Load'); load.focus();
+  run.serve([...long(2), rows.at(-1)]); await run.refresh();
+  assert.deepEqual([frame.children.map(node => node.className).includes('tree-pass'), steps.parentElement ?? null], [false, null]);
+  assert.ok(run.dom.document.activeElement === run.find('Load'), 'the focus stays with its step');
+  run.serve(rows); await run.refresh(); assert.ok(run.find('Load').parentElement === stepsOf(dialIn(run, 'Loop')));
 });
 
 test('turning the dial shows another iteration in the same rows, with what was opened, selected and focused there', async t => {
@@ -1230,6 +1247,7 @@ test('a refresh that moves the loop leaves the focus on its dial', async t => {
 test('a loop at the top of a tree has its dial beneath the header of its box', async t => {
   const run = await mount(t, async () => treePage([1, 2, 3].map(n => row(String(n), `\\Loop[${n}]\\Load`, { package_path: null }))));
   click(run.find('Loop')); const dial = dialIn(run, 'Loop'); assert.equal(dial.text(), '3 of 3');
+  assert.deepEqual([dial.node.parentElement.className, run.find('Load').parentElement === stepsOf(dial)], ['tree-box', true]);
   dial.turn(1); assert.equal(dial.text(), '1 of 3'); select(run, 'Load'); assert.equal(detailsOf(run.dom).Path, '\\Loop[1]\\Load');
 });
 

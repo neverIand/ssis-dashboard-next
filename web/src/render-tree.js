@@ -361,7 +361,7 @@ export function mountTree(root, { metadata, actions }) {
       const { passes, index } = row.dial, pass = passes[index];
       let record = dials.get(row.key);
       if (!record) {
-        record = { row };
+        record = { row, steps: element('div', 'tree-pass') };
         record.dial = mountDial(document, { onTurn: (next, turning) => turn(record.row, next, turning), onSettle() {
           held.delete(record);
           const { style } = record.dial.node.parentElement;
@@ -373,13 +373,13 @@ export function mountTree(root, { metadata, actions }) {
       }
       const last = record.last;
       record.row = record.last = row;
-      if (turned && last?.node === row.node && last.dial.index === index) return record.dial.node;
+      if (turned && last?.node === row.node && last.dial.index === index) return record;
       record.dial.update({ passes, index, name: rowName(row), of: row.node.passes.at(-1).name,
         time: pass.span === null ? '—' : display.duration(pass.span),
         value: [pass.span === null ? 'time not recorded' : `${display.duration(pass.span)} from first start to last end`,
           ...(pass.failed ? ['failure recorded'] : [])].join(', '),
         notes: rowNotes({ node: pass, observation: null, box: row.box }, []).filter(note => note !== failureRecorded).join(' · ') });
-      return record.dial.node;
+      return record;
     }
     // A row that holds others in its box stands in a frame with them, closed or open. The frame is not seen as such: it
     // tells the stylesheet how deep its rows stand and where their line ends. A closed iteration is `data-plain`.
@@ -400,8 +400,13 @@ export function mountTree(root, { metadata, actions }) {
         around.push({ level: row.level, depth, node: frame, items: [node], dial: row.dial && paintDial(row, turned) });
         all.push(around.at(-1));
       }
+      // What the iteration holds has a ground of its own beneath the dial.
       for (const { node, items, dial, dialAt = items.length } of all) {
-        if (dial) items.splice(dialAt, 0, dial);
+        if (dial) {
+          const steps = items.splice(dialAt);
+          items.push(dial.dial.node);
+          if (steps.length) { items.push(dial.steps); arrange(dial.steps, steps); } else dial.steps.remove();
+        }
         arrange(node, items);
       }
     }
@@ -606,6 +611,7 @@ export function mountTree(root, { metadata, actions }) {
     function dropDial(key) {
       const record = dials.get(key);
       record.dial.dispose();
+      record.steps.remove();   // its rows have left it by now
       dials.delete(key);
       if (held.delete(record) && !held.size) letGo();
     }
