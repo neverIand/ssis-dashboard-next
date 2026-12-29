@@ -380,7 +380,11 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     if (disposed || !allowed(key) || !state.response || !state[key].open) return;
     const previous = state[key].query, query = definitions[key].query({ ...previous, ...changes }, metadata);
     if (active && (active.section === key || active.queue.has(key)) && paths[key].index === 0 && requested(active, key) === 0
-        && Object.keys({ ...previous, ...query }).every(name => query[name] === previous[name])) return;
+        && Object.keys({ ...previous, ...query }).every(name => query[name] === previous[name])) {
+      // The read under way serves this choice too, but the page shows the choice at once, before anything more is typed.
+      emit({});
+      return;
+    }
     const needsBase = state.phase === 'error' || state.stale;
     let pending = [], cycle = null;
     if (active?.section === key) {

@@ -508,3 +508,20 @@ test('a link to a category takes away a search that was typed but not applied; t
     assert.equal(q.value, '', from); assert.equal(dom.get('events-apply').className, '', from);
   }
 });
+
+test('a link to the category being read takes the typed search away at once, not what is typed after it', async t => {
+  let slow = false; const pending = deferred();
+  const run = mounted(t, async (resource, { params }) => {
+    if (slow && resource.endsWith('/events')) await pending.promise;
+    return response(resource, params);
+  });
+  await flush(); run.action('toggle'); await flush();
+  const { dom } = run, q = dom.get('events-q');
+  const follow = async hash => { dom.window.location.hash = hash; dom.window.dispatchEvent(new Event('hashchange')); await flush(); await flush(); };
+  const type = value => { q.value = value; q.dispatchEvent(new Event('input')); };
+  slow = true; await follow('#events/errors'); const count = run.calls.length;
+  type('before'); dom.window.location.hash = ''; await follow('#events/errors');
+  assert.equal(q.value, ''); assert.equal(run.calls.length, count, 'the read under way serves the same choice');
+  type('after'); pending.resolve(); await flush(); await flush();
+  assert.equal(q.value, 'after'); assert.equal(dom.get('events-apply').className, 'button-primary');
+});

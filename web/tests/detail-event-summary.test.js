@@ -190,11 +190,11 @@ test('when the earliest-error line goes away, its focus moves to the count of er
     await flush(); await flush();
     dom.get('first-error-link').focus();
     dom.get('detail-refresh').dispatchEvent(new Event('click')); await flush(); await flush();
-    assert.equal(dom.document.activeElement, dom.get('first-error-link'), 'a line that stays keeps it');
+    assert.ok(dom.document.activeElement === dom.get('first-error-link'), 'a line that stays keeps it');
     gone = true;
     dom.get('detail-refresh').dispatchEvent(new Event('click')); await flush(); await flush();
     assert.equal(dom.get('first-error').hidden, true, change);
-    assert.equal(dom.document.activeElement, dom.field('errors'), change);
+    assert.ok(dom.document.activeElement === dom.field('errors'), change);
     dom.dispose();
   }
 });
