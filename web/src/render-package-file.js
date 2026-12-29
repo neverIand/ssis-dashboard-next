@@ -283,7 +283,7 @@ export function mountPackageFile(root, { metadata, actions }) {
       // The note says of a disabled step that it is.
       const more = `, ${step.disabled ? typeOf(step.type).name : typeText(step)}${step.after.length ? `, after ${runsAfter(step)}` : ''}`;
       node.setAttribute('role', 'treeitem');
-      node.title = typeText(step);
+      head.title = typeText(step);   // on the step itself it would be read out after the same words in its name
       node.toggleAttribute('data-off', step.off);
       node.toggleAttribute('data-disabled', step.disabled);
       node.toggleAttribute('data-container', step.container);

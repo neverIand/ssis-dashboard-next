@@ -107,7 +107,7 @@ test('an opened file shows its steps in reading order with their names, types an
   assert.deepEqual(run.boxes().map(node => ['level', 'posinset', 'setsize', 'expanded'].map(name => node.getAttribute(`aria-${name}`))),
     [['1', '1', '3', null], ['1', '2', '3', 'true'], ['2', '1', '2', null], ['2', '2', '2', null], ['1', '3', '3', null]]);
   assert.equal(run.find('Notify').textContent, 'Notify, Contoso.Notify, after Load (on failure and if an expression is true)Disabled');
-  assert.deepEqual([run.says('Notify'), run.find('Notify').title], [['Disabled', null], 'Contoso.Notify · Disabled']);
+  assert.deepEqual([run.says('Notify'), Boolean(run.find('Notify').title), run.find('Notify').children[0].title], [['Disabled', null], false, 'Contoso.Notify · Disabled']);
   assert.deepEqual(run.boxes().map(node => node.getAttribute('data-disabled') !== null), [false, false, false, true, false]);
   assert.match(run.find('Finish').textContent, /after any of Loop \(on completion\), Prepare$/);
   assert.deepEqual([run.labels(), run.get('diagram').getAttribute('role')], [['Completion', 'Failure · fx'], 'tree']);
