@@ -488,12 +488,12 @@ const optionsOf = run => run.get('call').children.map(option => option.textConte
 test('a call failed by its own result, not by that of a step in it', async t => {
   const run = await mount(t, { rows: [...called('First', { result: failure }, {}), ...called('Second', {}, { result: failure })] });
   await run.open(packageText(steps));
-  assert.deepEqual([optionsOf(run), run.get('call').value], [['\\Master\\First', '\\Master\\Second · failed'], '\\Master\\Second\\Load']);
+  assert.deepEqual([optionsOf(run), run.get('call').value], [['…\\First', '…\\Second · failed'], '\\Master\\Second\\Load']);
   assert.match(run.get('status').textContent, /Failure, 0 ms/);
   // Without a result of its own, a failure in it is the sign.
   const inner = await mount(t, { rows: [called('First')[1], called('Second', { result: failure })[1]] });
   await inner.open(packageText(steps));
-  assert.deepEqual(optionsOf(inner), ['\\Master\\First', '\\Master\\Second · failed']);
+  assert.deepEqual(optionsOf(inner), ['…\\First', '…\\Second · failed']);
 });
 
 test('the start of another package at the place of a call says nothing of it', async t => {
@@ -523,14 +523,29 @@ test('the call the user picked comes back with the package starts that are read 
 test('calls from one place are told apart by their whole path', async t => {
   const at = name => row('\\Prepare', {}, `\\Master\\Run\\${name}`), run = await mount(t, { rows: [at('A'), at('B'), row('\\Prepare', {}, '\\Master\\Else\\A')] });
   await run.open(packageText(steps));
-  assert.deepEqual(optionsOf(run), ['\\Master\\Run\\A', '\\Master\\Run\\B', '\\Master\\Else\\A']);
+  assert.deepEqual(optionsOf(run), ['…\\Run\\A', '…\\Run\\B', '…\\Else\\A']);
   // One call can be made by a package that another one started.
   run.refresh([at('A'), at('B'), at('A\\Load')]);
-  assert.deepEqual(optionsOf(run), ['\\Master\\Run\\A', '\\Master\\Run\\A\\Load', '\\Master\\Run\\B']);
+  assert.deepEqual(optionsOf(run), ['…\\A', '…\\A\\Load', '…\\B']);
   run.refresh([at('A'), row('\\Prepare', {}, '\\Master\\Else\\A')]);
-  assert.deepEqual(optionsOf(run), ['\\Master\\Run', '\\Master\\Else']);
+  assert.deepEqual(optionsOf(run), ['…\\Run', '…\\Else']);
   run.refresh([row('\\Prepare', { result: failure }, '\\Master\\Run\\A'), row('\\Prepare', {}, '\\Master\\Run · failed\\A')]);
-  assert.deepEqual(optionsOf(run), ['\\Master\\Run\\A · failed', '\\Master\\Run · failed\\A']);
+  assert.deepEqual(optionsOf(run), ['…\\Run\\A · failed', '…\\Run · failed\\A']);
+});
+
+test('the calls are named without the steps that all of their paths start with, and the tooltip has the whole path', async t => {
+  const at = path => row('\\Prepare', {}, path), day = n => `\\Package\\Nightly\\Each[${n}]\\Sources\\Run`;
+  const run = await mount(t, { rows: [at(`${day(1)}\\Load`), at(`${day(2)}\\Load`)] }), choice = run.get('call');
+  await run.open(packageText(steps));
+  assert.deepEqual(optionsOf(run), ['…\\Each[1]\\Sources\\Run', '…\\Each[2]\\Sources\\Run']);
+  assert.deepEqual([choice.title, ...choice.children.map(({ title }) => title)], [1, 1, 2].map(n => `${day(n)}\\Load`));
+  choice.value = `${day(2)}\\Load`; choice.dispatchEvent(new Event('change'));
+  assert.equal(choice.title, `${day(2)}\\Load`);
+  // The package that was started counts for nothing there; a path that starts otherwise leaves all of them whole.
+  run.refresh([at('\\Package'), at(`${day(1)}\\Load`), at(`${day(2)}\\Load`)]);
+  assert.deepEqual(optionsOf(run), ['This execution', '…\\Each[1]\\Sources\\Run', '…\\Each[2]\\Sources\\Run']);
+  run.refresh([at(`${day(1)}\\Load`), at('\\Other\\Run\\Load')]);
+  assert.deepEqual(optionsOf(run), [day(1), '\\Other\\Run']);
 });
 
 test('the focus on the choice of a call stays in the view when one call is left', async t => {
@@ -640,7 +655,7 @@ test('a loop that opens late starts at its first failure, and then follows as an
 });
 
 test('what an execution recorded leaves the page with the access to it, also while the view is away', async t => {
-  const rows = [...called('First'), ...called('Second')], texts = run => [run.get('status').title, run.get('call').textContent, run.get('current').textContent, run.get('diagram').textContent].join(' ');
+  const rows = [...called('First'), ...called('Second')], texts = run => [run.get('status').title, run.get('call').title, run.get('call').textContent, run.get('current').textContent, run.get('diagram').textContent].join(' ');
   for (const [away, last] of [[false, run => run.tab.render({ ...run.state, page: null }, false, null)],
     [true, run => run.tab.render({ ...run.state, page: null, phase: 'error', error: { message: 'Denied', status: 403, requestId: null } }, false, run.data)],
     [false, run => run.tab.dispose()]]) {
@@ -659,7 +674,7 @@ test('a refused read of the package starts takes a call that only they told from
   const run = await mount(t, { rows });
   await run.open(packageText(steps));
   run.refresh(rows, { calls });
-  assert.deepEqual(optionsOf(run), ['\\Master\\First', '\\Master\\Second']);
+  assert.deepEqual(optionsOf(run), ['…\\First', '…\\Second']);
   press(run.get('to-recorded'));
   run.refresh(rows, { callsError: new ApiError('http', { status: 403 }) });
   assert.deepEqual([optionsOf(run), run.get('status').title.includes('End unconfirmed')], [['\\Master\\First'], false]);
@@ -752,7 +767,7 @@ test('of several calls of one package the first failed one is on view, and the u
   await run.open(packageText(steps));
   const choice = run.get('call');
   assert.deepEqual([choice.parentElement.hidden, choice.children.map(option => option.textContent)],
-    [false, ['\\Master\\First', '\\Master\\Second · failed', '\\Master\\Third']]);
+    [false, ['…\\First', '…\\Second · failed', '…\\Third']]);
   assert.deepEqual([choice.value, run.says('Prepare')], ['\\Master\\Second\\Load', ['0 ms', 'Failure']]);
   choice.value = '\\Master\\Third\\Load'; choice.dispatchEvent(new Event('change'));
   assert.deepEqual([run.says('Prepare'), run.get('status').textContent], [['0 ms', 'Success'], 'Load.dtsx · 5 steps · Success, 0 ms']);

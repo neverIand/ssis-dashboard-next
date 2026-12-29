@@ -49,6 +49,15 @@ export function runsAfter({ after }) {
   return `${after[0]?.any ? 'any of ' : ''}${after.map(words).join(', ')}`;
 }
 
+// Paths of steps without the steps that all of them start with, which say nothing of the difference; each keeps its last
+// step. An empty one, of the package that was started, stays empty and does not count.
+export function withoutCommonStart(paths) {
+  const parts = paths.filter(Boolean).map(path => path.split('\\')), [first] = parts;
+  let common = 1;   // a path starts with a separator, so its first part is empty
+  while (parts.length > 1 && parts.every(steps => steps.length > common + 1 && steps[common] === first[common])) common += 1;
+  return common === 1 ? paths : paths.map(path => path && `…\\${path.split('\\').slice(common).join('\\')}`);
+}
+
 // The Package file view of the Tree tab: the steps of a file the user opens, where the designer put them, with what the
 // execution on view recorded for them. An execution can call one package several times: the steps then stand for one call.
 // One step is the focus stop, as in the recorded tree: Up, Down and the Page keys go through the steps on view in reading
@@ -160,14 +169,16 @@ export function mountPackageFile(root, { metadata, actions }) {
       if (results.size) seen = results;
       settle();
       // A call is known by what calls it; all go by their whole paths where that does not tell them apart.
-      const named = name => calls.map(item => `${name(item.key)}${callFailed(item) ? ' · failed' : ''}`);
-      const short = named(key => key.slice(0, key.lastIndexOf('\\')) || 'This execution');
-      const words = new Set(short).size === calls.length ? short : named(key => key);
-      const options = calls.map(({ key }, index) => [key, words[index]]);
+      const named = paths => withoutCommonStart(paths)
+        .map((path, index) => `${path || 'This execution'}${callFailed(calls[index]) ? ' · failed' : ''}`);
+      const keys = calls.map(({ key }) => key), short = named(keys.map(key => key.slice(0, key.lastIndexOf('\\'))));
+      const words = new Set(short).size === calls.length ? short : named(keys);
+      const options = keys.map((key, index) => [key, words[index]]);
       if (options.join('\n') !== [...callChoice.children].map(option => [option.value, option.textContent]).join('\n')) {
-        callChoice.replaceChildren(...options.map(([value, words]) => Object.assign(element('option', '', words), { value })));
+        callChoice.replaceChildren(...options.map(([value, words]) =>
+          Object.assign(element('option', '', words), { value, title: value })));
       }
-      callChoice.value = call?.key ?? '';
+      callChoice.value = callChoice.title = call?.key ?? '';
       const alone = calls.length < 2;
       if (alone && document.activeElement === callChoice) scroll.focus({ preventScroll: true });
       callChoice.parentElement.hidden = alone;
@@ -610,6 +621,7 @@ export function mountPackageFile(root, { metadata, actions }) {
         disposeParts();
         clear('');
         callChoice.replaceChildren();
+        callChoice.title = '';
         model = tree = call = null;
         data = nothing;
         results = new Map();

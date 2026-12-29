@@ -462,6 +462,10 @@ test('compact toolbar controls, inline Retry, aligned titles and grouped pagers'
   await expectStyle(assert, sheet, ['.table-toolbar select', '.table-toolbar > :where(label) > select'], 'min-width', '0');
   // The cap does not outrank a label's own limit: Bucket keeps 28rem on wide screens.
   await expectStyle(assert, sheet, ['.table-toolbar > :where(label)', '.timeline-choice'], 'max-width', '28rem', { width: 1280 });
+  // The calls of a package file can have long paths: their select gives way to the other controls.
+  for (const [property, value] of [['flex', '0 99 auto'], ['min-width', '8rem'], ['max-width', 'min(24rem, 100%)']]) {
+    await expectStyle(assert, sheet, ['.table-toolbar > label', '.table-toolbar > :where(label)', '.table-toolbar > .file-call'], property, value);
+  }
   // Neither a failed refresh nor a note that recorded rows are missing is cut short.
   await expectStyle(assert, sheet, ['.inline-status', '.toolbar-meta > .inline-status', '.toolbar-meta > :is([data-file-status], [data-whole])'], 'white-space', 'normal');
   // The History chart heading wraps its legend and info tip.
@@ -633,6 +637,7 @@ test('the diagram fills the window in the expanded view, and its results differ 
 test('the package file view fills the window too, and shows a disabled step and an any-of line by more than colour', async () => {
   const sheet = await loadStylesheet(), panel = ':is([data-tree-panel], [data-file-panel])[data-expanded]';
   for (const [selector, property, value] of [[panel, 'position', 'fixed'], ['.package-step', 'position', 'absolute'],
+    [`${panel} > .table-toolbar`, 'max-height', '60%'], [`${panel} > .table-toolbar`, 'overflow', 'auto'],
     ['.package-step[data-off]', 'border-style', 'dashed'],
     [['.package-name', '.package-step[data-off] .package-name'], 'color', 'var(--sd-secondary)'], ['.tree-lines path[data-any]', 'stroke-dasharray', '5 4'],
     ['.package-label', 'pointer-events', 'none'], ['.tree-canvas[data-pannable][data-dragging]', 'cursor', 'grabbing'],
