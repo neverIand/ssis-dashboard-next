@@ -557,7 +557,7 @@ test('a container opens with a button on a line of its own, and the line to a ca
 
 test('the results of the steps are the nodes of a line, which runs on past a frame to the step after it', async () => {
   const sheet = await loadStylesheet(), mark = '.tree-row > .tree-result', head = '.tree-frame > .tree-row:first-child';
-  const last = '.tree-frame:last-child > .tree-row:first-child', ends = ':has(+ .tree-dial:last-child)';
+  const last = '.tree-frame:last-child > .tree-row:first-child', ends = ':has(+ .tree-dial)';
   await expectStyle(assert, sheet, mark, 'position', 'absolute');
   await expectStyle(assert, sheet, mark, 'background', 'var(--ground)');
   await expectStyle(assert, sheet, [mark, ':where(.tree-box) > .tree-row:first-child > .tree-result'], 'position', 'static');
@@ -573,15 +573,47 @@ test('the results of the steps are the nodes of a line, which runs on past a fra
   await expectStyle(assert, sheet, ['.tree-row', '.tree-row:last-child', head], '--to', '0px');
   await expectStyle(assert, sheet, ['.tree-row', '.tree-row:last-child', head, last], '--to', 'var(--node)');
   await expectStyle(assert, sheet, ['.tree-row', head, last, `${last}[aria-expanded="true"]:not(:last-child, ${ends})`], '--to', '100%');
-  // Nor does it lead to a dial with nothing beneath it.
-  await expectStyle(assert, sheet, ['.tree-row', `.tree-row:not(:first-child)${ends}`], '--to', 'var(--node)');
-  await expectStyle(assert, sheet, '.tree-frame > .tree-dial:last-child', 'background', 'none');
   await expectStyle(assert, sheet, '.tree-frame:not(:last-child)::after', 'content', "''");
   assert.equal(await sheet.get('.tree-frame::after', 'content'), undefined);
   // The bend at the header of an inner frame belongs to the frame around it, not to its own.
   const inner = '.tree-frame > .tree-frame > .tree-row:first-child';
   await expectStyle(assert, sheet, [inner, '.tree-frame:last-child > .tree-frame > .tree-row:first-child'], '--stem', '100%');
   await expectStyle(assert, sheet, inner, '--stem', '0px');
+});
+
+test('the steps of an iteration stand on a ground as wide as the dial, shared by the loops within', async () => {
+  const sheet = await loadStylesheet(), pass = '.tree-pass', inner = `${pass} ${pass}`, ground = `${pass}::before`;
+  // The ground lies beneath the rows, which let it through until they show the pointer; the marks cover the line with its colour.
+  await expectStyle(assert, sheet, ground, 'background', 'var(--sheet)'); await expectStyle(assert, sheet, ground, 'z-index', '-1');
+  await expectStyle(assert, sheet, pass, 'isolation', 'isolate'); await expectStyle(assert, sheet, pass, '--sheet', 'var(--sd-tree-pass)');
+  await expectStyle(assert, sheet, pass, '--floor', 'transparent');
+  await expectStyle(assert, sheet, '.tree-row', '--ground', 'var(--sheet, var(--sd-tree-box))');
+  assert.match(await sheet.get('.tree-row', 'background'), / var\(--floor, var\(--ground\)\)$/);
+  await expectStyle(assert, sheet, ['.tree-row', '.tree-row:hover'], '--floor', 'var(--ground)');
+  // Its edges: those of the dial at the left, and that of the rows' times outside it at the right.
+  await expectStyle(assert, sheet, ground, 'inset', '0 .8rem .0625rem calc(var(--rail) - 1.15rem)');
+  await expectStyle(assert, sheet, '.tree-box .tree-dial', 'padding', '.375rem var(--end, .8rem) 0 calc(var(--outer) + .95rem)');
+  await expectStyle(assert, sheet, pass, '--end', '1.3rem');
+  // It fills the round lower corners of the dial from beneath, unless a note stands between the two.
+  await expectStyle(assert, sheet, [ground, `.tree-dial:has(> .cell-detail[hidden]) + ${ground}`], 'top', 'calc(-1 * var(--sd-radius))');
+  await expectStyle(assert, sheet, '.tree-box .tree-dial', 'z-index', '1');
+  assert.match(await sheet.get(pass, '--shift'), /^calc\(2\.1rem - var\(--step\) \* clamp\(/);
+  // A loop within has no ground of its own and moves its steps no further in.
+  await expectStyle(assert, sheet, [ground, `${inner}::before`], 'content', 'none');
+  await expectStyle(assert, sheet, [pass, inner], '--shift', 'inherit');
+  // Its dial keeps clear of the line beside it, also where a level is only 0.2rem wide.
+  await expectStyle(assert, sheet, `${pass} .tree-dial`, 'padding-inline-start', 'max(var(--rail) - .45rem, var(--outer) + .25rem)');
+});
+
+test('screen, strip and controls of the dial are one device, joined to the head of a container in a package file', async () => {
+  const sheet = await loadStylesheet(), radius = 'var(--sd-radius)';
+  await expectStyle(assert, sheet, '.dial-face', 'border-radius', `${radius} ${radius} 0 0`);
+  await expectStyle(assert, sheet, '.dial-controls', 'border-radius', `0 0 ${radius} ${radius}`);
+  // One line between two parts: the lower one has none at its top.
+  await expectStyle(assert, sheet, '.dial-strip', 'border-width', '0 1px 1px');
+  await expectStyle(assert, sheet, '.dial-controls', 'border-top', '0');
+  for (const part of ['.dial-face', '.dial-controls']) await expectStyle(assert, sheet, [part, `.package-dial ${part}`], 'border-radius', '0');
+  assert.equal(await sheet.get('.tree-dial', 'padding'), undefined, 'only the recorded tree sets the dial off from its edges');
 });
 
 test('a row shows the pointer and its selection behind its line, and the header of a package only its selection', async () => {
@@ -653,7 +685,7 @@ test('boxes, steps and the dial of the Tree tab take their colours, corners and 
     ['.tree-box[data-result="1"]', 'border-color', 'var(--sd-error)'], [`${step}[data-result="0"]`, 'border-color', 'var(--sd-success)'],
     [failed, 'border-color', 'var(--sd-error)'], [[step, failed, `${step}[aria-selected="true"]`], 'border-color', 'var(--sd-action)'],
     ['.package-note', 'color', 'var(--sd-secondary)'], ['.package-label', 'border-radius', 'var(--sd-radius-chip)'],
-    ['.dial-controls', 'border-radius', 'var(--sd-radius)'], ['.tree-row', 'scroll-margin', '1rem'],
+    ['.dial-face', 'border', '1px solid var(--sd-tree-edge)'], ['.tree-row', 'scroll-margin', '1rem'],
     ['.dial-mark', 'fill', 'var(--sd-error)'], ['.dial-controls .dial-mark', 'stroke', 'none'],
     [':root', '--sd-font-dial', 'Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif'],
     ['.dial-scale text', 'font', '12px var(--sd-font-dial)'], ['.dial-time', 'font', '12px var(--sd-font-dial)'],
