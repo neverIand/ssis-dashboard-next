@@ -26,6 +26,8 @@
 :is([data-tree-panel], [data-file-panel])[data-expanded] {
   position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--sd-surface);
 }
+/* In a very low window the toolbar scrolls, so that Restore view stays in reach. */
+:is([data-tree-panel], [data-file-panel])[data-expanded] > .table-toolbar { flex: none; max-height: 60%; overflow: auto; }
 :is([data-tree-panel], [data-file-panel])[data-expanded] > .tree-canvas { flex: 1; min-height: 0; border-radius: 0; }
 :root:has(:is([data-tree-panel], [data-file-panel])[data-expanded]) { overflow: hidden; scrollbar-gutter: auto; }
 /* The selected step, in the colour of the diagram's headers to set it apart from the toolbar. */
@@ -269,6 +271,8 @@
   .tree-row[aria-selected="true"]:not(:focus-visible) { outline: 2px dotted Highlight; outline-offset: -2px; }
   .tree-result[data-result="1"] path + path { stroke: Canvas; }
 }
+/* Long paths leave the other controls of the toolbar their room, so this one shrinks first; the whole path is in the tooltip. */
+.table-toolbar > .file-call { flex: 0 99 auto; min-width: 8rem; max-width: min(24rem, 100%); }
 /* A package file in the Tree tab: render-package-file.js gives each step its place, and the lines of its level lie under it.
    A name is copied from the details of the selected step. */
 [data-file-diagram] { user-select: none; }

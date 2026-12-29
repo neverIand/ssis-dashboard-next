@@ -101,7 +101,7 @@
                         <button type="button" data-tree-failed aria-pressed="false" hidden>Failed iterations only</button>
                         <button type="button" data-tree-collapse hidden>Collapse all</button>
                         <div class="toolbar-meta"><span class="inline-notice" data-tree-notice role="status"></span><p class="inline-status" data-tree-status role="status"></p><button type="button" class="button-quiet" data-tree-retry hidden>Retry</button></div>
-                        <button type="button" data-tree-expand hidden>Expand view</button>
+                        <button type="button" class="icon-button" data-tree-expand data-icon="expand" aria-label="Expand view" title="Expand view" hidden>{{ icon('expand') }}</button>
                         {% call tip('tree-tip', 'About the tree', '') %}<span class="tip-list">
                             <span>Each box is a package. A line joins it to the step that calls it.</span>
                             <span>A step without a recorded row of its own shows no time or result.</span>
@@ -119,10 +119,10 @@
                         <div class="toolbar-filters filter-presets" role="group" aria-label="Diagram"><button type="button" data-file-to-recorded aria-pressed="false">Recorded</button><button type="button" data-file-source aria-pressed="true">Package file</button></div>
                         <button type="button" data-file-open disabled>Open file…</button>
                         <input type="file" accept=".dtsx" data-file-input aria-label="Package file" hidden>
-                        <label hidden>Call <select data-file-call></select></label>
+                        <label class="file-call" hidden>Call <select data-file-call></select></label>
                         <button type="button" data-file-collapse hidden>Collapse all</button>
                         <div class="toolbar-meta"><p class="inline-status" data-file-status role="status"></p></div>
-                        <button type="button" data-file-expand hidden>Expand view</button>
+                        <button type="button" class="icon-button" data-file-expand data-icon="expand" aria-label="Expand view" title="Expand view" hidden>{{ icon('expand') }}</button>
                         {% call tip('file-tip', 'About the package file', '') %}<span class="tip-list">
                             <span>A line leads to the step that waits: for success, unless the line names something else. fx is an expression.</span>
                             <span>Dashed lines: any one of them is enough. Other lines: all are needed.</span>

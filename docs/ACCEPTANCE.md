@@ -19,9 +19,9 @@ No browser procedure closes the SQL/WSGI/network distinction; the [workload prot
 
 ## Next office run
 
-For version 0.8.2 or later. The last office runs, on [10 December](#office-browser-run-10-december-2026) and [11 December](#office-follow-up-11-december-2026), used 0.6.8; nothing below under **New since then** has a recorded office check yet. What passed then, or locally since, is no longer listed; repeat it only where the browser or a changed screen gives a reason. Record results with the [evidence template](#evidence-template) and bring back counts and timings, not names or error texts.
+Start with the [28 December office results](#office-browser-run-28-december-2026), [29 December package files](#office-package-files-29-december-2026) and [SQL and dial checks](#office-sql-and-loop-dial-29-december-2026) for 0.8.2. The [10 December](#office-browser-run-10-december-2026) and [11 December](#office-follow-up-11-december-2026) runs used 0.6.8. Repeat passed cases only where a change of build, data, identity or browser warrants it. Use the [evidence template](#evidence-template) and keep names and error text out of the record.
 
-The environment at that time: Windows 11 Enterprise 25H2, Chrome and Edge 158, CPython 3.14.10, ODBC Driver 17, an administrator connection to SQL Server 2016 (`13.0.6500.1`, compatibility level 130), and 135 executions with recorded steps since 1 January 2026. The user plans to move that server to SQL Server 2022 at level 160 (11 December).
+The 10–11 December environment included Windows 11 Enterprise 25H2, Chrome and Edge 158, CPython 3.14.10, ODBC Driver 17, an administrator connection to SQL Server 2016 (`13.0.6500.1`, compatibility level 130), and 135 executions with recorded steps since 1 January 2026. The user planned to move that server to SQL Server 2022 at level 160 (11 December). The 29 December script still reported the same engine build and compatibility level.
 
 ### 1. Update and start
 
@@ -32,7 +32,7 @@ The environment at that time: Windows 11 Enterprise 25H2, Chrome and Edge 158, C
 
 ### 2. Queries in SSMS
 
-All read only. The first two take one run each; the third is for the moment a page is slow.
+The first two read-only checks were completed on the test catalog on 29 December. Repeat them on new data or under a different identity. The third is for the moment a page is slow.
 
 **Message type of errors.** **Show errors** finds the errors of a step by message type 120. No rows: that holds in the office too, and the list of all errors can be made faster for accounts without administrator rights. Any row: bring it back, as **Show errors** would miss those errors.
 
@@ -57,25 +57,18 @@ ORDER BY steps DESC;
 
 **Slow Parameters page.** If the page takes noticeably longer than usual, run the query under [plan age](#plan-age-of-a-slow-parameters-page) right away and keep its result.
 
-### 3. New since then
+### 3. Remaining screen checks
 
-Open one failed execution with a loop, one that calls other packages, and one that succeeded.
+The 28 December run covered all four status boxes, refreshes, column sorts, paging, date ranges and timeline intervals, large and small trees, parameter filters and sorts, Events search, History and the usual desktop layout. The following checks need more evidence.
 
 | Screen | Try | Expected |
 | --- | --- | --- |
-| Overview | Leave it open through several refreshes, then press each count box | Counts and timeline stay on view and change in place, no flash and no "–"; another status empties the table and the chart until theirs arrive |
-| Overview | Press column headers, change the page | The order covers the whole result; first and later pages stay quick, sorted by duration, warnings or errors as well |
-| Timeline | Ranges of one day, two days and a month; **Day** and **Hour** | Opens by hour for up to two days, by day for more; failures stand at the bottom of a bar and can be seen |
-| Custom range | Two dates without times, then open it again | Reopens as those dates |
-| Tree | The failed execution, then the one that calls packages | A box for each package, joined to the step that calls it; the results are right; **Failed iterations only** leads to the failures |
-| Tree, dial | A loop with three iterations or more: drag, wheel, arrows, failure buttons, keyboard | Opens at the first failed iteration, else at the newest; easy to handle on the VDI |
-| Tree, **Show errors** | A failed step, and a step in a loop | Events opens with the errors of that step only, as many as SSMS has for it |
-| Tree, **Package file** | The `.dtsx` of a package that ran, if possible one last saved by SQL Server 2014, and one with an "any of" constraint, beside Visual Studio | Same steps, places and constraints as in the designer; results of this execution on the steps; the file is not sent anywhere |
-| Tree, size | The largest execution from the query | Opens and closes without a noticeable wait; **Expand view** fills the window, Escape leaves it |
-| Parameters | Custom filter by scope and type, order by name and type | Only the chosen ones, over all pages |
-| Events | **Search** with an unchanged or empty field | Nothing is read again |
-| History | Failed runs in the list and the chart | Red in both, with a mark at the bottom of the chart |
-| Text and layout | Look at each page once at the usual zoom | Nothing cut off or overlapping, no unclear wording |
+| Tree | A failure inside a loop and a handler on a step with `.EventHandlers[...]` in its path | **Failed iterations only** leads to the failure. The handler belongs to the right step. |
+| Tree, dial | A loop with a failed iteration | Opens at the first failure. Previous and next failure reach the expected iterations. |
+| Tree, **Show errors** | Compare a failed step inside a loop with SQL | The Events path and count match the step and its descendants |
+| Tree, **Package file** | A file saved by SQL Server 2014 | Check class names, positions, constraints and results |
+| Tree, **Call** | Retest the long paths from [29 December](#office-package-files-29-december-2026) in both layouts after a fix | Mode switches, file picker, summary and restore button stay usable without scrolling the page horizontally |
+| Tree, size | Repeat on a larger execution if the query finds one beyond 363 rows | Opens and closes promptly, **Expand view** fills the window and Escape leaves it |
 
 ### 4. Only if an execution is running
 
@@ -85,8 +78,7 @@ Do not start a shared package for this. The Overview marks the changed row (O10)
 
 - **An account without administrator rights:** the first and next page of the Overview, History, Parameters and the Tree tab, their times, and that it sees only its own folders ([C8.3](#environment-gates)). This is the case that most SQL changes since 0.6.8 were made for.
 - **After the server upgrade:** the times of the Overview and History again, and the plans and reads of the page counts as the catalog grows ([plan reuse](#earlier-results)).
-- **SQL detail for comparison with the [administrator sample](#office-administrator-sql-sample-11-december-2026):** another warm sample of pattern History, and a History continuation, with their SQL execution and compilation times.
-- **Tab switches not yet seen in a browser** ([VIS-01](#vis-01-idle-hide-and-return)): manual Refresh while a return's read is still waiting for its time, a return during a failure's backoff or after a slow read, and a second window that joins the stream while its own first read runs. The other cases passed on 10–11 December in the office and on 24 December in headless Chrome.
+- **Tab switches** ([VIS-01](#vis-01-idle-hide-and-return)) still need precise timestamps for the retry deadline across a return and for a second window joining the stream during its own first read. See the [28 December observations](#office-browser-run-28-december-2026) for the outcomes seen with live updates on.
 - **A real screen reader:** the status line and the progress of a refresh (N-10), and the sortable headers.
 
 A page restored from the back/forward cache ([CACHE-01](#cache-01-retained-document-return)) is not on the list: Chrome and Edge keep no page with `no-store`, so it cannot occur there today.
@@ -318,6 +310,83 @@ python -B tools/stream_latency.py --config path/to/dashboard.cfg [--days N]
 ## Recorded results
 
 Each record keeps its date, candidate, key figures, limits and evidence path. Timings are local observations, not targets, unless a record says otherwise.
+
+### Office SQL and loop dial, 29 December 2026
+
+The user ran the combined Python probe on the VDI. The application connection reported SQL Server 2016 build `13.0.6500.1`, SSISDB compatibility level 130 and sysadmin membership. These are administrator results. The console returned all three sections without errors.
+
+**Events and Tree.** All 474 visible `OnError` rows had message type 120. The failed step checked on 28 December and its descendants had eight errors both with and without the type filter, matching **Show errors**. The catalog contained 135 executions with executable statistics, at most 363 rows each. Fourteen had a path containing `[3]`. None matched the step-level `.EventHandlers[...]` pattern or had a failed row under an indexed iteration. The 136 Overview executions came from a separate query that did not require statistics.
+
+**Parameters — PASS.** Both ascending orders (name and SQL type) returned the exact ordered SQL sequence of 82 parameter IDs, scope codes and types across two pages. The filter selected Project and System with Boolean, Int32 and String. All requests returned 200. The in-process calls took 214.940 and 22.068 ms by name, 53.271 and 22.049 ms by type. Values were excluded from the comparison.
+
+**Pattern History.** Each request returned 50 rows and HTTP 200. The second page reused the cursor from the second first-page read. WSGI times exclude browser transport. SQL timings are sums of emitted elapsed times from two separate diagnostic replays of each statement after all four reads. The first page also had a fence query, the continuation had none.
+
+| Page | Bytes | WSGI ms, first / repeat | Page statement ODBC execute ms, first / repeat | Event rows read | Logical reads, events / operations / other | SQL compile ms | SQL execution ms |
+| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: |
+| First | 32,688 | 193.796 / 146.046 | 124.710 / 122.848 | 20,867 | 63,914 / 260 / 34,121 | 184 / 0 | 135 / 133 |
+| Second | 31,683 | 128.424 / 118.517 | 110.386 / 101.818 | 16,788 | 51,422 / 249 / 33,992 | 0 / 0 | 119 / 119 |
+
+Both pages used clustered index seeks on `event_messages` with identical work in each replay pair. The fence had 795 other logical reads, 33 / 0 ms compilation and 5 / 3 ms execution. Compared with [11 December](#office-administrator-sql-sample-11-december-2026), first-page event work was unchanged and other logical reads rose from 20,865 to 34,121. The faster repeated request does not establish a tuning gain or prove the earlier request compiled. The probe measured compilation only on replay.
+
+**Loop dial — PASS for a successful loop.** In office Chrome a 171-row execution included a 19-minute child with one outer iteration and 20 inner iterations. Recorded opened at 20 with one zero-duration step. The previous button showed three steps and a one-minute span at 19. Dragging the strip reached 3, Right reached 4, dragging the wheel reached 10 and the next button retained the selected step with its path updated to 11. The mouse scroll wheel scrolled the canvas. The same six-step file that had unmatched rows in the earlier execution matched this child. Package file also opened at 20, showed the two absent steps as unrecorded, and showed all three successful at 19. Home reached 1 and dragging the scale returned to 20. The Live Overview and the user's output window were restored.
+
+### Office package files, 29 December 2026
+
+Chrome on the office VDI showed 0.8.2 alpha with text buttons for Expand view and Restore view. Five local files from the supplied test project were opened on the failed 325-row execution. Source timestamps postdated the execution. A matching path alone cannot establish that the design was deployed in that form.
+
+| Case | Observed result |
+| --- | --- |
+| Entry package | PASS for the sampled paths. The 21-step diagram showed a failure after 16 min 14 s, matching the recorded package. The failed package task took 3.5 s. **Show errors** opened the same step with eight errors. Returning to Tree retained the file and selection. An unrecorded successor had no timing or error action. The diagram explicitly excluded event handlers. |
+| Successful child | PASS for the sampled overlay. Of 13 design steps, ten showed successful results and three had no record. The child took 1 min 27 s. The final call took 1 min 05 s. Its details listed two alternatives with “any of” and the incoming lines were dashed. Neither predecessor had a record, so the current design does not establish which branch ran. |
+| Nested loops | A five-step child reported four unmatched rows. The same script task under iteration 1 had a different outer container name in the recorded path. The file correctly left the result and times empty. A six-step child offered eight calls. Selecting the first and second changed the unmatched count from four to six. End selected the last call. The two recorded iterations did not produce a matching file dial. |
+| Design only | PASS. A 1,749 KB file absent from this execution showed 25 steps without the previous selection or results. Collapsing one container left its neighbour open. |
+| File handling | Chrome Network recorded six HTTP 200 entries across the test after the initial Tree load. Two were change streams, one queried step errors (123 ms), two read executable pages (70 and 38 ms) and one read children (71 ms). No upload request appeared. Reload returned to Recorded and Package file asked for a new file. |
+
+**Visual Studio 2022 comparison — PASS for the sampled constraints.** The project targeted SQL Server 2022. The designer showed the same relative placement of the 13 steps, the failure branch to the right and two expression constraints on the split. Two dashed arrows reached the final task from above and from the right in both diagrams. The dashboard uses neutral lines and text for the conditions. The six-step file also matched the designer on both loop containers, the four script tasks and the expression between the first two tasks inside the inner loop. This checks the visible structure only. The target version does not identify the SQL Server version hosting the dashboard.
+
+**FAIL for long call paths.** With eight calls and repeated caller names, the selector used full paths. At about 1,130 pixels of browser content width it occupied about 840 pixels. Open file obscured the mode controls, the status wrapped into a narrow column, and the inline page scrolled horizontally by about 200 pixels. In the expanded panel Restore view was off screen. Escape worked. Switching to a single-call file cleared the overflow. Verify separately on the newer icon build.
+
+Visual Studio reported two warnings about protected project information and zero errors. No protected value was needed for this comparison. On exit the user settings file (`.dtproj.user`) had a new modification time. The two package files compared in the designer retained their original modification times. Visual Studio and the developer tools were closed and the Live 24-hour Overview restored. No package was run or saved.
+
+### Office browser run, 28 December 2026
+
+The VDI clock showed 28 December, approximately 23:20–23:48 UTC. Chrome Stable `159.0.8154.113` x64 on Windows 11 25H2 build `26200.10248` used the existing loopback development server at `/app/` with office SSISDB. The header showed 0.8.2 alpha, Live and Europe/London. The Overview, live updates and tree bundles matched the locally packaged asset names `overview-BqfQ-6t-.js`, `live-updates-CCD2VbHg.js` and `tree-xBvfo2X8.js`. The Expand view button was text only. The backend revision and serving SQL identity were not independently established by the browser.
+
+**Overview and dates — PASS for the observed cases.** The last 24 hours were empty. The inclusive 1 January–28 December selection had 136 executions, 114 succeeded, 22 failed and none running. In January the Total, Running, Succeeded and Failed boxes gave 10, 0, 2 and 8 rows. Running gave an empty table and chart. Changing the filter cleared the old chart while loading. Same-selection refreshes kept the counts, bars and page visible, including during a delayed read. No blanking was visible in the sampled frames. No frame-by-frame recording was made.
+
+The date picker reopened on 21–22 January with Include time off. The two-day chart opened by hour, switched to daily totals of 2 and 5 failures and back to hours. The 22 January chart showed 5 failures in three hours. A month retained the manually selected Hour until reload. Opening the monthly chart afresh selected Day. On 23 January the one failure was below the two successes. No unexpected clipping or overlap was seen in the screens sampled that day. The later package-file check exposed a toolbar overflow. The status selector shortened a long selection with an ellipsis. The browser's native required-field hint briefly covered part of the first suggestion while hovering an empty field. Moving the pointer and typing a prefix left the suggestions readable.
+
+**Browser requests.** Chrome Network times in milliseconds and displayed transfer sizes in kB are individual HTTP 200 observations. They include browser transport and exclude rendering. They establish neither SQL time nor a percentile. The ranges were fixed, status was All, page size was 50 and network emulation was off for this table.
+
+| Read | First page, ms / kB | Second page, ms / kB | Third page, ms / kB | Repeat, ms |
+| --- | ---: | ---: | ---: | --- |
+| Overview, duration descending | 490 / 26.9 | 265 / 27.2 | — | First 276 and 266 on return, second 105 |
+| Overview, warnings descending | 358 / 26.8 | 341 / 27.0 | — | First 208, second 199 |
+| Overview, errors descending | 361 / 26.8 | 326 / 27.1 | 207 / 19.2 | First 306, second 212 |
+| Standalone exact History, ID descending | 348 / 6.9 | — | — | — |
+| Pattern History, ID descending | 431 / 33.1 | 125 / 32.1 | 121 / 9.1 | — |
+| Pattern History, ID ascending | 238 / 31.0 | 129 / 33.0 | 108 / 10.3 | First 171 |
+| Custom Parameters, name ascending | 34 / 16.1 | 381 / 10.4 | — | — |
+| Custom Parameters, type ascending | 270 / 16.0 | 204 / 10.5 | — | — |
+
+Changing the sort returned to page one. The first duration was 21 min 44 s. Different rows at positions 50 and 51 both showed 2 min 08 s. The corresponding warning and error boundaries each stayed at zero with decreasing IDs. Errors gave 50, 50 and 36 rows. These were boundary checks. No exhaustive comparison of all Overview keys was made.
+
+**History — PASS.** The folder, project and package suggestions narrowed to two package names after a prefix. Exact History for the latest execution's package returned 10 rows. The same folder with a literal underscore, the same project and a wildcard package returned 50, 50 and 15 rows in each direction, with the same outer IDs in reverse. Each mixed page warned about comparisons across packages. The chart selected a bar and showed its details. Opening the earliest execution and returning restored the ascending query at page one. Both History views marked failures in the table and with a red strip at the chart baseline, including a 6.6 s failure beside runs longer than 16 minutes.
+
+**Tree and detail.** A failed 325-row execution showed connected packages with multiple tasks and nested calls. Its tree read two batches in 63 and 35 ms and package starts in 63 ms. Package calls listed 27 rows. A branch named OnError contained eight successful report tasks marked as uncertain package starts. Its selected path had a plain OnError segment, so this does not verify a step-level `.EventHandlers[...]` path. One- and two-iteration loops opened. Opening the first iteration's three tasks left the second iteration closed. A successful task showed the iteration index in its path. No failed iteration or dial was observed.
+
+Successful trees with 171, 331 and 363 rows opened. The 331-row tree collapsed to its root and reopened. The 363-row tree matched the previous test catalog maximum. Its two reads took 69 and 37 ms (98.1 and 77.2 kB). Expand view filled the browser content area and Escape restored the inline tree. No sustained stall was visible. The Package file prompt opened, but no matching file or designer was supplied. The Executables duration sort returned pages in 40 and 462 ms. Package calls sorted by duration in 66 ms. Overrides showed an empty state.
+
+**Events and Parameters.** Show errors on a failed step opened Events with that path and eight errors. Empty Search, a keyword and the same search again produced one Events fetch total (309 ms, 2.1 kB), with two matches. The default Parameters request took 116 ms. Project and System with Boolean, Int32 and String took 65 ms in default order. Name and type orders each gave 50 then 32 rows, with matching visible samples. The longest Parameters fetch was 381 ms. The slow-page plan-age query was not run. The 462 ms continuation above was for Executables.
+
+**Live updates on page two.** Observations used real Chrome tabs, network entries and approximate wall-clock action times. The VDI sometimes resynchronized its resolution after a clipped screenshot. The timed switches used full views. No request IDs, raw messages, cursors or precise frame positions were retained.
+
+- **PASS for the manual return check.** A refresh read the list, summary and timeline in 196, 19 and 42 ms. After about 8 s hidden the tab reconnected. Manual Refresh about 15 s after the first click produced one cycle (197, 14 and 48 ms). There was no additional cycle by 32 s from the first click.
+- **PASS for the slow return observed.** With Chrome 3G the reads took 2.62, 2.05 and 3.23 s. The page returned about 32 s after completion, beyond 30 s but before five times the read duration. Chrome showed one reconnected stream and no extra data cycle.
+- **Partial for backoff.** With Chrome Offline the previous rows, counts and timeline stayed visible with Retrying and a notice. A real switch away and back took about 3 s. Three failed list requests were visible across the offline interval. After network restoration a single successful cycle (196, 13 and 43 ms) restored Live on page two without a manual retry. The timing display could not establish the exact retry deadline.
+- **Partial for a window joining at startup.** Both windows reached Live. The second window's initial list and summary took 125 and 15 ms. Repeated slow starts showed list and summary pairs around 2.6 and 2.0 s. No second `changes` connection appeared among its 62 network entries. The snapshots showed Connecting during loading and Live on completion. They did not establish the exact instant of the join.
+
+Both network profiles were restored to No throttling. Temporary windows and DevTools were closed. The original tab returned to the Live 24-hour Overview with 50 rows per page and the timeline closed. The user's server remained running. No package was started. The observations above are transcribed from the VDI and DevTools. No raw office screenshots were exported.
 
 ### Office browser run, 10 December 2026
 

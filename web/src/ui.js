@@ -4,11 +4,17 @@ import { requireNodes } from './mount-parts.js';
 const paths = {
   pause: 'M8 5v14 M16 5v14',
   play: 'M8 5l11 7-11 7Z',
+  expand: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
+  restore: 'M9 4v5H4 M20 9h-5V4 M15 20v-5h5 M4 15h5v5',
 };
 
 export function pollingButton(button, paused, ended = false) {
-  const name = paused || ended ? 'play' : 'pause', label = ended ? 'Automatic refresh is off for an ended execution'
-    : paused ? 'Resume auto refresh' : 'Pause auto refresh';
+  iconButton(button, paused || ended ? 'play' : 'pause', ended ? 'Automatic refresh is off for an ended execution'
+    : paused ? 'Resume auto refresh' : 'Pause auto refresh');
+}
+
+// A button that shows an icon only; its words are its name and its tooltip.
+export function iconButton(button, name, label) {
   button.setAttribute('aria-label', label);
   button.title = label;
   if (button.dataset.icon === name) return;
