@@ -291,15 +291,21 @@
   border-radius: calc(var(--sd-radius) - 1px); line-height: 1.2;
 }
 .package-step[data-container] > .package-head { background: var(--sd-tree-head); font-weight: 600; }
+/* A step that is disabled itself, unlike one in a disabled container, also has a hatched ground. */
+.package-step[data-disabled] {
+  --hatch: color-mix(in srgb, var(--sd-secondary) 16%, transparent);
+  > .package-head { background-image: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 8px); }
+}
+/* On the coloured head of a container the stripes go towards the ground of a step, away from the colour of the text. */
+.package-step[data-disabled][data-container] { --hatch: color-mix(in srgb, var(--sd-tree-box) 60%, transparent); }
 .package-step[data-open] > .package-head {
   border-bottom: 1px solid var(--sd-tree-edge);
   border-radius: calc(var(--sd-radius) - 1px) calc(var(--sd-radius) - 1px) 0 0;
 }
 .package-text { flex: 1; min-width: 0; }
-.package-name, .package-tag { display: block; overflow-wrap: anywhere; }
-.package-note, .package-tag { color: var(--sd-secondary); font-size: var(--sd-font-2xs); font-weight: 400; }
+.package-name { display: block; overflow-wrap: anywhere; }
 .package-note {
-  display: block; overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap;
+  display: block; overflow: hidden; color: var(--sd-secondary); font-size: var(--sd-font-2xs); font-weight: 400; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap;
 }
 .package-dial { position: absolute; }
 .package-toggle {
