@@ -980,6 +980,15 @@ test('only what the iteration holds stands on the ground beneath the dial, which
   run.serve(rows); await run.refresh(); assert.ok(run.find('Load').parentElement === stepsOf(dialIn(run, 'Loop')));
 });
 
+test('an iteration that only calls a package leaves no ground beneath the dial', async t => {
+  const child = n => row(`${n}0`, `\\Package\\Loop[${n}]\\Child`, childOf('Child'));
+  const run = await mount(t, async () => treePage([loop[1], child(2), child(3)]));
+  click(run.find('Loop')); const dial = dialIn(run, 'Loop'), frame = dial.node.parentElement, held = () => frame.children.map(node => node.className);
+  assert.deepEqual([dial.text(), held()], ['3 of 3', ['tree-row', 'tree-dial']]);
+  dial.turn(1); assert.deepEqual([held(), run.find('Load').parentElement === stepsOf(dial)], [['tree-row', 'tree-dial', 'tree-pass'], true]);
+  dial.turn(2); assert.deepEqual(held(), ['tree-row', 'tree-dial']);
+});
+
 test('turning the dial shows another iteration in the same rows, with what was opened, selected and focused there', async t => {
   const rows = [1, 2, 3].flatMap(n => [row(`${n}1`, `\\Package\\Loop[${n}]\\Box\\Load`, {
     ended_at: `2026-10-17T16:00:0${n}.1234567Z`, duration_seconds: n }), row(`${n}2`, `\\Package\\Loop[${n}]\\Last`)]);

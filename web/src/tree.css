@@ -166,7 +166,7 @@
 .tree-dial { container-type: inline-size; cursor: default; }
 /* It is as wide as the names and times of the rows, and the steps of the iteration on view hang on a line that comes out of it. */
 .tree-box .tree-dial {
-  padding: 0.375rem var(--end, 0.8rem) 0 calc(var(--outer) + 0.95rem);
+  position: relative; z-index: 1; padding: 0.375rem var(--end, 0.8rem) 0 calc(var(--outer) + 0.95rem);
   &:last-child { padding-bottom: 0.5rem; }
   /* The line of the loop's own rows leads into it. */
   &:not(:nth-child(2)) { background: var(--line) calc(var(--rail) - 0.75px) 0 / 1.5px 0.375rem no-repeat; }
@@ -181,9 +181,12 @@
     content: ''; position: absolute; z-index: -1; inset: 0 0.8rem 0.0625rem calc(var(--rail) - 1.15rem);
     border-radius: 0 0 var(--sd-radius) var(--sd-radius); background: var(--sheet);
   }
+  /* It reaches beneath the dial, whose lower corners are round; a note under the controls would stand half on it. */
+  .tree-dial:has(> .cell-detail[hidden]) + &::before { top: calc(-1 * var(--sd-radius)); }
   & .tree-pass { --shift: inherit; padding-bottom: 0; }
   & .tree-pass::before { content: none; }
-  & .tree-dial { padding-inline-start: calc(var(--rail) - 0.45rem); }
+  /* Clear of the line beside it, which is close where the steps are deep. */
+  & .tree-dial { padding-inline-start: max(var(--rail) - 0.45rem, var(--outer) + 0.25rem); }
 }
 .dial-face {
   position: relative; overflow: hidden; border: 1px solid var(--sd-tree-edge); border-radius: var(--sd-radius) var(--sd-radius) 0 0;

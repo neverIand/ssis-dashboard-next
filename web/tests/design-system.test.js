@@ -594,10 +594,15 @@ test('the steps of an iteration stand on a ground as wide as the dial, shared by
   await expectStyle(assert, sheet, ground, 'inset', '0 .8rem .0625rem calc(var(--rail) - 1.15rem)');
   await expectStyle(assert, sheet, '.tree-box .tree-dial', 'padding', '.375rem var(--end, .8rem) 0 calc(var(--outer) + .95rem)');
   await expectStyle(assert, sheet, pass, '--end', '1.3rem');
+  // It fills the round lower corners of the dial from beneath, unless a note stands between the two.
+  await expectStyle(assert, sheet, [ground, `.tree-dial:has(> .cell-detail[hidden]) + ${ground}`], 'top', 'calc(-1 * var(--sd-radius))');
+  await expectStyle(assert, sheet, '.tree-box .tree-dial', 'z-index', '1');
   assert.match(await sheet.get(pass, '--shift'), /^calc\(2\.1rem - var\(--step\) \* clamp\(/);
   // A loop within has no ground of its own and moves its steps no further in.
   await expectStyle(assert, sheet, [ground, `${inner}::before`], 'content', 'none');
   await expectStyle(assert, sheet, [pass, inner], '--shift', 'inherit');
+  // Its dial keeps clear of the line beside it, also where a level is only 0.2rem wide.
+  await expectStyle(assert, sheet, `${pass} .tree-dial`, 'padding-inline-start', 'max(var(--rail) - .45rem, var(--outer) + .25rem)');
 });
 
 test('screen, strip and controls of the dial are one device, joined to the head of a container in a package file', async () => {
