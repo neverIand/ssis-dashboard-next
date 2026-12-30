@@ -30,8 +30,8 @@ function buildHistoryChart(root, { metadata, remember = false, openExecution = n
   const shape = (tag) => document.createElementNS('http://www.w3.org/2000/svg', tag);
   const duration = (value) => value === null ? 'Unavailable' : display.duration(value);
   function describe(item) {
-    const timing = item.ended_at === null && item.elapsed_seconds !== null ? `${display.duration(item.elapsed_seconds)} elapsed`
-      : duration(item.duration_seconds) + (item.estimate ? ` (estimate ${display.duration(item.estimate.duration_seconds)})` : '');
+    const timing = (item.ended_at === null && item.elapsed_seconds !== null ? `${display.duration(item.elapsed_seconds)} elapsed`
+      : duration(item.duration_seconds)) + (item.estimate ? ` (estimate ${display.duration(item.estimate.duration_seconds)})` : '');
     return `#${item.execution_id} · ${display.timestamp(item.created_at)} · ${formatCode(item.status)} · ${timing}`;
   }
   function clear() {

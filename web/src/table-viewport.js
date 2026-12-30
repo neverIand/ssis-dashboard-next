@@ -1,3 +1,19 @@
+// Where the focus goes when a refresh takes its row away: to the same control of the row that has moved up into its place,
+// else of the one above. Asked before the rows change; the answer, once they have, is null when none of them is left.
+export function focusBeside(body, focused) {
+  const rows = [...body.children], at = rows.findIndex(row => row.contains(focused));
+  if (at < 0) return () => null;
+  const controls = node => [...node?.querySelectorAll('a, button, summary') ?? []]
+    .filter(control => !control.hidden && control.checkVisibility?.() !== false);   // not in a closed disclosure
+  const cell = [...rows[at].children].findIndex(item => item.contains(focused));
+  const index = controls(rows[at].children[cell]).indexOf(focused);
+  return () => {
+    const row = [...rows.slice(at + 1), ...rows.slice(0, at).reverse()].find(item => body.contains(item));
+    const beside = controls(row?.children[cell]);
+    return beside[index] ?? beside[0] ?? controls(row)[0] ?? null;
+  };
+}
+
 // Fit sticky headers to the viewport, keep a focused control clear of a pinned last column, and reveal a new page only
 // after an explicit paging action.
 export function mountTableViewport(table, scroll, toolbar) {
@@ -11,6 +27,9 @@ export function mountTableViewport(table, scroll, toolbar) {
     // The message of a table without rows wraps in the part on view and stays there (ui.js, messageRow).
     if (fits) scroll.style.removeProperty?.('--sd-hidden-width'); else scroll.style.setProperty?.('--sd-hidden-width', `${hidden}px`);
     if (toolbar) scroll.style.setProperty?.('--sd-list-toolbar-height', `${toolbar.getBoundingClientRect().height}px`);
+    // What sticks above the rows, so that a control reached by keyboard is not scrolled beneath it (styles.css).
+    const header = fits ? table.querySelector('thead')?.getBoundingClientRect().height ?? 0 : 0;
+    scroll.style.setProperty?.('--sd-list-header-height', `${header}px`);
     clearPinned(fits);
   }
   // The stylesheet pins the last column of some tables that do not fit. Its width goes to the scroll padding, with
@@ -67,7 +86,9 @@ export function mountTableViewport(table, scroll, toolbar) {
       delete scroll.dataset.stickyTable;
       delete scroll.dataset.fits;
       if (toolbar) delete toolbar.dataset.stickyToolbar;
-      for (const name of ['--sd-list-toolbar-height', '--sd-pinned-width', '--sd-hidden-width']) scroll.style.removeProperty?.(name);
+      for (const name of ['--sd-list-toolbar-height', '--sd-list-header-height', '--sd-pinned-width', '--sd-hidden-width']) {
+        scroll.style.removeProperty?.(name);
+      }
       page = pending = revealPage = null;
     },
   };

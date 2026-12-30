@@ -294,20 +294,28 @@ test('keyed rendering reuses rows and links, patches values, removes/adds/reorde
   view.dispose();
 });
 
-test('removing a focused execution moves focus to the table region; unchanged rows stay intact', async () => {
-  const dom = overviewDOM(), pending = deferred();
-  let lists = 0;
+test('removing a focused execution moves the focus to the same link of the row beside it, or to the table region', async () => {
+  const dom = overviewDOM();
+  let lists = 0, pending = deferred();
   const view = mountOverview(dom.root, { metadata: settings, appBase: '/app/',
-    api: { get: async resource => resource === 'executions' ? ++lists === 1
-      ? page([item('3'), item('2')]) : pending.promise : summary() } });
+    api: { get: async resource => resource === 'executions' ? ++lists === 0 ? page([])
+      : lists === 1 ? page([item('3'), item('2')]) : pending.promise : summary() } });
   await view.apply(defaultSelection(settings));
   const retained = dom.body.children[0];
   dom.body.children[1].children[0].firstChild.focus();
   const refreshing = view.refresh();
   pending.resolve(page([item('3')]));
   await refreshing;
-  assert.equal(dom.body.children[0], retained);
-  assert.equal(dom.document.activeElement, dom.scroll);
+  assert.ok(dom.body.children[0] === retained);
+  assert.ok(dom.document.activeElement === retained.children[0].firstChild);
+  // The second link of a cell too: from the project of one row to the project of the next.
+  lists = 0; await view.refresh();
+  const links = row => row.querySelectorAll('a'), project = links(dom.body.children[1]).findIndex(link => link.textContent === 'Project');
+  assert.ok(project > 1, 'after the folder'); links(dom.body.children[1])[project].focus();
+  pending = deferred(); pending.resolve(page([item('3')])); await view.refresh();
+  assert.ok(dom.document.activeElement === links(dom.body.children[0])[project]);
+  lists = -1; await view.refresh();
+  assert.ok(dom.document.activeElement === dom.scroll, 'nothing of the page is left');
   view.dispose();
 });
 

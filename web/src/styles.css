@@ -1044,6 +1044,10 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
    Phones wrap the toolbar to several rows, so it only sticks where it stays one or two rows. */
 @media (width >= 49.4rem) {
   [data-sticky-toolbar] { position: sticky; top: 0; z-index: 2; background: var(--sd-surface); border-radius: var(--sd-radius) var(--sd-radius) 0 0; }
+  /* Room for the focus outline as well. */
+  [data-sticky-table] tbody :is(a, button, summary, [tabindex]) {
+    scroll-margin-top: calc(var(--sd-list-toolbar-height, 3.0667rem) + var(--sd-list-header-height, 0px) + 0.5rem);
+  }
   [data-sticky-table][data-fits] { overflow-x: clip; }
   [data-sticky-table][data-fits] thead th {
     position: sticky; top: var(--sd-list-toolbar-height, 3.0667rem); z-index: 1; background: var(--sd-subtle);

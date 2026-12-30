@@ -53,7 +53,7 @@ test('missing actual duration never becomes observed elapsed or estimate, while 
   assert.equal(group(dom,'3').children[1].getAttribute('height'),'0');assert.equal(group(dom,'3').children[3].getAttribute('display'),'inline');
   assert.equal(group(dom,'2').children[1].getAttribute('display'),'none');assert.equal(group(dom,'2').children[3].getAttribute('display'),'none');
   choose(dom,'2');
-  assert.equal(group(dom,'2').firstChild.textContent, '#2 · 2026-10-17 17:00:00 · Running · 2 min 03 s elapsed');
+  assert.equal(group(dom,'2').firstChild.textContent, '#2 · 2026-10-17 17:00:00 · Running · 2 min 03 s elapsed (estimate 10 s)');
   assert.equal(dom.get('history-chart-selected').textContent, group(dom,'2').firstChild.textContent);
   choose(dom,'1');
   assert.equal(dom.get('history-chart-selected').textContent, '#1 · 2026-10-17 17:00:00 · Succeeded · Unavailable');

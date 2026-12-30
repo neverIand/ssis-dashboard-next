@@ -1,7 +1,7 @@
 import { createDisplay, errorLabel, observationTitle, warningSign } from './display.js';
 import { mountTableOrder } from './table-order.js';
 import { reserveLoadingSpace } from './loading-space.js';
-import { mountTableViewport } from './table-viewport.js';
+import { focusBeside, mountTableViewport } from './table-viewport.js';
 import { holdColumnWidths } from './column-widths.js';
 import { mountParts, requireNodes } from './mount-parts.js';
 import { messageRow, statusText } from './ui.js';
@@ -106,6 +106,7 @@ export function mountSectionTable(root, { metadata, actions }, {
         state = nextState;
         busy = isBusy;
         const focused = document.activeElement, rowFocused = body.contains(focused), panelFocused = panel.contains(focused);
+        const beside = focusBeside(body, focused);
         const position = { left: scroll.scrollLeft, top: scroll.scrollTop }, permitted = enabled && authorized;
         if (capability) get('unavailable').hidden = enabled;
         view.availability?.();
@@ -180,13 +181,11 @@ export function mountSectionTable(root, { metadata, actions }, {
         if (panel.hidden && panelFocused && permitted) toggle.focus({ preventScroll: true });
         else if (focused === retry && retry.hidden) (toggle.hidden ? scroll : toggle).focus({ preventScroll: true });
         else if (rowFocused && permitted) {
-          if (focusMode === 'moved') {
-            if (document.activeElement !== focused) (focused.isConnected ? focused : scroll).focus({ preventScroll: true });
-          } else {
-            let hidden = !focused.isConnected;
-            for (let node = focused; node && node !== body; node = node.parentElement) hidden ||= node.hidden;
-            if (hidden || document.activeElement !== focused) (hidden ? scroll : focused).focus({ preventScroll: true });
+          let place = focused.isConnected ? focused : beside() ?? scroll;
+          if (focusMode !== 'moved') {
+            for (let node = focused; node && node !== body; node = node.parentElement) if (node.hidden && place === focused) place = scroll;
           }
+          if (document.activeElement !== place) place.focus({ preventScroll: true });
         }
         scroll.scrollLeft = position.left;
         scroll.scrollTop = position.top;

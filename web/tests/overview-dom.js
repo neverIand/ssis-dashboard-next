@@ -33,6 +33,11 @@ export class Node extends EventTarget {
     for (let current = this; current; current = current.parentElement) if (current.tag === tag) return current;
     return null;
   }
+  // Tag selectors only, one or several.
+  querySelectorAll(tags) {
+    const wanted = tags.split(', ');
+    return this.children.flatMap(node => [...wanted.includes(node.tag) ? [node] : [], ...node.querySelectorAll?.(tags) ?? []]);
+  }
   contains(node) {
     for (let current = node; current; current = current.parentElement) if (current === this) return true;
     return false;
