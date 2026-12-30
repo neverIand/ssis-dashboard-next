@@ -1164,3 +1164,33 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   /* The table scrolls on phones anyway; give names room to wrap at separators. */
   [data-execution-table] .name-cell { min-width: 10rem; }
 }
+
+/* ---- Forced colours ---- */
+
+/* In a high-contrast theme of Windows the system sets the colours of text, borders and backgrounds, and drops shadows. What
+   only a background says takes the system's colours for a selection here. Dots, legend keys and drawings keep the tokens: the
+   shades for the system's ground, whichever theme is chosen on the page, and its text colour in place of the greys and the blue. */
+@media (forced-colors: active) {
+  :root, :root[data-theme] { color-scheme: light dark; --sd-chart-succeeded: var(--sd-success); --sd-status-other: CanvasText; }
+  svg { --sd-text: CanvasText; --sd-secondary: CanvasText; --sd-action: CanvasText; --sd-border: GrayText; --sd-surface: Canvas; }
+  .refresh-status::before, .summary-card > span::before, [data-chart-status]::before { forced-color-adjust: none; }
+  :is(button, li):is([aria-pressed="true"], [aria-selected="true"]), .summary-card[aria-current="true"],
+  [data-history-chart-toggle][aria-expanded="true"], [data-timeline-toggle][aria-expanded="true"] {
+    --sd-action-soft: Highlight; --sd-subtle: Highlight; --sd-action: HighlightText; --sd-text: HighlightText; --sd-secondary: HighlightText; --sd-tone: HighlightText;
+    color: HighlightText; outline-color: CanvasText; forced-color-adjust: none;
+  }
+  /* What waits for a read keeps its choice, and a dashed line says that it takes no press: the one of the focus, or one inside. */
+  :is([aria-pressed="true"], [aria-selected="true"], [aria-current="true"], [aria-expanded="true"])[aria-disabled="true"] { outline-style: dashed; }
+  :is([aria-pressed="true"], [aria-selected="true"], [aria-current="true"], [aria-expanded="true"])[aria-disabled="true"]:not(:focus-visible) {
+    outline: 1px dashed HighlightText; outline-offset: -4px;
+  }
+  /* The parts of a card have colours of their own. */
+  .summary-card[href][aria-current="true"]:hover, .summary-card[aria-current="true"] > :is(span, strong) { --sd-tone: HighlightText; color: HighlightText; }
+  :is(button, select)[aria-disabled="true"]:not([aria-pressed="true"], [aria-selected="true"], [aria-expanded="true"]) { border-color: GrayText; color: GrayText; }
+  .summary-card[aria-disabled="true"]:not([aria-current="true"]) > :is(span, strong) { color: GrayText; }
+  /* Beside a success of the same brightness a failure has an edge, on the bar and in the key. */
+  .chart-frame [data-chart-status="4"] { stroke: CanvasText; stroke-width: 2; vector-effect: non-scaling-stroke; }
+  [data-chart-status="4"]::before { outline: 1px solid CanvasText; }
+  .chart-frame g[data-selected="true"] [data-chart-hit] { stroke: Highlight; }
+  tr:is([data-current="true"], [data-selected="true"]) { outline: 2px dotted Highlight; outline-offset: -2px; }
+}

@@ -285,11 +285,14 @@
 }
 .tree-row[aria-selected="true"] { --ground: var(--sd-action-soft); background-color: var(--ground); box-shadow: inset 3px 0 var(--sd-action); }
 .tree-row:focus-visible { outline: 2px solid var(--sd-action); outline-offset: -2px; }
-/* Without its shadow and colours the selected row has a dotted outline, which takes no room, and the cross of a
-   failure the colour of the page. */
+/* Without its shadow and colours the selected row or step has a dotted outline, which takes no room, and the cross of a
+   failure the colour of the page. Lines take the colour of text (see Forced colours in styles.css). */
 @media (forced-colors: active) {
-  .tree-row[aria-selected="true"]:not(:focus-visible) { outline: 2px dotted Highlight; outline-offset: -2px; }
+  :root { --sd-tree-edge: CanvasText; --sd-tree-line: CanvasText; --sd-dial-bar: var(--sd-dial-ink); }
+  :is(.tree-row, .package-step)[aria-selected="true"]:not(:focus-visible) { outline: 2px dotted Highlight; outline-offset: -2px; }
   .tree-result[data-result="1"] path + path { stroke: Canvas; }
+  .dial-needle, .dial-needle::before { --sd-dial-needle: CanvasText; forced-color-adjust: none; }
+  .dial-strip-failed { fill: CanvasText; }
 }
 /* Long paths leave the other controls of the toolbar their room, so this one shrinks first; the whole path is in the tooltip. */
 .table-toolbar > .file-call { flex: 0 99 auto; min-width: 8rem; max-width: min(24rem, 100%); }
