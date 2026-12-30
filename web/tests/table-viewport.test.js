@@ -75,7 +75,7 @@ function pinnedTable({ sticky = true, link = {}, cell = {} } = {}) {
     getBoundingClientRect() { return { left: 370 - this.width, right: 370, width: this.width }; } };
   const control = { left: 600, width: 8, closest: () => ({ nextElementSibling: {}, ...cell }), ...link,
     getBoundingClientRect() { return { left: this.left - scroll.scrollLeft, right: this.left + this.width - scroll.scrollLeft }; } };
-  const table = { ownerDocument: document, tHead: { rows: [{ cells: [{}, last] }] }, contains: node => node === control,
+  const table = { ownerDocument: document, tHead: { rows: [{ cells: [{}, last] }] }, contains: node => node === control, querySelector: () => null,
     getBoundingClientRect: () => ({ width: 800 }) };
   document.activeElement = control;
   const viewport = mountTableViewport(table, scroll, null);

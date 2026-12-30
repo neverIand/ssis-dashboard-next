@@ -6,7 +6,7 @@ import { mountTimeline } from './render-timeline.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { readRefreshPause, saveRefreshPause } from './refresh-pause.js';
 import { breakableText, dotStatus, inlineStatus, messageRow, modified, pollingButton, statusText } from './ui.js';
-import { mountTableViewport } from './table-viewport.js';
+import { focusBeside, mountTableViewport } from './table-viewport.js';
 import { holdColumnWidths } from './column-widths.js';
 import { mountParts, requireNodes } from './mount-parts.js';
 
@@ -236,7 +236,7 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
     appliedSelection = state.selection;
     const currentPosition = refreshing && page !== null ? position() : null;
     const focused = document.activeElement;
-    const rowFocus = body.contains(focused);
+    const rowFocus = body.contains(focused), beside = focusBeside(body, focused, scroll);
     table.setAttribute('aria-busy', String(state.phase === 'loading-list'));
     summary.setAttribute('aria-busy', String(state.phase === 'loading-summary'
       || (refreshing && state.busy)));
@@ -349,7 +349,7 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
     timelineView.render(state.timeline,state.busy,state.selection,page);
     if (focused === listRetry && listRetry.hidden) refresh.focus({ preventScroll: true });
     if (rowFocus && document.activeElement !== focused) {
-      (focused.isConnected ? focused : scroll).focus({ preventScroll: true });
+      (focused.isConnected ? focused : beside() ?? scroll).focus({ preventScroll: true });
     }
     if (currentPosition) restorePosition(currentPosition);
     viewport.update(page, { busy: state.busy, reveal: !state.pageStale && state.phase !== 'list-error' });

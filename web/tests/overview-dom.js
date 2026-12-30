@@ -33,6 +33,21 @@ export class Node extends EventTarget {
     for (let current = this; current; current = current.parentElement) if (current.tag === tag) return current;
     return null;
   }
+  get localName() { return this.tag; }
+  // Tag selectors, one or several, and [tabindex="0"].
+  querySelectorAll(selector) {
+    const wanted = selector.split(', ');
+    const matches = node => wanted.includes(node.tag)
+      || (wanted.includes('[tabindex="0"]') && (node.tabIndex === 0 || node.attributes?.get('tabindex') === '0'));
+    return this.children.flatMap(node => [...matches(node) ? [node] : [], ...node.querySelectorAll?.(selector) ?? []]);
+  }
+  // Neither hidden nor in a closed disclosure, whose summary stays on view.
+  checkVisibility() {
+    for (let node = this, inner = null; node; inner = node, node = node.parentElement) {
+      if (node.hidden || (node.tag === 'details' && !node.open && inner && inner.tag !== 'summary')) return false;
+    }
+    return true;
+  }
   contains(node) {
     for (let current = node; current; current = current.parentElement) if (current === this) return true;
     return false;

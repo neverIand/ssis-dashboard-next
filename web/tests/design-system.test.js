@@ -296,6 +296,11 @@ test('CSS keeps detail times intact, gates sticky headers by fit, and shares the
   assert.equal(await sheet.get('[data-execution-table] .time-cell', 'min-width', { width: 1066.69 }), undefined);
   await expectStyle(assert, sheet, '[data-execution-table] .time-cell', 'min-width', '0', { width: 1066.72 });
   await expectStyle(assert, sheet, '[data-sticky-table][data-fits]', 'overflow-x', 'clip', wide);
+  // A control reached with Shift+Tab stops below what sticks, where something does.
+  for (const control of ['a', 'button', 'summary', '[tabindex]']) {
+    await expectStyle(assert, sheet, `[data-sticky-table] tbody ${control}`, 'scroll-margin-top',
+      'calc(var(--sd-list-toolbar-height, 3.0667rem) + var(--sd-list-header-height, 0px) + .5rem)', wide);
+  }
   await expectStyle(assert, sheet, '[data-sticky-table][data-fits] thead th', 'top', 'var(--sd-list-toolbar-height, 3.0667rem)', wide);
   await expectStyle(assert, sheet, '[data-sticky-table][data-fits] thead th', 'background', 'var(--sd-subtle)', wide);
   for (const options of [phone, wide]) {

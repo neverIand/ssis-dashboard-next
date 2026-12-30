@@ -1,3 +1,29 @@
+// Where the focus goes when a refresh takes its row away: to the same control of the row that has moved up into its place,
+// else of the one above. Asked before the rows change; the answer, once they have, is null when none of them is left. A
+// control that was on view is followed: many rows can go at once, and the page itself stays where it was.
+export function focusBeside(body, focused, scroll) {
+  const rows = [...body.children], place = rows.findIndex(row => row.contains(focused));
+  if (place < 0) return () => null;
+  // Without what is hidden or in a closed disclosure.
+  const controls = node => [...node?.querySelectorAll('a, button, summary, [tabindex="0"]') ?? []]
+    .filter(control => control.checkVisibility?.() !== false);
+  const alike = node => controls(node).filter(control => control.localName === focused.localName);
+  const cell = [...rows[place].children].findIndex(item => item.contains(focused));
+  const index = alike(rows[place].children[cell]).indexOf(focused);
+  const { ownerDocument: document } = body, at = focused.getBoundingClientRect(), frame = scroll.getBoundingClientRect();
+  const seen = at.bottom > 0 && at.top < document.defaultView.innerHeight
+    && at.left + at.width > frame.left && at.left < frame.left + frame.width;
+  return () => {
+    const row = [...rows.slice(place + 1), ...rows.slice(0, place).reverse()].find(item => body.contains(item));
+    const same = alike(row?.children[cell]), control = same[index] ?? same[0] ?? controls(row)[0] ?? null;
+    // The containing detail view restores its refresh position after rendering all sections.
+    if (control && seen) queueMicrotask(() => {
+      if (document.activeElement === control) control.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    });
+    return control;
+  };
+}
+
 // Fit sticky headers to the viewport, keep a focused control clear of a pinned last column, and reveal a new page only
 // after an explicit paging action.
 export function mountTableViewport(table, scroll, toolbar) {
@@ -11,6 +37,9 @@ export function mountTableViewport(table, scroll, toolbar) {
     // The message of a table without rows wraps in the part on view and stays there (ui.js, messageRow).
     if (fits) scroll.style.removeProperty?.('--sd-hidden-width'); else scroll.style.setProperty?.('--sd-hidden-width', `${hidden}px`);
     if (toolbar) scroll.style.setProperty?.('--sd-list-toolbar-height', `${toolbar.getBoundingClientRect().height}px`);
+    // What sticks above the rows, so that a control reached by keyboard is not scrolled beneath it (styles.css).
+    const header = fits ? table.querySelector('thead')?.getBoundingClientRect().height ?? 0 : 0;
+    scroll.style.setProperty?.('--sd-list-header-height', `${header}px`);
     clearPinned(fits);
   }
   // The stylesheet pins the last column of some tables that do not fit. Its width goes to the scroll padding, with
@@ -67,7 +96,9 @@ export function mountTableViewport(table, scroll, toolbar) {
       delete scroll.dataset.stickyTable;
       delete scroll.dataset.fits;
       if (toolbar) delete toolbar.dataset.stickyToolbar;
-      for (const name of ['--sd-list-toolbar-height', '--sd-pinned-width', '--sd-hidden-width']) scroll.style.removeProperty?.(name);
+      for (const name of ['--sd-list-toolbar-height', '--sd-list-header-height', '--sd-pinned-width', '--sd-hidden-width']) {
+        scroll.style.removeProperty?.(name);
+      }
       page = pending = revealPage = null;
     },
   };
