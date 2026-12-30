@@ -25,18 +25,18 @@ test('production assets are present for Flask packaging', async () => {
       ['assets/styles.css'], key);
     for (const filename of [...files, 'theme-init.js', 'favicon.svg']) await access(new URL(filename, output));
   }
-  // Both views of the Tree tab bring one more, the same for both, and each import of a view loads it first.
+  // The views of the Tree tab bring one more, the same for all, and each import of a view loads it first.
   const [start] = [...closure('src/entry-execution.js')].filter(name => name.endsWith('.css'));
-  const sheets = ['src/render-tree.js', 'src/render-package-file.js'].map(key =>
+  const sheets = ['src/render-tree.js', 'src/render-package-file.js', 'src/render-step-timeline.js'].map(key =>
     [...closure(key)].filter(name => name.endsWith('.css') && name !== start));
-  assert.equal(sheets[0].length, 1); assert.deepEqual(sheets[0], sheets[1]);
+  assert.equal(sheets[0].length, 1); for (const other of sheets) assert.deepEqual(other, sheets[0]);
   const own = await readFile(new URL(sheets[0][0], output), 'utf8'), first = await readFile(new URL(start, output), 'utf8');
-  assert.match(own, /\.tree-row/); assert.match(own, /\.package-step/);
+  assert.match(own, /\.tree-row/); assert.match(own, /\.package-step/); assert.match(own, /\.time-row/);
   assert.doesNotMatch(first, /\.tree-row|\.package-step|--sd-dial/);
   const script = await readFile(new URL(manifest['src/entry-execution.js'].file, output), 'utf8');
   const named = JSON.parse(script.match(/m\.f=(\[[^\]]*\])/)[1]);
   const imports = [...script.matchAll(/import\(`\.\/(render-[\w-]+)\.js`\),__vite__mapDeps\((\[[\d,]*\])\)/g)];
-  assert.deepEqual(imports.map(([, name]) => name.replace(/-[\w-]{8}$/, '')).toSorted(), ['render-package-file', 'render-tree']);
+  assert.deepEqual(imports.map(([, name]) => name.replace(/-[\w-]{8}$/, '')).toSorted(), ['render-package-file', 'render-step-timeline', 'render-tree']);
   for (const [, name, places] of imports) {
     assert.ok(JSON.parse(places).some(place => named[place] === sheets[0][0].replace('assets/', './')), name);
   }

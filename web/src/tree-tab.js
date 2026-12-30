@@ -1,24 +1,25 @@
 import { mountParts, requireNodes } from './mount-parts.js';
 import { statusText } from './ui.js';
 
-const recordedNodes = ['toggle', 'panel', 'status', 'retry', 'diagram', 'notice', 'partial', 'current', 'scroll', 'failed', 'collapse',
-  'expand', 'source', 'to-file'];
-const fileNodes = ['panel', 'status', 'diagram', 'current', 'scroll', 'open', 'input', 'call', 'collapse', 'expand', 'source',
-  'to-recorded'];
+const common = ['panel', 'status', 'diagram', 'current', 'scroll', 'collapse', 'expand', 'source'];
+const recordedNodes = [...common, 'toggle', 'retry', 'notice', 'partial', 'failed', 'to-time', 'to-file'];
+const timeNodes = [...common, 'retry', 'notice', 'partial', 'whole', 'step', 'in', 'out', 'to-recorded', 'to-file'];
+const fileNodes = [...common, 'open', 'input', 'call', 'to-recorded', 'to-time'];
 
-// The Tree tab's own part of the page: it loads the view of the recorded tree when the tab first opens, that of a package
-// file when the user first asks for it, and passes the section on to them. One of the two is on view. The build gives both
-// their stylesheet, tree.css, which an import waits for (vite.config.js).
+// The Tree tab's own part of the page: it loads the view of the recorded tree when the tab first opens, the timeline and that
+// of a package file when the user first asks for them, and passes the section on to them. One of the three is on view. The
+// build gives them their stylesheet, tree.css, which an import waits for (vite.config.js).
 // An import is not retried: after a new build the page itself is old, so only a reload helps.
 export function mountTreeTab(root, { metadata, actions, load = () => import('./render-tree.js'),
-  loadFile = () => import('./render-package-file.js') }) {
+  loadTime = () => import('./render-step-timeline.js'), loadFile = () => import('./render-package-file.js') }) {
   return mountParts((own, disposeParts) => {
     const find = (part, keys) => {
       const nodes = Object.fromEntries(keys.map(key => [key, root.querySelector(`[data-${part}-${key}]`)]));
       requireNodes(part, ...Object.values(nodes));
       return nodes;
     };
-    const recorded = find('tree', recordedNodes), file = find('file', fileNodes);
+    const recorded = find('tree', recordedNodes), timed = find('time', timeNodes), file = find('file', fileNodes);
+    const all = [recorded, timed, file];
     const { toggle } = recorded;
     let source = recorded, disposed = false, last = null;
     const listen = (node, handler) => {
@@ -60,24 +61,27 @@ export function mountTreeTab(root, { metadata, actions, load = () => import('./r
       return own;
     }
     const tree = part(recorded, load, module => module.mountTree(root, { metadata, actions }), 'Loading the tree…');
+    const times = part(timed, loadTime, module => module.mountStepTimeline(root, { metadata, actions }), 'Loading this view…');
     const files = part(file, loadFile, module => module.mountPackageFile(root, { metadata, actions }), 'Loading this view…');
     function render(state, busy, execution) {
       last = [state, busy, execution];
       const closed = !state.open || execution === null, focused = root.ownerDocument.activeElement;
-      const inside = [recorded, file].some(({ panel }) => panel.contains(focused));
-      for (const nodes of [recorded, file]) {
+      const inside = all.some(({ panel }) => panel.contains(focused));
+      for (const nodes of all) {
         const hidden = closed || nodes !== source;
         if (nodes.panel.hidden !== hidden) nodes.panel.hidden = hidden;
       }
       if (tree.view) tree.view.render(state, busy, execution);
       else if (recorded.panel.hidden) recorded.status.textContent = '';
       else tree.wait();
-      if (files.view) files.view.render(state, busy, execution);
-      else if (!file.panel.hidden) files.wait();
+      for (const [view, { panel }] of [[times, timed], [files, file]]) {
+        if (view.view) view.view.render(state, busy, execution);
+        else if (!panel.hidden) view.wait();
+      }
       // Focus in a panel that is now hidden goes to the tab, as in the other sections.
       if (inside && execution !== null && closed) toggle.focus({ preventScroll: true });
     }
-    // Each view has the two buttons in its own toolbar, so the focus goes to the like of the one pressed.
+    // Each view has the three buttons in its own toolbar, so the focus goes to the like of the one pressed.
     function show(next) {
       if (last === null) return;
       source = next;
@@ -85,21 +89,22 @@ export function mountTreeTab(root, { metadata, actions, load = () => import('./r
       next.source.focus({ preventScroll: true });
     }
     listen(toggle, () => actions.toggle());
-    listen(recorded['to-file'], () => show(file));
-    listen(file['to-recorded'], () => show(recorded));
+    for (const nodes of all) for (const [key, next] of [['to-recorded', recorded], ['to-time', timed], ['to-file', file]]) {
+      if (nodes[key]) listen(nodes[key], () => show(next));
+    }
     return {
       render,
       dispose() {
         disposed = true;
         disposeParts();
-        for (const { view } of [tree, files]) view?.dispose();
-        tree.view = files.view = last = null;
-        for (const { panel, status, diagram } of [recorded, file]) {
+        for (const { view } of [tree, times, files]) view?.dispose();
+        tree.view = times.view = files.view = last = null;
+        for (const { panel, status, diagram } of all) {
           diagram.replaceChildren();
           status.textContent = '';
           panel.hidden = true;
         }
-        recorded.notice.textContent = '';
+        recorded.notice.textContent = timed.notice.textContent = '';
         toggle.disabled = true;
       },
     };

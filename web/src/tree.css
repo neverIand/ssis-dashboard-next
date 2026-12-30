@@ -23,13 +23,13 @@
    boxes it calls to its right, and lines measured by render-tree.js between them, which also sets the greatest height
    of the frame. */
 /* The panel fills the window (Expand view). */
-:is([data-tree-panel], [data-file-panel])[data-expanded] {
+:is([data-tree-panel], [data-time-panel], [data-file-panel])[data-expanded] {
   position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; background: var(--sd-surface);
 }
 /* In a very low window the toolbar scrolls, so that Restore view stays in reach. */
-:is([data-tree-panel], [data-file-panel])[data-expanded] > .table-toolbar { flex: none; max-height: 60%; overflow: auto; }
-:is([data-tree-panel], [data-file-panel])[data-expanded] > .tree-canvas { flex: 1; min-height: 0; border-radius: 0; }
-:root:has(:is([data-tree-panel], [data-file-panel])[data-expanded]) { overflow: hidden; scrollbar-gutter: auto; }
+:is([data-tree-panel], [data-time-panel], [data-file-panel])[data-expanded] > .table-toolbar { flex: none; max-height: 60%; overflow: auto; }
+:is([data-tree-panel], [data-time-panel], [data-file-panel])[data-expanded] > .tree-canvas { flex: 1; min-height: 0; border-radius: 0; }
+:root:has(:is([data-tree-panel], [data-time-panel], [data-file-panel])[data-expanded]) { overflow: hidden; scrollbar-gutter: auto; }
 /* The selected step, in the colour of the diagram's headers to set it apart from the toolbar. */
 .tree-details {
   position: relative; flex: none; background: var(--sd-tree-frame-head); max-height: min(12rem, 40vh); overflow: auto;
@@ -290,6 +290,132 @@
 @media (forced-colors: active) {
   .tree-row[aria-selected="true"]:not(:focus-visible) { outline: 2px dotted Highlight; outline-offset: -2px; }
   .tree-result[data-result="1"] path + path { stroke: Canvas; }
+}
+/* The timeline: a row for each step, with its bars beside its name (render-step-timeline.js). It scrolls both ways; the axis stays
+   at the top, the names at the left and the durations at the right. --span is the width of the whole time, --room that of the part on view. */
+.tree-canvas[data-time-scroll] { background: var(--sd-tree-box); scroll-padding: 4.5rem 7rem 1rem 20rem; }
+.time-grid {
+  --name: 20rem; --length: 5.8rem;
+  position: relative; width: calc(var(--name) + var(--span, 0px) + var(--length)); font-size: var(--sd-font-s); font-variant-numeric: tabular-nums;
+}
+.time-row, .time-axis { display: grid; grid-template-columns: var(--name) var(--span, 0px) var(--length); }
+.time-head { position: sticky; top: 0; z-index: 3; background: var(--sd-surface); color: var(--sd-secondary); font-size: var(--sd-font-xs); }
+.time-axis { height: 1.7rem; border-bottom: 1px solid var(--sd-border); }
+.time-name, .time-length { position: sticky; z-index: 2; display: flex; align-items: center; background: var(--ground, var(--sd-surface)); }
+.time-name {
+  --indent: calc(1.1rem * (min(var(--level, 1), 6) + max(0, var(--level, 1) - 6) / 4 - 1));
+  left: 0; gap: 0.4rem; min-width: 0; padding-inline: calc(0.7rem + var(--indent)) 0.6rem; border-right: 1px solid var(--sd-border);
+}
+.time-length { right: 0; justify-content: flex-end; padding-inline: 0.4rem 0.7rem; color: var(--sd-secondary); font-size: var(--sd-font-xs); white-space: nowrap; }
+.time-track { position: relative; isolation: isolate; min-width: 0; }
+.time-labels { position: absolute; inset: 0; overflow: hidden; }
+.time-labels > span { position: absolute; bottom: 0.2rem; padding-inline-start: 0.3rem; white-space: nowrap; }
+/* The marks of the axis and the gaps lie behind the bars of all rows. */
+.time-lines { position: absolute; inset-block: 0; left: var(--name); width: var(--span, 0px); overflow: hidden; pointer-events: none; }
+.time-line, .time-gap { position: absolute; inset-block: 0; }
+.time-line { width: 1px; background: var(--sd-border); }
+.time-gap, .time-legend::before { background: color-mix(in srgb, var(--sd-warning) 16%, transparent); }
+.time-row {
+  --ground: var(--sd-tree-box);
+  position: relative; min-height: 1.75rem;
+  &[data-top] { --ground: var(--sd-tree-frame-head); }
+  &:hover { --ground: var(--sd-subtle); }
+  &[aria-selected="true"] { --ground: var(--sd-action-soft); }
+  &:is([data-top], :hover, [aria-selected="true"]) > .time-track { background: color-mix(in srgb, var(--ground) 60%, transparent); }
+  &[aria-selected="true"] > .time-name { box-shadow: inset 3px 0 var(--sd-action); }
+  &:focus-visible { outline: 0; }
+  /* The row is wider than its frame, so its ends show the focus. */
+  &:focus-visible > div { box-shadow: inset 0 2px var(--sd-action), inset 0 -2px var(--sd-action); }
+  &:focus-visible > .time-name { box-shadow: inset 2px 2px var(--sd-action), inset 0 -2px var(--sd-action); }
+  &:focus-visible > .time-length { box-shadow: inset -2px 2px var(--sd-action), inset 0 -2px var(--sd-action); }
+  /* The bar stands outside of the part on view, on this side. */
+  &[data-off="before"] > .time-name::after, &[data-off="after"] > .time-length::before { position: absolute; color: var(--sd-secondary); font-size: var(--sd-font-s); pointer-events: none; }
+  &[data-off="before"] > .time-name::after { content: '◂' / ''; left: calc(100% + 0.4rem); }
+  &[data-off="after"] > .time-length::before { content: '▸' / ''; right: calc(100% + 0.4rem); }
+  & .tree-result { flex: none; &[data-none] { color: var(--sd-tree-line); scale: 0.65; } }
+}
+.time-row[data-top] .time-label { font-weight: 600; }
+.time-label, .time-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.time-label { flex: 0 1 auto; min-width: 3rem; }
+.time-note { flex: 0 1000 auto; min-width: 0; color: var(--sd-secondary); font-size: var(--sd-font-2xs); }
+.time-toggle {
+  flex: none; display: grid; place-items: center; width: 1.2rem; height: 1.6rem; margin-inline: -0.2rem; cursor: pointer;
+  &::before { content: ''; width: 0.4rem; height: 0.4rem; border: solid var(--sd-secondary); border-width: 1.5px 1.5px 0 0; transform: translateX(-0.1rem) rotate(45deg); }
+  .time-row[aria-expanded="true"] &::before { transform: translateY(-0.1rem) rotate(135deg); }
+  .time-row:not([aria-expanded]) & { visibility: hidden; }
+}
+.time-turn {
+  flex: none; display: inline-flex; align-items: center; margin-inline-start: auto; border: 1px solid var(--sd-control-border); border-radius: 1rem;
+  background: var(--sd-surface); font-size: var(--sd-font-2xs);
+  & > button { min-height: 0; padding: 0 0.5rem; border: 0; border-radius: 1rem; background: none; font-size: var(--sd-font-s); line-height: 1.25rem; }
+  & > button:hover { color: var(--sd-action); }
+  & > button[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+}
+/* Deep in the tree the buttons take a line of their own: only the least width of the name counts here. */
+.time-name:has(> .time-turn) { flex-wrap: wrap; & > .time-label { flex: 1 1 0; } }
+/* A bar is as long as its step took, but never too short to see. A package or a container has a thin one with ends. */
+.time-bar {
+  --tone: var(--sd-tree-line);
+  position: absolute; inset-block: 0.42rem; min-width: 3px; border: 1px solid var(--tone); border-radius: 2px; background: color-mix(in srgb, var(--tone) 34%, var(--sd-tree-box));
+  &[data-result="0"] { --tone: var(--sd-success); }
+  &[data-result="1"] { --tone: var(--sd-error); background: var(--tone); }
+  &[data-result="3"] { --tone: var(--sd-warning); }
+  &[data-result="incomplete"] { --tone: var(--sd-action); }
+  /* A start without an end that follows it. */
+  &[data-open] { border-inline-end: 0; border-radius: 0; }
+  &[data-open][data-group]::after { display: none; }
+  &[data-group] {
+    inset-block: calc(50% - 0.17rem); border: 0; border-radius: 0; background: var(--sd-tree-line);
+    &::before, &::after { content: ''; position: absolute; inset-block: -0.22rem; width: 2px; background: inherit; }
+    &::after { right: 0; }
+    &[data-result="1"] { background: var(--sd-error); }
+    &[data-none] { background: repeating-linear-gradient(90deg in srgb, var(--sd-tree-line) 0 4px, transparent 4px 8px); }
+    &[data-none]::before, &[data-none]::after { background: var(--sd-tree-line); }
+  }
+}
+/* The parts of a loop's bar, one for each iteration, apart by a line where they are wide enough for it. */
+.time-pass {
+  --part: color-mix(in srgb, var(--sd-tree-line) 55%, var(--sd-tree-box));
+  position: absolute; inset-block: 0.36rem; min-width: 2px; background: linear-gradient(var(--part), var(--part)) 0 0 / max(100% - 1px, 75%) 100% no-repeat; cursor: pointer;
+  &:hover { --part: var(--sd-tree-line); }
+  &[data-failed] { --part: var(--sd-error); z-index: 1; }
+  &[data-chosen] { z-index: 2; outline: 2px solid var(--sd-action); outline-offset: 1px; }
+}
+/* The whole execution, above the axis while only a part of it is on view. */
+.time-overview {
+  position: sticky; left: 0; display: grid; grid-template-columns: var(--name) var(--room, 0px); width: calc(var(--name) + var(--room, 0px));
+  height: 1.4rem; border-bottom: 1px solid var(--sd-border); font-size: var(--sd-font-2xs);
+}
+.time-strip { position: relative; cursor: pointer; touch-action: none; }
+.time-part { position: absolute; inset-block: 0.45rem; min-width: 1px; background: color-mix(in srgb, var(--sd-tree-line) 45%, transparent); pointer-events: none; }
+.time-part[data-failed] { min-width: 2px; background: var(--sd-error); }
+.time-window { position: absolute; inset-block: 0.15rem; min-width: 4px; border: 1.5px solid var(--sd-action); background: color-mix(in srgb, var(--sd-action) 14%, transparent); pointer-events: none; }
+.time-legend {
+  position: sticky; left: 0; width: max-content; margin: 0; padding: 0.4rem 0.7rem; color: var(--sd-secondary); font-size: var(--sd-font-2xs);
+  &::before { content: ''; display: inline-block; width: 1.4rem; height: 0.7rem; margin-inline-end: 0.4rem; vertical-align: -0.05rem; }
+}
+/* In forced colours the bars and marks keep theirs, as the drawings of the other views do. */
+@media (forced-colors: active) {
+  :is(.time-bar, .time-pass, .time-line, .time-gap, .time-part, .time-window), .time-legend::before { forced-color-adjust: none; }
+  .time-row[aria-selected="true"]:not(:focus-visible) { outline: 2px dotted Highlight; outline-offset: -2px; }
+  .time-row:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+/* In a narrow window the bars go below the names, and the time takes the whole width. */
+@media (width < 40rem) {
+  .tree-canvas[data-time-scroll] { scroll-padding: 4.5rem 1rem 1rem; }
+  .time-grid { width: var(--span, 0px); }
+  .time-row, .time-axis { grid-template-columns: var(--span, 0px); }
+  .time-row > .time-name { --indent: min(1.1rem * (var(--level, 1) - 1), 4rem); grid-area: 1 / 1; width: calc(var(--room, 0px) - var(--length)); min-height: 1.75rem; border: 0; }
+  .time-row > .time-length { grid-area: 1 / 1; right: auto; left: calc(var(--room, 0px) - var(--length)); justify-self: start; width: var(--length); min-height: 1.75rem; }
+  .time-row > .time-track { grid-row: 2; height: 1.35rem; }
+  .time-row .time-bar { inset-block: 0.2rem; }
+  .time-row .time-bar[data-group] { inset-block: calc(50% - 0.17rem); }
+  .time-row .time-pass { inset-block: 0.15rem; }
+  .time-row[data-off="before"] > .time-name::after { left: 0.4rem; top: 100%; }
+  .time-row[data-off="after"] > .time-length::before { right: 0.4rem; top: 100%; }
+  .time-axis > :is(.time-name, .time-length), .time-overview > .time-name { width: 0; padding: 0; border: 0; overflow: hidden; position: absolute; }
+  .time-overview { grid-template-columns: var(--room, 0px); width: var(--room, 0px); }
+  .time-lines { left: 0; }
 }
 /* Long paths leave the other controls of the toolbar their room, so this one shrinks first; the whole path is in the tooltip. */
 .table-toolbar > .file-call { flex: 0 99 auto; min-width: 8rem; max-width: min(24rem, 100%); }

@@ -116,6 +116,18 @@ The Tree tab draws the recorded executables of the execution as a diagram.
 - While an execution runs, or when it did not succeed, package starts are read too. A start is shown only while no executable is loaded at the same path; steps loaded beneath it do not hide it. **End unconfirmed** (a dashed circle) means that no end could be matched to the start without doubt, and a package whose header shows such a start has a dashed border; **Start/end recorded** (a circle with a line) is not a result. Several starts of one package, and starts that the rows dispute, are listed as rows instead.
 - At most 2,000 executables, in statistics-ID order, and 200 package starts, those without a confirmed end first, are read; the tab says when there are more. Each refresh reads them all again, and counts cover what was loaded: rows can be added or removed during a read. Rows without a usable path are listed under **Unplaced rows**.
 
+#### Timeline
+
+**Timeline** in the toolbar of the Tree tab shows the same steps with their times: a row for each step, and a bar from its start to its end. Where bars overlap, the recorded times overlap. The bar of a package, a container or an iteration covers all it holds, waits included, so to see what ran in parallel compare the solid bars.
+
+- A solid bar is a task in the colour of its result. A thin bar with ends is a package or a container. A dashed one spans what is recorded in a step that has no row of its own. A bar open at its right end has a start without a confirmed end.
+- The step that calls a package and the package itself share a row when both are recorded with the same result, their starts and ends lie less than a second apart, and at least nine tenths of the time of each is common to both. The times in the row are those of the call; the tooltip of its bar has those of the package. The file name stands beside the name of the step.
+- The bar of a loop has a part for each iteration, red where a failure is recorded in it. Loops start closed. Press a part to see the steps of that iteration, or use the arrows beside its name; by keyboard, Right goes from the open loop to these arrows and Left back. One or two iterations are listed instead when the loop is open.
+- **Fit all** shows the whole execution, **Fit step** the selected step; − and + zoom out and in around the selected bar. While only a part is on view, a strip above the axis shows the whole execution: press or drag in it to go elsewhere. An arrow at the edge of a row says on which side its bar is; select the row to go there.
+- **No step recorded** marks a time of at least 1 s and 1% of the execution in which no step has a row. Containers and packages do not count, not even one without a recorded step in it. It can be time that SSIS spent before the first step, between steps or after the last. It is marked only when the execution has ended and its steps and package starts have been read in full since. A step recorded without its start counts as running until its end.
+- Times are those that SSISDB recorded, and a step is recorded when it ends, so a step that is still running has no bar. Steps without a start time have a row without a bar.
+- Selecting a step, its details, **Show errors**, the keys and **Expand view** work as in the recorded tree.
+
 #### A package file
 
 **Package file** in the toolbar of the Tree tab shows a package as it is designed, from a `.dtsx` file on your computer; **Recorded** leads back. The file is read in the browser. It is not sent to the dashboard's server, and it is gone when the page closes or reloads.
