@@ -35,9 +35,12 @@ async function mount(t, { load = async () => view, show = true, rows = null, met
     get() { return this.style?.width === 'min-content' ? wordy(this) : this.textContent === 'Unknown condition' ? 900 : 50; } });
   t.after(() => { delete Node.prototype.offsetHeight; delete Node.prototype.offsetWidth; });
   const dom = detailDOM(), get = key => dom.get(`file-${key}`);
-  dom.window.getComputedStyle = () => ({ fontSize: '14px' });
+  let textSize = '14px', resized = null;
+  dom.window.getComputedStyle = () => ({ fontSize: textSize });
+  dom.window.ResizeObserver = class { constructor(callback) { resized = callback; } observe() {} disconnect() {} };
   let picked = 0;
-  const opened = [];
+  const opened = [], frames = [];
+  dom.window.requestAnimationFrame = callback => frames.push(callback);
   get('input').click = () => { picked += 1; };
   const tab = mountTreeTab(dom.root, { metadata: about, actions: { toggle() {}, errors: path => opened.push(path) },
     load: async () => recordedView, loadFile: load });
@@ -48,7 +51,7 @@ async function mount(t, { load = async () => view, show = true, rows = null, met
   if (show) { press(dom.get('tree-to-file')); await settle(); }
   const boxes = () => get('diagram').children.filter(node => node.className === 'package-step');
   const words = node => node.children[0].children[1], name = node => words(node).children[0].textContent;
-  return { dom, get, tab, state, data, boxes, name, opened, picks: () => picked, names: () => boxes().map(name),
+  return { dom, get, tab, state, resizeText(size) { textSize = size; resized(); for (const frame of frames.splice(0)) frame(); }, data, boxes, name, opened, picks: () => picked, names: () => boxes().map(name),
     find: label => boxes().find(node => name(node) === label),
     labels: () => get('diagram').children.filter(node => node.className === 'package-label').map(node => node.textContent),
     // Without the button beside the result, which `errors` gives.
@@ -77,9 +80,11 @@ test('a step is as wide as the longest word of its name needs, within bounds', a
   await run.open(packageText(steps));
   assert.deepEqual([width('Prepare'), width('Endless'), width('Short')], ['211px', '600px', '160px'], 'a px more, as the page rounds');
   assert.ok(Number.parseFloat(run.find('Short').style.left) >= Number.parseFloat(run.find('Prepare').style.left) + 211);
-  // Another size of the text, or a result that takes its place in the head, changes what a name needs.
+  // A result that takes its place in the head, or another size of the text, changes what a name needs.
   least = { Prepare: 240 }; run.refresh([row('\\Prepare')]);
   assert.deepEqual([width('Prepare'), width('Endless')], ['241px', '160px']);
+  run.focus('Prepare'); least = { Prepare: 300 }; run.resizeText('20px');
+  assert.deepEqual([width('Prepare'), run.dom.document.activeElement === run.find('Prepare')], ['301px', true]);
 });
 
 // The double gives the focus without the event a browser sends.
