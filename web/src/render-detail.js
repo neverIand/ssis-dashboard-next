@@ -99,9 +99,10 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
     requireNodes('execution detail', content, elapsed, estimate, refresh, toggle, pollStatus, unavailable, main, returnLink,
       returnNotice, title, badge, titleId, endedNote, ...Object.values(breadcrumb), ...Object.values(countLabels),
       ...(firstError ? [firstErrorLink, firstErrorMessage] : []));
-    const executableView = own(mountObservationTable(root, { metadata, actions: actionsFor('executables') }));
-    const treeView = own(mountTreeTab(root, { metadata, actions: { ...actionsFor('tree'),
-      errors: path => tabView.follow({ tab: 'events', kind: 'errors', path }, { focus: true }) } }));
+    // The events of one step, from its row in Executables or its details in the Tree tab.
+    const events = target => tabView.follow({ tab: 'events', ...target }, { focus: true });
+    const executableView = own(mountObservationTable(root, { metadata, actions: { ...actionsFor('executables'), events } }));
+    const treeView = own(mountTreeTab(root, { metadata, actions: { ...actionsFor('tree'), events } }));
     const childView = own(mountObservationTable(root, { metadata, resource: 'children',
       actions: actionsFor('children') }));
     const eventView = own(mountEvents(root, { metadata,

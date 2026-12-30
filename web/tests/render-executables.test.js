@@ -6,13 +6,14 @@ import { deferred, metadata, wireTime } from './fixtures.js';
 import { detailDOM, detailResponse, runningDetailResponse } from './detail-fixture.js';
 import { executable, executablePage } from './executable-fixture.js';
 import { childPage } from './child-fixture.js';
+import { eventMetadata, eventPage } from './event-fixture.js';
 import { detail } from './detail-screen-fixture.js';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const paths = row => row.children[1].children[1];
-function mount(t, get) {
+function mount(t, get, about = metadata()) {
   const dom = detailDOM(), calls = [];
-  const screen = mountDetail(dom.root, { metadata: metadata(), executionId: '17', appBase: '/ops/app/',
+  const screen = mountDetail(dom.root, { metadata: about, executionId: '17', appBase: '/ops/app/',
     api: { get(resource, options) { calls.push({ resource, ...options }); return get(resource, options); } } });
   t.after(() => screen.dispose());
   const click = key => dom.get(`executables-${key}`).dispatchEvent(new Event('click'));
@@ -31,7 +32,7 @@ test('default observations load once; keyed rows preserve literal paths, expansi
   assert.match(dom.body.textContent, /\(empty\)/);
   // Separate one-line Started and Ended cells. The secondary line names the parent container; the entry
   // package is not repeated, and package plus executable ID stay in Paths (UX batch B4, D4).
-  assert.equal(row.children.length, 6);
+  assert.equal(row.children.length, 7);
   assert.equal(row.children[1].children[2].textContent, 'in Package');
   assert.match(paths(row).textContent, /PackageMain\.dtsxExecutable ID2/);
   assert.equal(row.children[2].firstChild.attributes.get('datetime'), '2026-10-17T16:00:00.1234567Z');
@@ -48,6 +49,28 @@ test('default observations load once; keyed rows preserve literal paths, expansi
   assert.equal(dom.document.activeElement, dom.get('overview-link'));
   assert.equal(dom.get('executables-scroll').scrollLeft, 160);
   assert.match(dom.body.textContent, /Updated/);
+});
+
+test('each step leads to its messages in Events, a failed one to its errors, and none does without a path or the right', async t => {
+  const rows = [executable('1', { name: 'Load', execution_path: '\\Package\\Loop[2]\\Load' }),
+    executable('2', { name: 'Copy', execution_path: '\\Package\\Copy', result: { code: 1, name: 'failure' } }), executable('3', { execution_path: null })];
+  for (const events of [true, false]) {
+    const about = { ...eventMetadata(events), executable_results: [{ code: 0, name: 'success' }, { code: 1, name: 'failure' }] }, run = mount(t, async (resource, { params } = {}) => resource.endsWith('/executables') ? executablePage(rows)
+      : resource.endsWith('/events') ? eventPage([], { ...params, limit: 50 }) : detailResponse('17'), about);
+    await settle(); run.click('toggle'); await settle();
+    const button = index => run.dom.body.children[index].children[5].firstChild;
+    assert.deepEqual([...run.dom.eventColumn, run.dom.body.children[0].children[5]].map(node => node.hidden), Array(3).fill(!events));
+    if (!events) { assert.ok(button(0).hidden && button(1).hidden); continue; }
+    assert.deepEqual([0, 1].map(index => button(index).textContent), ['Messages of Load in Loop[2]', 'Errors of Copy in Package']);
+    assert.equal(button(2).hidden, true);
+    for (const [index, kind, path] of [[0, 'all', '\\Package\\Loop[2]\\Load'], [1, 'errors', '\\Package\\Copy']]) {
+      run.click('toggle'); await settle(); button(index).dispatchEvent(new Event('click')); await settle();
+      const { resource, params } = run.calls.at(-1);
+      assert.match(resource, /\/events$/); assert.deepEqual([params.kind, params.q, params.path], [kind, null, path]);
+      assert.equal(run.dom.get('events-path').textContent, path);
+      assert.ok(run.dom.document.activeElement === run.dom.get('events-toggle'));
+    }
+  }
 });
 
 test('empty availability is explicit and invalid page size sends no request', async t => {
@@ -133,7 +156,7 @@ test('a first page without executables has a compact message without "on this pa
   assert.equal(dom.body.textContent, 'No executables.');
 });
 
-const badge = row => row.children[5].firstChild;
+const badge = row => row.children[6].firstChild;
 const ended = { ended_at: wireTime, duration_seconds: 0 };
 
 test('a missing result reads Running only for a started, unfinished step of a running execution', async t => {

@@ -38,10 +38,10 @@ test('event selection preserves literal queries, code points and exact whitespac
   }
 });
 
-test('a path is kept as it is with errors alone, up to what the API takes', () => {
+test('a path is kept as it is with every category, up to what the API takes', () => {
   const errors = { ...query, kind: 'errors' };
   for (const path of ['\\Main\\Load 影狼 ', 'x'.repeat(4000), '😀'.repeat(2000)]) assert.equal(eventQuery({ ...errors, path }, metadata).path, path);
-  for (const kind of ['all', 'warnings']) assert.equal(eventQuery({ ...errors, kind, path: 'x' }, metadata).path, null);
+  for (const kind of metadata.event_kinds) assert.equal(eventQuery({ ...errors, kind, path: 'x' }, metadata).path, 'x');
   assert.equal(eventQuery({ ...query, path: undefined }, metadata).path, null);
   for (const path of ['', 'x'.repeat(4001), '😀'.repeat(2001), 'x\0y', '\ud800', 1]) {
     assert.throws(() => eventQuery({ ...errors, path }, metadata), TypeError, String(path).slice(0, 5));

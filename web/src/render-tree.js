@@ -1,6 +1,6 @@
 import { drawIcon, mountFrame } from './diagram-frame.js';
 import { createDisplay, errorLabel, warningSign } from './display.js';
-import { mountErrorsButton } from './errors-button.js';
+import { mountStepEventsButton } from './step-events.js';
 import { mountDial } from './iteration-dial.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { mountParts } from './mount-parts.js';
@@ -148,10 +148,10 @@ export function mountTree(root, { metadata, actions }) {
     const badge = element('span', 'result-badge'), list = element('dl');
     fields.Path.group.className = 'tree-path';
     list.append(...Object.values(fields).map(field => field.group));
-    const outcome = element('span'), errors = own(mountErrorsButton(document, { metadata,
-      open(path) { fill(false); actions.errors(path); }, leave: () => scroll.focus({ preventScroll: true }) }));
+    const outcome = element('span'), events = own(mountStepEventsButton(document, { metadata,
+      open(chosen) { fill(false); actions.events(chosen); }, leave: () => scroll.focus({ preventScroll: true }) }));
     fields.Result.value.append(outcome);
-    details.replaceChildren(list, errors.node);
+    details.replaceChildren(list, events.node);
     own(() => details.replaceChildren());
     function describe(row) {
       const seen = row?.observation ?? null, start = seen !== null && tree.isStart(seen), dash = row ? '—' : '';
@@ -170,7 +170,7 @@ export function mountTree(root, { metadata, actions }) {
       text(fields.ID.value, seen === null ? dash : start ? seen.observation_id : seen.statistics_id);
       text(fields.Path.value, row ? (seen === null ? row.node?.key : seen.execution_path) ?? '—' : '');
       const step = row?.node, failed = row?.leaf ? resultKey(tree, seen) === '1' : step?.failed;
-      errors.show(step && failed ? step.key : null);
+      events.show(step ? step.key : null, failed);
       showDetails(row && records.get(row.key).node, row?.key);
     }
     describe(null);

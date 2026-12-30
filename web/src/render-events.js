@@ -184,9 +184,9 @@ export function mountEvents(root, { metadata, actions }) {
     listen(reset, 'click', () => {
       kind.value = 'all';
       q.value = '';
-      actions.apply({ kind: 'all', q: null });
+      actions.apply({ kind: 'all', q: null, path: null });
     });
-    // The step chosen in the tree. Its button goes with it, so the focus moves on to the category.
+    // The step chosen in Executables or the tree. Its button goes with it, so the focus moves on to the category.
     listen(all, 'click', () => {
       if (!view.state?.open || !enabled) return;
       kind.focus({ preventScroll: true });
@@ -207,7 +207,7 @@ export function mountEvents(root, { metadata, actions }) {
         if (!applied || applied.q !== state.query.q || state.link !== link) q.value = state.query.q ?? '';
         applied = state.query;
         link = state.link;
-        showReset(reset, kind, applied.kind !== 'all' || applied.q !== null);
+        showReset(reset, kind, applied.kind !== 'all' || applied.q !== null || applied.path !== null);
         step.hidden = applied.path === null;
         text(path, applied.path ?? '');
         showDraft();

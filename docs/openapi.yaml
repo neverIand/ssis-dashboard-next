@@ -2302,7 +2302,7 @@ components:
       name: path
       in: query
       required: false
-      description: Execution path of a step, a container or an iteration; only with kind=errors. Only errors recorded at
+      description: Execution path of a step, a container or an iteration. Only events of the kind recorded at
         exactly this path or beneath it (after a backslash or an opening bracket), case- and space-sensitive.
         has_unidentified_events is about the same selection.
       schema: {type: string, maxLength: 4000, minLength: 1, x-sql-max-utf16-units: 4000}

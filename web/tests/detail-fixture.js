@@ -64,7 +64,7 @@ export function detailDOM() {
     const label = new Node(document, 'span', key);
     nodes.set(`[data-event-count-label="${key}"]`, label); get('execution-detail').append(label);
   }
-  const bodies = {};
+  const bodies = {}, eventColumn = [new Node(document, 'col'), new Node(document, 'th')];
   for (const section of ['executables', 'children', 'events', 'parameters', 'overrides', 'history']) {
     const panel = new Node(document, 'section');
     nodes.set(`[data-detail-tab-panel="${section}"]`, panel);
@@ -137,8 +137,9 @@ export function detailDOM() {
   root.querySelectorAll = selector => {
     if (selector === '[data-detail-field]') return fields;
     if (selector === '[data-event-count-link]') return countLinks;
+    if (selector === '[data-executables-events]') return eventColumn;
     throw new Error(`Unexpected selector: ${selector}`);
   };
-  return { root, document, window, main, body, childBody: bodies.children, eventBody: bodies.events, parameterBody: bodies.parameters, overrideBody: bodies.overrides, historyBody: bodies.history, treeDiagram: get('tree-diagram'), get,
+  return { root, document, window, main, eventColumn, body, childBody: bodies.children, eventBody: bodies.events, parameterBody: bodies.parameters, overrideBody: bodies.overrides, historyBody: bodies.history, treeDiagram: get('tree-diagram'), get,
     field: key => fields.find(node => node.dataset.detailField === key) };
 }

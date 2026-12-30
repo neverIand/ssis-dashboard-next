@@ -146,14 +146,18 @@ class EventTests(DetailSectionTests, unittest.TestCase):
         for other in ({},{'path':'\\Main'},{'path':step+'[2]'}):
             self.invalid_cursor({**follow,**other})
 
-    def test_a_path_goes_with_errors_alone_and_as_long_as_sql_holds_it(self):
-        self.rows=[event(1,execution_path='x'*4000,event_name='OnError',message_type=120)]
+    def test_a_path_goes_with_every_kind_and_as_long_as_sql_holds_it(self):
+        self.rows=[event(1,execution_path='x'*4000,event_name='OnError',message_type=120),
+                   event(2,execution_path='x'*4000,event_name='OnWarning',message='duplicate')]
+        for kind,ids in (({},['1','2']),({'kind':'errors'},['1']),({'kind':'warnings'},['2']),
+                         ({'kind':'duplicate-warnings'},['2']),({'kind':'memory-warnings'},[])):
+            page = self.page({'path':'x'*4000,'sort':'event_id',**kind})
+            self.assertEqual([r['event_id'] for r in page['data']],ids)
+            self.assertEqual(self.page({'path':'\\Other',**kind})['data'],[])
         self.assertEqual(len(self.page({'path':'x'*4000,'kind':'errors'})['data']),1)
         self.visible.reset_mock(); self.query.reset_mock()
         for path in ('x'*4001,'😀'*2001,''):
-            self.assertEqual(self.get({'path':path,'kind':'errors'}).status_code,400)
-        for kind in ({},{'kind':'all'},{'kind':'warnings'},{'kind':'duplicate-warnings'},{'kind':'memory-warnings'}):
-            self.assertEqual(self.get({'path':'x',**kind}).status_code,400)
+            self.assertEqual(self.get({'path':path}).status_code,400)
         self.visible.assert_not_called()
         self.query.assert_not_called()
 

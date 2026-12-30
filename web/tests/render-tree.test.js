@@ -125,20 +125,24 @@ test('partial data is stated above the tree, apart from the status line, and bes
   assert.deepEqual([dom.get('tree-partial').hidden, dom.get('tree-partial').textContent], [true, '']);
 });
 
-// The button beside the result in the details of the selected step.
-const errorsButton = ({ dom }) => dom.get('tree-current').children[1];
+// The button at the end of the details of the selected step, and what it leads to.
+const eventsButton = ({ dom }) => dom.get('tree-current').children[1];
+const leads = run => eventsButton(run).hidden ? null : [eventsButton(run).textContent, eventsButton(run).dataset.path];
 
-test('a step with a failure at it or in it leads to its errors; no other does', async t => {
+test('a step with a failure at it or in it leads to its errors, any other to all of its messages', async t => {
   const base = () => { const value = detailResponse('17'), { data } = value; data.error_count = data.event_counts.errors = 1; return value; };
   const run = await mount(t, async () => treePage(pair), { events: true, base }), press = label => run.find(label).dispatchEvent(new Event('focus'));
   run.find('Loop').dispatchEvent(new Event('click'));
-  for (const [label, path] of [['Package', '\\Package'], ['Loop', '\\Package\\Loop'], ['Iteration 2', '\\Package\\Loop[2]'], ['Prepare', null]]) {
-    press(label);
-    assert.equal(errorsButton(run).hidden, path === null, label);
-    if (path !== null) assert.equal(errorsButton(run).dataset.path, path);
+  for (const [label, path] of [['Package', '\\Package'], ['Loop', '\\Package\\Loop'], ['Iteration 2', '\\Package\\Loop[2]']]) {
+    press(label); assert.deepEqual(leads(run), ['Show errors', path], label);
   }
+  press('Prepare'); assert.deepEqual(leads(run), ['Show messages', '\\Package\\Prepare']);
+  eventsButton(run).dispatchEvent(new Event('click')); await settle();
+  assert.deepEqual([run.calls.at(-1).params.kind, run.calls.at(-1).params.path, run.dom.window.location.hash], ['all', '\\Package\\Prepare', '#events']);
+  assert.equal(run.dom.get('events-path').textContent, '\\Package\\Prepare');
+  run.dom.get('tree-toggle').dispatchEvent(new Event('click')); await settle();
   press('Iteration 2');
-  errorsButton(run).dispatchEvent(new Event('click')); await settle();
+  eventsButton(run).dispatchEvent(new Event('click')); await settle();
   const { resource, params } = run.calls.at(-1);
   assert.match(resource, /\/events$/);
   assert.deepEqual([params.kind, params.q, params.path], ['errors', null, '\\Package\\Loop[2]']);
@@ -150,7 +154,7 @@ test('a step with a failure at it or in it leads to its errors; no other does', 
   assert.match(run.dom.eventBody.textContent, /Load failed/);
 });
 
-test('the step stays through search, paging and refresh in Events until All steps, a category, Reset or a count drops it', async t => {
+test('the step stays through search, paging and refresh in Events whatever the category, until All steps, Reset or a count drops it', async t => {
   const run = await mount(t, async () => treePage(pair), { events: true }), { dom } = run, path = '\\Package\\Loop[2]';
   const act = async (key, type = 'click') => { dom.get(key).dispatchEvent(new Event(type, { cancelable: true })); await settle(); };
   const state = () => { const { kind, q, path: step } = run.calls.at(-1).params, { hidden } = dom.get('events-step');
@@ -158,7 +162,7 @@ test('the step stays through search, paging and refresh in Events until All step
   const choose = async () => {
     await act('tree-toggle'); if (!run.find('Iteration 2')) run.find('Loop').dispatchEvent(new Event('click'));
     run.find('Iteration 2').dispatchEvent(new Event('focus'));
-    errorsButton(run).dispatchEvent(new Event('click')); await settle();
+    eventsButton(run).dispatchEvent(new Event('click')); await settle();
     assert.deepEqual([state(), dom.get('events-reset').hidden], [['errors', null, path, path], false]);
   };
   await choose();
@@ -170,8 +174,10 @@ test('the step stays through search, paging and refresh in Events until All step
   assert.deepEqual(state(), ['errors', 'x', null, null]);
   assert.ok(dom.document.activeElement === dom.get('events-kind'));
   await choose(); dom.get('events-kind').value = 'warnings'; await act('events-kind', 'change');
-  assert.deepEqual(state(), ['warnings', null, null, null]);
-  await choose(); await act('events-reset'); assert.deepEqual(state(), ['all', null, null, null]);
+  assert.deepEqual(state(), ['warnings', null, path, path]);
+  dom.get('events-kind').value = 'all'; await act('events-kind', 'change');
+  assert.deepEqual([state(), dom.get('events-reset').hidden], [['all', null, path, path], false]);
+  await act('events-reset'); assert.deepEqual(state(), ['all', null, null, null]);
   await choose(); dom.field('errors').dispatchEvent(new Event('click', { cancelable: true })); await settle();
   assert.deepEqual(state(), ['errors', null, null, null]);
 });
@@ -183,14 +189,14 @@ test('the step goes with the execution when that is denied or gone, and stays th
   const choose = async () => {
     dom.get('tree-toggle').dispatchEvent(new Event('click')); await settle();
     run.find('Loop').dispatchEvent(new Event('focus'));
-    errorsButton(run).dispatchEvent(new Event('click')); await settle();
+    eventsButton(run).dispatchEvent(new Event('click')); await settle();
     assert.deepEqual([dom.get('events-path').textContent, run.calls.at(-1).params.path], [path, path]);
   };
   for (const [status, kept] of [[503, path], [403, null], [404, null]]) {
     await choose();
     failure = status; await run.refresh();
     assert.deepEqual([dom.get('events-step').hidden, dom.get('events-path').textContent], [kept === null, kept ?? ''], String(status));
-    if (kept === null) assert.equal(errorsButton(run).dataset.path, undefined);
+    if (kept === null) assert.equal(eventsButton(run).dataset.path, undefined);
     failure = null; await run.refresh();
     assert.deepEqual([run.calls.at(-1).params.kind, run.calls.at(-1).params.path], ['errors', kept], String(status));
   }
@@ -207,31 +213,31 @@ test('errors of a step without a public ID take the line on the earliest error a
     incomplete = hidden;
     dom.get('tree-toggle').dispatchEvent(new Event('click')); await settle();
     run.find('Loop').dispatchEvent(new Event('focus'));
-    errorsButton(run).dispatchEvent(new Event('click')); await settle();
+    eventsButton(run).dispatchEvent(new Event('click')); await settle();
     assert.equal(dom.get('first-error').hidden, hidden);
   }
   dom.get('events-all').dispatchEvent(new Event('click')); await settle();
   assert.equal(dom.get('first-error').hidden, false);
 });
 
-test('several rows of one path lead to the errors of the path from the failed ones only', async t => {
+test('several rows of one path lead to the errors of the path from the failed ones, and to all its messages from the others', async t => {
   const run = await mount(t, async () => treePage([row('1', '\\Package\\T'), row('2', '\\Package\\T', { result: failure })]), { events: true });
-  const [first, second] = run.rows().slice(-2), hidden = node => { node.dispatchEvent(new Event('focus')); return errorsButton(run).hidden; };
-  assert.deepEqual([hidden(first), hidden(second), errorsButton(run).dataset.path], [true, false, '\\Package\\T']);
+  const [first, second] = run.rows().slice(-2), from = node => { node.dispatchEvent(new Event('focus')); return leads(run); };
+  assert.deepEqual([from(first), from(second)], [['Show messages', '\\Package\\T'], ['Show errors', '\\Package\\T']]);
 });
 
-test('without the right to events or errors, or with a path the server refuses, there is no way to the errors', async t => {
+test('without the right to events or errors, or with a path the server refuses, there is no button', async t => {
   for (const name of ['x'.repeat(4000), 'Load\0Bad']) {
     const run = await mount(t, async () => treePage([row('1', `\\Package\\${name}`, { result: failure })]), { events: true });
     run.rows().at(-1).dispatchEvent(new Event('focus'));
-    assert.equal(errorsButton(run).hidden, true, name.slice(0, 8));
+    assert.equal(eventsButton(run).hidden, true, name.slice(0, 8));
     run.find('Package').dispatchEvent(new Event('focus'));
-    assert.equal(errorsButton(run).hidden, false);
+    assert.equal(eventsButton(run).hidden, false);
   }
   for (const options of [{}, { events: true, kinds: ['all'] }]) {
     const run = await mount(t, async () => treePage(loop), options);
     run.find('Loop').dispatchEvent(new Event('focus'));
-    assert.equal(errorsButton(run).hidden, true);
+    assert.equal(eventsButton(run).hidden, true);
   }
 });
 

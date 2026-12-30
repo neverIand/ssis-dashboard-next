@@ -2,6 +2,7 @@ import { formatCode, formatId } from './display.js';
 import { childSorts } from './children.js';
 import { executableSorts } from './executables.js';
 import { coverageNote, mountSectionTable } from './section-table.js';
+import { stepEvents } from './step-events.js';
 
 // A recorded step's result. A missing one means the step is still running only while the execution runs and the step has
 // started without an end; otherwise no result was recorded (the logging level, or an end that was never seen).
@@ -31,10 +32,13 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
   const child = resource === 'children', singular = child ? 'package call' : 'executable';
   const idKey = child ? 'observation_id' : 'statistics_id';
   const columns = child ? { count: 5, name: 0, started_at: 1, ended_at: 2, duration: 3, state: 4 }
-    : { count: 6, name: 1, started_at: 2, ended_at: 3, duration: 4, state: 5 };
+    : { count: 7, name: 1, started_at: 2, ended_at: 3, duration: 4, events: 5, state: 6 };
+  // Without the right to events the column that leads to them is not there.
+  const events = !child && metadata.capabilities.events;
+  if (!child) for (const node of root.querySelectorAll('[data-executables-events]')) node.hidden = !events;
   const mounted = mountSectionTable(root, { metadata, actions }, {
     resource,
-    columns: columns.count,
+    columns: columns.count - (child || events ? 0 : 1),
     identity: idKey,
     pagingBusy: true,
     focusMode: 'moved',
@@ -76,6 +80,16 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
         else cells[1].append(paths, packageName);
         const times = { started_at: cells[columns.started_at], ended_at: cells[columns.ended_at] };
         cells[columns.state].append(element('span', undefined, child ? '' : 'result-badge'));
+        // The messages of the step in Events, or its errors if it failed.
+        const messages = child ? null : element('button', undefined, 'cell-link'), kind = element('span');
+        const whose = element('span', undefined, 'visually-hidden');
+        if (messages) {
+          messages.type = 'button';
+          messages.append(kind, whose);
+          messages.addEventListener('click', () => actions.events(record.leads));
+          cells[columns.events].hidden = !events;
+          cells[columns.events].append(messages);
+        }
         row.append(...cells);
         record = {
           node: row,
@@ -91,6 +105,10 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
           callPath,
           packagePath,
           executionPath,
+          messages,
+          kind,
+          whose,
+          leads: null,
           item: null
         };
         rows.set(item[idKey], record);
@@ -113,6 +131,10 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
         text(record.packageName, [parent && `in ${parent}`, other && `package ${other}`].filter(Boolean).join(' · '));
         text(record.packageField, literal(item.package_name));
         text(record.executableId, formatId(item.executable_id));
+        record.leads = stepEvents(metadata, item.execution_path, item.result?.code === 1);
+        record.messages.hidden = record.leads === null;
+        text(record.kind, record.leads?.kind === 'errors' ? 'Errors' : 'Messages');
+        text(record.whose, ` of ${literal(item.name)}${parent && ` in ${parent}`}`);
       }
       text(record.packagePath, literal(item.package_path));
       text(record.executionPath, literal(item.execution_path));

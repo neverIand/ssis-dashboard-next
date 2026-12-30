@@ -13,6 +13,8 @@ import { mountTreeTab } from '../src/tree-tab.js';
 
 const settle = async () => { for (let turn = 0; turn < 8; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
 const press = node => node.dispatchEvent(new Event('click'));
+// The button at the end of the details, and the path it leads to.
+const leads = run => run.events().hidden ? null : [run.events().textContent, run.events().dataset.path];
 const steps = [{ name: 'Prepare', at: [0, 0] },
   { name: 'Loop', type: 'STOCK:FORLOOP', at: [0, 100], after: ['Prepare'], steps: [
     { name: 'Load', type: 'Microsoft.Pipeline', at: [0, 0] }, { name: 'Notify', type: 'Contoso.Notify', disabled: true, at: [0, 90], after: [{ step: 'Load', value: 1, op: 3 }] }] },
@@ -42,7 +44,7 @@ async function mount(t, { load = async () => view, show = true, rows = null, met
   const opened = [], frames = [];
   dom.window.requestAnimationFrame = callback => frames.push(callback);
   get('input').click = () => { picked += 1; };
-  const tab = mountTreeTab(dom.root, { metadata: about, actions: { toggle() {}, errors: path => opened.push(path) },
+  const tab = mountTreeTab(dom.root, { metadata: about, actions: { toggle() {}, events: chosen => opened.push(chosen) },
     load: async () => recordedView, loadFile: load });
   t.after(() => tab.dispose());
   const state = { open: true, phase: 'ready', page: rows && pageOf(rows, meta), calls: null, error: null, notice: '' }, { data } = detailResponse('17');
@@ -54,10 +56,10 @@ async function mount(t, { load = async () => view, show = true, rows = null, met
   return { dom, get, tab, state, resizeText(size) { textSize = size; resized(); for (const frame of frames.splice(0)) frame(); }, data, boxes, name, opened, picks: () => picked, names: () => boxes().map(name),
     find: label => boxes().find(node => name(node) === label),
     labels: () => get('diagram').children.filter(node => node.className === 'package-label').map(node => node.textContent),
-    // Without the button beside the result, which `errors` gives.
+    // Without the button beside the result, which `events` gives.
     details: () => get('current').children[0].children.filter(group => !group.hidden)
       .map(({ children: [, value] }) => (value.children[0] ?? value).textContent),
-    errors: () => get('current').children[1],
+    events: () => get('current').children[1],
     // What stands under the name of a step, and its result; null where that is not shown.
     says(label) { const node = this.find(label), note = words(node).children.at(-1), result = node.children[0].children[2]; return [note, result].map(item => item.hidden || item.style.visibility === 'hidden' ? null : item.textContent); },
     toggle(label) { press(this.find(label).children[0].children[3]); },
@@ -310,47 +312,51 @@ test('steps show what this execution recorded for them, and say so where it reco
   assert.equal(run.get('call').parentElement.hidden, true);
 });
 
-test('a step with a failure at it or in it leads to its errors in the iteration on view; no other does', async t => {
+test('a step with a failure at it or in it leads to its errors in the iteration on view, any other recorded one to its messages', async t => {
   const run = await mount(t, { rows: loaded }), { opened } = run, paths = [];
   await run.open(packageText(steps));
-  for (const name of ['Prepare', 'Loop', 'Load', 'Notify', 'Finish']) { run.focus(name); paths.push(run.errors().hidden ? null : run.errors().dataset.path); }
-  assert.deepEqual(paths, [null, '\\Package\\Loop', '\\Package\\Loop[2]\\Load', null, null]);
-  run.focus('Load'); press(run.get('expand')); assert.equal(run.get('expand').getAttribute('aria-label'), 'Restore view'); press(run.errors());
-  assert.deepEqual([opened, run.get('expand').getAttribute('aria-label')], [['\\Package\\Loop[2]\\Load'], 'Expand view']);
-  // Another iteration, without a failure, takes the button away and gives its focus to the diagram.
-  run.errors().focus(); run.turn(1);
-  assert.deepEqual([run.errors().hidden, run.errors().dataset.path, run.dom.document.activeElement === run.get('scroll')], [true, undefined, true]);
+  for (const name of ['Prepare', 'Loop', 'Load', 'Notify', 'Finish']) { run.focus(name); paths.push(leads(run)); }
+  assert.deepEqual(paths, [['Show messages', '\\Package\\Prepare'], ['Show errors', '\\Package\\Loop'], ['Show errors', '\\Package\\Loop[2]\\Load'], null, null]);
+  run.focus('Load'); press(run.get('expand')); assert.equal(run.get('expand').getAttribute('aria-label'), 'Restore view'); press(run.events());
+  assert.deepEqual([opened, run.get('expand').getAttribute('aria-label')], [[{ path: '\\Package\\Loop[2]\\Load', kind: 'errors' }], 'Expand view']);
+  // Another iteration, without a failure, leads to its messages; the button keeps the focus.
+  run.events().focus(); run.turn(1);
+  assert.deepEqual([leads(run), run.dom.document.activeElement === run.events()], [['Show messages', '\\Package\\Loop[3]\\Load'], true]);
+  run.turn(-1); assert.deepEqual(leads(run), ['Show errors', '\\Package\\Loop[2]\\Load']);
+  // A step without a row any more takes the button away and gives its focus to the diagram.
+  run.refresh([row('', { package_path: '\\Package' })]);
+  assert.deepEqual([leads(run), run.dom.document.activeElement === run.get('scroll')], [null, true]);
   // So does an execution that is gone.
-  run.turn(-1); assert.equal(run.errors().hidden, false);
-  run.tab.render({ ...run.state, page: null }, false, null); assert.equal(run.errors().dataset.path, undefined);
+  run.refresh(loaded); run.focus('Prepare'); assert.equal(leads(run)[0], 'Show messages');
+  run.tab.render({ ...run.state, page: null }, false, null); assert.equal(run.events().dataset.path, undefined);
 });
 
 test('a container without a row of its own leads to the errors in it, and a failure of another call to none', async t => {
   const calls = [row('\\Loop[1]\\Load', { result: failure }, '\\Master\\A'), row('\\Prepare', {}, '\\Master\\B')];
   const run = await mount(t, { rows: calls });
   await run.open(packageText(steps)); run.focus('Loop');
-  assert.deepEqual([run.details()[2], run.errors().hidden, run.errors().dataset.path], ['Not recorded', false, '\\Master\\A\\Loop']);
+  assert.deepEqual([run.details()[2], run.events().hidden, run.events().dataset.path], ['Not recorded', false, '\\Master\\A\\Loop']);
   run.get('call').value = '\\Master\\B'; run.get('call').dispatchEvent(new Event('change'));
-  assert.equal(run.errors().hidden, true);
+  assert.equal(run.events().hidden, true);
 });
 
-test('only a failure that is certain to be of the step, or in what it holds, leads to errors', async t => {
-  const run = await mount(t), offered = name => { run.focus(name); return run.errors().hidden ? null : run.errors().dataset.path; };
+test('only a failure that is certain to be of the step, or in what it holds, leads to errors, and only a row of its own to messages', async t => {
+  const run = await mount(t), offered = name => { run.focus(name); const [label, path] = leads(run) ?? []; return label === 'Show errors' ? path : label ?? null; };
   await run.open(packageText(steps));
   const other = { package_name: 'Other.dtsx', package_path: '\\Package\\Else', result: failure }, unclear = { package_path: null, result: failure };
   const called = (path = '', changes = {}) => row(`\\Prepare\\Child${path}`, { package_name: 'Child.dtsx', package_path: `\\Package${path}`, ...changes });
   const cases = {
-    'another package at the same path': [[row('\\Prepare'), row('\\Prepare', other)], 'Success', null],
+    'another package at the same path': [[row('\\Prepare'), row('\\Prepare', other)], 'Success', 'Show messages'],
     'another package alone': [[row('\\Prepare', other)], 'Not recorded', null],
-    'another package that starts at the path of the step': [[row('\\Prepare'), row('\\Prepare', { ...other, package_path: '\\Package' })], 'Success', null],
-    'a row of unclear origin beside two that succeeded': [[row('\\Prepare'), row('\\Prepare'), row('\\Prepare', unclear)], '3 rows, see Recorded', null],
+    'another package that starts at the path of the step': [[row('\\Prepare'), row('\\Prepare', { ...other, package_path: '\\Package' })], 'Success', 'Show messages'],
+    'a row of unclear origin beside two that succeeded': [[row('\\Prepare'), row('\\Prepare'), row('\\Prepare', unclear)], '3 rows, see Recorded', 'Show messages'],
     'one of three rows of the step': [[row('\\Prepare'), row('\\Prepare'), row('\\Prepare', { result: failure })], '3 rows, see Recorded', '\\Package\\Prepare'],
     'a package called from the step': [[row('\\Prepare\\Child', { package_name: 'Child.dtsx', package_path: '\\Package', result: failure })],
       'Not recorded', '\\Package\\Prepare'],
     'a step of a package called from there': [[row('\\Prepare'), called(), called('\\Copy', { result: failure })], 'Success', '\\Package\\Prepare'],
-    'a row of unclear origin at a package that succeeded': [[row('\\Prepare'), called(), called('', unclear)], 'Success', null],
-    'another package at the place of one that succeeded': [[row('\\Prepare'), called(), called('', other)], 'Success', null],
-    'a row of unclear origin in a package that succeeded': [[row('\\Prepare'), called(), called('\\Copy', unclear)], 'Success', null],
+    'a row of unclear origin at a package that succeeded': [[row('\\Prepare'), called(), called('', unclear)], 'Success', 'Show messages'],
+    'another package at the place of one that succeeded': [[row('\\Prepare'), called(), called('', other)], 'Success', 'Show messages'],
+    'a row of unclear origin in a package that succeeded': [[row('\\Prepare'), called(), called('\\Copy', unclear)], 'Success', 'Show messages'],
   };
   for (const [label, [rows, result, path]] of Object.entries(cases)) {
     run.refresh([row('', { package_path: '\\Package' }), ...rows]);
@@ -365,7 +371,7 @@ test('without the right to events or errors a failed step of a file has no way t
     await t.test(Object.keys(changes)[0], async t => {
       const run = await mount(t, { rows: loaded, about: { ...withEvents, ...changes } });
       await run.open(packageText(steps)); run.focus('Load');
-      assert.deepEqual([run.details()[2], run.errors().hidden], ['Failure', true]);
+      assert.deepEqual([run.details()[2], run.events().hidden], ['Failure', true]);
     });
   }
 });
@@ -750,7 +756,7 @@ test('steps that share a name, or whose name reads as a path, take no result', a
     .replace('DTS:ObjectName="Unused"', 'DTS:ObjectName="Work"').replace('DTS:ObjectName="Odd"', 'DTS:ObjectName="Box\\Load"');
   await run.open(text);
   assert.deepEqual(['Work', 'Box\\Load', 'Load'].map(name => run.says(name)), [['Not recorded', null], ['Not recorded', null], ['0 ms', 'Success']]);
-  run.focus('Work'); assert.equal(run.errors().hidden, true);
+  run.focus('Work'); assert.equal(run.events().hidden, true);
 });
 
 test('a disabled step that was recorded says both, on one line', async t => {

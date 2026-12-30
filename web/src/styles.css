@@ -876,16 +876,23 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 .event-source { display: block; color: var(--sd-secondary); font-size: var(--sd-font-xs); font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
 .event-preview[data-full="true"] { max-height: min(18rem, 50vh); overflow: auto; }
 .copy-message { min-height: var(--sd-control-height-small); margin-top: 0.3rem; padding: 0 0.45rem; font-size: var(--sd-font-2xs); }
+/* A button in a row that leads to another tab, in the look of a link. */
+.cell-link {
+  min-height: 0; padding: 0.2rem 0; margin-block: -0.2rem; border: 0; font: inherit; text-decoration: underline; text-underline-offset: 0.2em;
+  background: none; color: var(--sd-action);
+  &:hover:enabled:not([aria-disabled="true"]) { background: none; color: var(--sd-action-hover); }
+}
 .legacy-errors { margin-left: 0.4rem; }
 .first-error { margin-top: 0.4rem; font-size: var(--sd-font-xs); overflow-wrap: anywhere; }
 .first-error > span:first-child { color: var(--sd-secondary); }
 /* The name column keeps 15rem beside the fixed ones, so a name and its arrow share a line. */
-[data-executables-table] { min-width: 62rem; }
+[data-executables-table] { min-width: 68.5rem; }
 [data-executables-table] col:nth-child(1) { width: 8rem; }
 [data-executables-table] col:nth-child(3), [data-executables-table] col:nth-child(4),
 [data-children-table] col:nth-child(2), [data-children-table] col:nth-child(3) { width: 12.5rem; }
 [data-executables-table] col:nth-child(5), [data-children-table] col:nth-child(4) { width: 6.5rem; }
-[data-executables-table] col:nth-child(6) { width: 7.5rem; }
+[data-executables-table] col:nth-child(6) { width: 6.5rem; }
+[data-executables-table] col:nth-child(7) { width: 7.5rem; }
 [data-children-table] { min-width: 56rem; }
 [data-children-table] col:nth-child(5) { width: 10rem; }
 /* Started/Ended stay on one line even with a full cross-day date; narrow screens scroll the table instead. */

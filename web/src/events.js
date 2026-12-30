@@ -15,8 +15,7 @@ export function eventQuery(value, metadata) {
   observationText(q, metadata.limits.max_search_characters);
   const path = value.path ?? null;
   if (path !== null && !pathFits(path)) throw new TypeError();
-  // The API takes a path with errors alone, so another category lifts it.
-  return { ...query, kind: value.kind, q, path: value.kind === 'errors' ? path : null };
+  return { ...query, kind: value.kind, q, path };
 }
 
 // SSIS stores messages as "<source name>:<text>". The source already has its own column, so the

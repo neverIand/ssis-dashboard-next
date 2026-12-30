@@ -25,7 +25,7 @@ DECLARE @filter nvarchar(max) = N' FROM catalog.event_messages AS m WHERE m.oper
         LOWER(@q COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2,
         LOWER(m.message COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2) > 0' END
     -- A step or what it holds, by the exact text: its path, then nothing, a separator or an iteration. The length tells
-    -- the step itself, as a comparison takes a space at the end for nothing. Only errors are asked for by path.
+    -- the step itself, as a comparison takes a space at the end for nothing.
     + CASE WHEN @path IS NULL THEN N'' ELSE N'
         AND LEFT(m.execution_path COLLATE Latin1_General_100_BIN2, @units) = @path
         AND (DATALENGTH(m.execution_path) = 2 * @units
