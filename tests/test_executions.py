@@ -26,7 +26,7 @@ WINDOW = {'from': '2026-10-14T00:00:00Z', 'to': '2026-10-16T00:00:00Z'}
 def execution(identifier, **updates):
     row = {'execution_id': identifier, 'folder_name': 'Folder', 'project_name': 'Project',
            'package_name': 'Package.dtsx', 'project_lsn': 2**63 - 1,
-           'environment_folder_name': None, 'environment_name': None, 'status': 2,
+           'environment_folder_name': None, 'environment_name': None, 'status': 2, 'caller_name': 'OFFICE\\operator',
            'logging_level': 1, 'created_at': parse_timestamp('2026-10-14T12:00:00.7654321Z'),
            'started_at': parse_timestamp('2026-10-15T11:59:30.1234567Z'), 'ended_at': None,
            'warning_count': 0, 'error_count': 0}

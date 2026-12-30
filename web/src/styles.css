@@ -804,10 +804,10 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 .detail-title > span { white-space: nowrap; }
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
 .detail-strip { padding: 0.6rem 1.0667rem; }
-.detail-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.4rem 1rem; }
+/* Eight fields fit one row from about 1,350 px. A time wraps where it carries an offset (the hour that clocks repeat). */
+.detail-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.4rem 1rem; }
 .detail-fields dt, .detail-note { color: var(--sd-secondary); font-size: var(--sd-font-xs); }
 .detail-fields dd { min-width: 0; overflow-wrap: anywhere; font-size: var(--sd-font-s); font-variant-numeric: tabular-nums; }
-.detail-fields time { white-space: nowrap; }
 /* A running execution shows how long it runs in place of an end and a duration, in amber past its typical duration. */
 [data-execution-detail][data-running] [data-ended-field] { display: none; }
 .detail-fields dd[data-level="warning"] { color: var(--sd-warning); font-weight: 600; }
@@ -1057,7 +1057,6 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   /* Two columns while each keeps 6rem (larger text gets one); a timestamp breaks between date and time when its
      column is narrower than it. */
   .detail-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(6rem, calc(50% - 0.5rem))), 1fr)); }
-  .detail-fields time { white-space: normal; }
   .header-content {
     --sd-header-inline: 1.0667rem;
     padding-block: 0.8rem;

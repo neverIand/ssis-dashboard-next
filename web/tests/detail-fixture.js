@@ -5,7 +5,7 @@ import { installPopover } from './popover-dom.js';
 export function detailResponse(executionId = '9223372036854775807') {
   return envelope({
     execution_id: executionId, folder_name: 'Folder 影狼', project_name: 'Project', package_name: 'Main.dtsx',
-    project_lsn: '0', environment: { folder_name: null, name: null },
+    project_lsn: '0', environment: { folder_name: null, name: null }, caller_name: 'OFFICE\\operator',
     status: { code: 7, name: 'succeeded' }, logging_level: { code: 0, name: 'none' },
     created_at: wireTime, started_at: wireTime, ended_at: wireTime,
     duration_seconds: 0, elapsed_seconds: 0, warning_count: 1, error_count: 0,

@@ -4,7 +4,7 @@ from werkzeug.exceptions import NotFound
 
 from dashboard import api_validation as inputs, serialization as wire
 from dashboard.db import catalog_query
-from dashboard.executions import serialize_execution
+from dashboard.executions import output_name, serialize_execution
 from dashboard.estimates import MISSING, detail_estimate
 from dashboard.timestamps import utc_now
 
@@ -23,7 +23,10 @@ def visible_execution(value, config, *, as_of):
             or row['logging_rows'] not in (0, 1)
             or (row['logging_rows'] == 0 and row['logging_level'] is not None)):
         raise ValueError('Unexpected execution metadata.')
-    return serialize_execution({**row, 'warning_count': 0, 'error_count': 0}, as_of=as_of)
+    data = serialize_execution({**row, 'warning_count': 0, 'error_count': 0}, as_of=as_of)
+    # An account name: read for one execution only, never for a list.
+    data['caller_name'] = output_name(row['caller_name'], nullable=True)
+    return data
 
 
 def execution_detail(value, config, *, estimate_cache):

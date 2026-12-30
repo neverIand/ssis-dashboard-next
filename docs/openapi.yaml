@@ -1247,8 +1247,8 @@ components:
       type: object
       additionalProperties: false
       required: [execution_id, folder_name, project_name, package_name, project_lsn, environment, status, logging_level,
-        created_at, started_at, ended_at, duration_seconds, elapsed_seconds, warning_count, error_count, event_counts,
-        estimate]
+        created_at, started_at, ended_at, duration_seconds, elapsed_seconds, warning_count, error_count, caller_name,
+        event_counts, estimate]
       properties:
         execution_id: {$ref: '#/components/schemas/Id'}
         folder_name: {$ref: '#/components/schemas/Name128'}
@@ -1284,6 +1284,11 @@ components:
           - {type: 'null'}
         warning_count: {type: integer, minimum: 0, maximum: 9007199254740991}
         error_count: {type: integer, minimum: 0, maximum: 9007199254740991}
+        caller_name:
+          description: Account that created the execution, as SSISDB recorded it. Lists do not return it.
+          anyOf:
+          - {$ref: '#/components/schemas/Name128'}
+          - {type: 'null'}
         event_counts: {$ref: '#/components/schemas/EventCounts'}
         estimate:
           anyOf:
@@ -2611,6 +2616,7 @@ components:
           elapsed_seconds: 30
           warning_count: 1
           error_count: 0
+          caller_name: SAMPLE\operator
           event_counts: {all: 8, errors: 0, warnings: 1, duplicate_warnings: 1, memory_warnings: 1}
           estimate: {method: mean_last_5_successful, sample_count: 3, duration_seconds: 40.5,
             ended_at: '2026-10-15T11:00:10.6234567Z'}

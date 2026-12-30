@@ -74,6 +74,7 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 ## Execution detail
 
 - `/app/executions/{id}` works directly, independently of any Overview filter. Refresh and automatic refresh follow the Overview's rules.
+- **Caller** in the summary is the account that created the execution, as SSISDB recorded it. A job usually runs under a service or proxy account and a person under their own, but the name alone proves neither. SSISDB does not record the computer the request came from.
 - Once a read shows the execution has ended, the current refresh finishes and automatic refresh stops; manual Refresh stays available.
 - A Failed (status 4) execution opens on Errors when Events are allowed. Every other execution opens on Executables, including status 6 (*Ended unexpectedly*), although the cards count it as Failed. A URL fragment can select a tab and category.
 - Every tab opens at page one in its default order in a fresh or reloaded page, with an empty event search and **All** parameters. A tab's order stays out of the URL.

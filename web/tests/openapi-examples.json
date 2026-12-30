@@ -291,6 +291,7 @@
    "elapsed_seconds": 30,
    "warning_count": 1,
    "error_count": 0,
+   "caller_name": "SAMPLE\\operator",
    "event_counts": {
     "all": 8,
     "errors": 0,

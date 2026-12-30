@@ -28,6 +28,7 @@ export function readExecutionDetail(response, executionId, display) {
     name(data.package_name, 260);
     name(data.environment.folder_name, 128, true);
     name(data.environment.name, 128, true);
+    name(data.caller_name, 128, true);
     if (data.project_lsn !== null && data.project_lsn !== '0') formatId(data.project_lsn);
     const code = value => {
       if (value === null || value.code < -2147483648 || value.code > 2147483647) throw new TypeError();
@@ -497,6 +498,7 @@ export function detailFields(response, display) {
     folder: formatText(data.folder_name), project: formatText(data.project_name),
     package: formatText(data.package_name), lsn: formatText(data.project_lsn),
     'environment-folder': formatText(data.environment.folder_name), environment: formatText(data.environment.name),
+    caller: formatText(data.caller_name),
     status: formatCode(data.status), logging: formatCode(data.logging_level),
     created: display.timestamp(data.created_at), started: display.timestamp(data.started_at),
     ended: display.timestamp(data.ended_at), duration: display.duration(data.duration_seconds),

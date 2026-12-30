@@ -30,6 +30,7 @@
                     <div><dt>Logging</dt><dd data-detail-field="logging">—</dd></div>
                     <div><dt>Environment</dt><dd data-detail-field="environment">—</dd></div>
                     <div><dt>Project version</dt><dd data-detail-field="lsn">—</dd></div>
+                    <div><dt title="Account that created this execution, as SSISDB recorded it">Caller</dt><dd data-detail-field="caller">—</dd></div>
                 </dl>
                 <div class="event-counts">Events:
                     {% for key, kind, label in [('all','all','all'),('errors','errors','errors'),('warnings','warnings','warnings'),('duplicate_warnings','duplicate-warnings','duplicate'),('memory_warnings','memory-warnings','memory')] %}

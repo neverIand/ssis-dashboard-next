@@ -148,7 +148,7 @@ test('wide content cap, auto-fit summary strip, shared status tokens and lighter
     await expectStyle(assert, sheet, '.header-content', 'column-gap', '1.0667rem', { width });
   }
   await expectStyle(assert, sheet, '.detail-fields', 'display', 'grid', { width: 1400 });
-  await expectStyle(assert, sheet, '.detail-fields', 'grid-template-columns', 'repeat(auto-fit, minmax(10rem, 1fr))', { width: 1400 });
+  await expectStyle(assert, sheet, '.detail-fields', 'grid-template-columns', 'repeat(auto-fit, minmax(9.5rem, 1fr))', { width: 1400 });
   for (const selector of ['.time-cell', 'td.number-cell']) await expectStyle(assert, sheet, selector, 'font-weight', '400');
   await expectStyle(assert, sheet, '.id-cell', 'font-weight', '500');
   // One status mapping sets --sd-tone/--sd-tone-soft; badges, chart groups, bars, legends and summary dots read them.
@@ -286,8 +286,8 @@ test('CSS keeps detail times intact, gates sticky headers by fit, and shares the
   // wide layout starts at 66.67rem (1066.72 px). Inside each gap neither query of that pair matches.
   const twoColumns = 'repeat(auto-fit, minmax(min(100%, max(6rem, calc(50% - 0.5rem))), 1fr))';
   await expectStyle(assert, sheet, '.detail-fields', 'grid-template-columns', twoColumns, { width: 789.33 });
-  await expectStyle(assert, sheet, ['.detail-fields time', '.detail-fields time'], 'white-space', 'normal', { width: 789.33 });
-  await expectStyle(assert, sheet, '.detail-fields time', 'white-space', 'nowrap', { width: 790 });
+  // A time with its offset is wider than a column, so it has to wrap.
+  for (const width of [789.33, 790, 1400]) assert.equal(await sheet.get('.detail-fields time', 'white-space', { width }), undefined);
   assert.notEqual(await sheet.get('.detail-fields', 'grid-template-columns', { width: 790 }), await sheet.value('grid-template-columns', twoColumns));
   assert.equal(await sheet.get('[data-sticky-toolbar]', 'position', { width: 790 }), undefined);
   await expectStyle(assert, sheet, '[data-sticky-toolbar]', 'position', 'sticky', { width: 790.4 });

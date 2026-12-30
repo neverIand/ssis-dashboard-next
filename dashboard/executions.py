@@ -24,7 +24,7 @@ def _selection(values, config, *, now, fixed_to):
     return selection, start, end
 
 
-def _name(value, width=128, *, nullable=False):
+def output_name(value, width=128, *, nullable=False):
     if value is None and nullable:
         return None
     try:
@@ -40,10 +40,10 @@ def serialize_execution(row, *, as_of):
         raise ValueError('Missing catalog creation time.')
     return {
         'execution_id': wire.bigint(row['execution_id']),
-        'folder_name': _name(row['folder_name']), 'project_name': _name(row['project_name']),
-        'package_name': _name(row['package_name'], 260), 'project_lsn': wire.lsn(row['project_lsn']),
-        'environment': {'folder_name': _name(row['environment_folder_name'], nullable=True),
-                        'name': _name(row['environment_name'], nullable=True)},
+        'folder_name': output_name(row['folder_name']), 'project_name': output_name(row['project_name']),
+        'package_name': output_name(row['package_name'], 260), 'project_lsn': wire.lsn(row['project_lsn']),
+        'environment': {'folder_name': output_name(row['environment_folder_name'], nullable=True),
+                        'name': output_name(row['environment_name'], nullable=True)},
         'status': wire.execution_status(row['status']), 'logging_level': wire.logging_level(row['logging_level']),
         'created_at': created, 'started_at': wire.utc_timestamp(row['started_at']),
         'ended_at': wire.utc_timestamp(row['ended_at']),

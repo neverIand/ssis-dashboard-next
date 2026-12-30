@@ -19,6 +19,7 @@ test('detail retains exact BIGINT/LSN/timestamps, zero durations/counts and lite
   assert.equal(fields.folder, response.data.folder_name);
   assert.equal(fields.lsn, id);
   assert.equal(fields.environment, '—');
+  assert.equal(fields.caller, 'OFFICE\\operator');
   assert.equal(fields.duration, '0 ms');
   assert.equal(fields.errors, '0');
   assert.equal(fields.logging, 'None');
@@ -28,12 +29,13 @@ test('detail retains exact BIGINT/LSN/timestamps, zero durations/counts and lite
 test('created, active, incomplete and unknown observations have distinct projections', () => {
   const response = detailResponse();
   Object.assign(response.data, { started_at: null, ended_at: null, duration_seconds: null, elapsed_seconds: null,
-    logging_level: null, project_lsn: null, status: { code: 2147483647, name: 'unknown' } });
+    logging_level: null, project_lsn: null, caller_name: null, status: { code: 2147483647, name: 'unknown' } });
   readExecutionDetail(response, id, display);
   let fields = detailFields(response, display);
   assert.equal(fields.duration, '—');
   assert.equal(fields.elapsed, '—');
   assert.equal(fields.logging, '—');
+  assert.equal(fields.caller, '—');
   assert.equal(fields.status, 'Unknown (2147483647)');
   Object.assign(response.data, { started_at: wireTime, elapsed_seconds: 0.0000001,
     logging_level: { code: -99, name: 'unknown' }, project_lsn: '0' });
@@ -50,6 +52,7 @@ test('wrong identity, malformed consumed fields and inconsistent counts fail wit
     r => { r.data.execution_id = '42'; }, r => { r.data.execution_id = 42; },
     r => { r.data.project_lsn = '00'; }, r => { r.data.project_lsn = '9223372036854775808'; },
     r => { r.data.environment = null; }, r => { r.data.environment.name = ''; },
+    r => { delete r.data.caller_name; }, r => { r.data.caller_name = ''; }, r => { r.data.caller_name = 'x'.repeat(129); },
     r => { r.data.folder_name = 'x'.repeat(129); }, r => { r.data.folder_name = '\ud800'; },
     r => { delete r.data.package_name; }, r => { r.data.status = null; },
     r => { r.data.logging_level = { code: 1.2, name: 'basic' }; },
