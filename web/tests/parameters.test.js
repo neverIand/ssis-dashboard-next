@@ -466,7 +466,7 @@ test('parameter rows expose scope hooks and mark values by state even when raw t
     assert.equal(cell.children[0].dataset.valueKind, kind);
     assert.equal(cell.children[1].children[1].dataset.valueKind, kind);
     if (kind === 'marker') assert.equal(cell.children[1].children[1].textContent, '');
-    assert.equal(cell.children[1].firstChild.textContent, `View value of ${item.name}`);
+    assert.equal(cell.children[1].firstChild.textContent, `View value of ${item.name}, ID ${item.execution_parameter_id}`);
     const told = cell.children[0].children[1];
     assert.deepEqual(cell.children[0].children.map(node => node.textContent), shown[index]);
     assert.deepEqual([told.className, Boolean(told.hidden), told.getAttribute('aria-hidden')], ['visually-hidden', false, null]);

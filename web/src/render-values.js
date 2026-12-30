@@ -127,7 +127,7 @@ function mountValueTable(root, { metadata, actions }, resource) {
         full.setAttribute('role', 'region');
         full.setAttribute('aria-label', 'Full value');
         preview.append(shown, told);
-        const whose = parameter ? item.name : `ID ${id}`;
+        const whose = `${parameter ? `${item.name}, ` : ''}ID ${formatId(id)}`;
         valueSummary.append(element('span', `View value of ${whose}`, 'visually-hidden'));
         value.append(valueSummary, full);
         cells[valueColumn].append(preview, value, truncated);
