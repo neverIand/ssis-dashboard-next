@@ -153,6 +153,8 @@ test('wide content cap, auto-fit summary strip, shared status tokens and lighter
   await expectStyle(assert, sheet, '.id-cell', 'font-weight', '600');
   // Segoe UI has no medium face: at 500 Chrome paints Semibold and Ladybird Regular, so the sheets name a weight it has.
   assert.doesNotMatch(css, /font(?:-weight)?:\s*500\b/);
+  // Firefox 153 leaves out most stripes of a repeating gradient that blends in oklab, the default with color-mix() colours.
+  assert.doesNotMatch(css, /repeating-[a-z]+-gradient\((?![^,]* in srgb,)/);
   // One status mapping sets --sd-tone/--sd-tone-soft; badges, chart groups, bars, legends and summary dots read them.
   const tone = { '--sd-tone': 'other', '--sd-tone-soft': 'other-soft' };
   const checks = [['.status-badge', tone], ['.chart-frame g', tone], ['[data-chart-status]', tone], ['.metric-other', tone],
