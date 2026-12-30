@@ -104,8 +104,10 @@ test('each colour token is one light-dark() pair, a manual choice only fixes col
   const sheet = await loadStylesheet();
   for (const theme of ['light', 'dark']) await expectStyle(assert, sheet, `:root[data-theme="${theme}"]`, 'color-scheme', theme);
   // Any other color-scheme would flip the light-dark() tokens inside that element.
+  // In forced colours the shades follow the ground of the system's palette, not the choice made on the page.
   assert.deepEqual(sheet.setting('color-scheme').map(rule => rule.selector),
-    [':root', ':root[data-theme="light"]', ':root[data-theme="dark"]']);
+    [':root', ':root[data-theme="light"]', ':root[data-theme="dark"]', ':root', ':root[data-theme]']);
+  await expectStyle(assert, sheet, [':root[data-theme="light"]', ':root[data-theme]'], 'color-scheme', 'light dark', { media: '(forced-colors: active)' });
   assert.doesNotMatch(css, /prefers-color-scheme/);
   const rest = tokens.reduce((text, [block]) => text.replace(block, ''), css);
   assert.doesNotMatch(rest, colour);
@@ -755,7 +757,7 @@ test('a zero-duration History dot keeps the surface fill: the [data-zero] rule f
   // Only these rules set fill; a new or more specific one that could reach the dots must update this list.
   // Those of the iteration dial stand in the Tree tab alone.
   assert.deepEqual([...new Set(sheet.setting('fill').map(rule => `${rule.media} ${rule.selector}`.trim()))]
-    .filter(selector => !selector.startsWith('.dial-')).sort(), [
+    .filter(selector => !/(^|\) )\.dial-/.test(selector)).sort(), [
     '.chart-frame [data-chart-hit]', '.chart-frame [data-zero]', '.history-duration-plot [data-failed]',
     '.history-duration-plot [data-series="actual"]',
     '.tree-lines path[data-heads]', '.tree-result[data-result="1"] path:first-child', '[data-chart-status]']);
@@ -781,4 +783,51 @@ test('summary counts sit flush in their cards and the filter checkbox label keep
       await expectStyle(assert, sheet, inside, 'margin-top', '0', { width });
     }
   }
+});
+
+test('in forced colours what only a background or a shade says keeps a colour of its own', async () => {
+  const sheet = await loadStylesheet(), forced = { media: '(forced-colors: active)' };
+  // The rules that match each control: its own and the one for all controls that are chosen.
+  const chosen = [['.filter-presets [aria-pressed="true"]', 'button[aria-pressed="true"]'], ['.catalog-choice[aria-pressed="true"]', 'button[aria-pressed="true"]'],
+    ['.detail-tab-list button[aria-selected="true"]', 'button[aria-selected="true"]'], ['.suggestions [aria-selected="true"]', 'li[aria-selected="true"]'],
+    ['.summary-card[aria-current="true"]'], ['[data-timeline-toggle][aria-expanded="true"]'], ['[data-history-chart-toggle][aria-expanded="true"]']];
+  for (const control of chosen) {
+    for (const [property, value] of [['forced-color-adjust', 'none'], ['background', 'var(--sd-action-soft)'], ['--sd-action-soft', 'Highlight'],
+      ['--sd-action', 'HighlightText'], ['--sd-secondary', 'HighlightText'], ['--sd-tone', 'HighlightText'], ['--sd-text', 'HighlightText'],
+      ['outline-color', 'CanvasText']]) await expectStyle(assert, sheet, control, property, value, forced);
+    assert.equal(await sheet.get(control, 'forced-color-adjust'), undefined);
+  }
+  for (const mark of ['.refresh-status::before', '.summary-card > span::before', '[data-chart-status]::before']) {
+    await expectStyle(assert, sheet, mark, 'forced-color-adjust', 'none', forced);
+  }
+  // Nothing in a chosen card keeps a colour meant for the page: its label, its dot, the count of failures, and all under the pointer.
+  const card = '.summary-card[aria-current="true"]';
+  for (const part of [[`${card} > span`, '.summary-card > span'], [`${card} > strong`, '.summary-card strong', '.summary-card strong[data-level="error"]'],
+    [card, `.summary-card[href]${card.slice(13)}:hover`, '.summary-card[href]:hover']]) await expectStyle(assert, sheet, part, 'color', 'HighlightText', forced);
+  await expectStyle(assert, sheet, [`${card} > span`, '.metric-failed'], '--sd-tone', 'HighlightText', forced);
+  // Shape or line, not the shade alone: a failure in a bar and in the strip of a loop, a choice that waits, the needle.
+  await expectStyle(assert, sheet, '.chart-frame [data-chart-status="4"]', 'stroke', 'CanvasText', forced);
+  await expectStyle(assert, sheet, ['.dial-strip-failed', '.dial-strip-bars'], 'fill', 'CanvasText', forced);
+  await expectStyle(assert, sheet, '.dial-needle', '--sd-dial-needle', 'CanvasText', forced);
+  await expectStyle(assert, sheet, '.dial-needle', 'forced-color-adjust', 'none', forced);
+  await expectStyle(assert, sheet, '.chart-frame [data-chart-status="4"]', 'stroke-width', '2', forced);
+  await expectStyle(assert, sheet, '.chart-frame [data-chart-status="4"]', 'vector-effect', 'non-scaling-stroke', forced);
+  await expectStyle(assert, sheet, '[data-chart-status="4"]::before', 'outline', '1px solid CanvasText', forced);
+  for (const state of ['pressed', 'selected', 'current', 'expanded']) {
+    const waiting = `[aria-${state}="true"][aria-disabled="true"]`;
+    await expectStyle(assert, sheet, `${waiting}:not(:focus-visible)`, 'outline', '1px dashed HighlightText', forced);
+    await expectStyle(assert, sheet, [':focus-visible', waiting], 'outline-style', 'dashed', forced);
+  }
+  for (const part of ['span', 'strong']) {
+    await expectStyle(assert, sheet, [`.summary-card[aria-disabled="true"]:not([aria-current="true"]) > ${part}`, `.summary-card > ${part}`], 'color', 'GrayText', forced);
+  }
+  await expectStyle(assert, sheet, 'button[aria-disabled="true"]:not([aria-pressed="true"], [aria-selected="true"], [aria-expanded="true"])', 'color', 'GrayText', forced);
+  await expectStyle(assert, sheet, 'select[aria-disabled="true"]:not([aria-pressed="true"], [aria-selected="true"], [aria-expanded="true"])', 'color', 'GrayText', forced);
+  for (const [token, value] of [['--sd-text', 'CanvasText'], ['--sd-secondary', 'CanvasText'], ['--sd-action', 'CanvasText'], ['--sd-surface', 'Canvas']]) {
+    await expectStyle(assert, sheet, 'svg', token, value, forced);
+  }
+  // A bar of a chart is an option too, and keeps the tokens of its drawing.
+  assert.ok(sheet.setting('--sd-text').every(({ branches }) => branches.every(text => !/role="option"|^\[aria-selected/.test(text))));
+  await expectStyle(assert, sheet, '.chart-frame g[data-selected="true"] [data-chart-hit]', 'stroke', 'Highlight', forced);
+  await expectStyle(assert, sheet, '.package-step[aria-selected="true"]:not(:focus-visible)', 'outline', '2px dotted Highlight', forced);
 });
