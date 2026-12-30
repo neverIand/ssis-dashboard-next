@@ -150,7 +150,9 @@ test('wide content cap, auto-fit summary strip, shared status tokens and lighter
   await expectStyle(assert, sheet, '.detail-fields', 'display', 'grid', { width: 1400 });
   await expectStyle(assert, sheet, '.detail-fields', 'grid-template-columns', 'repeat(auto-fit, minmax(9.5rem, 1fr))', { width: 1400 });
   for (const selector of ['.time-cell', 'td.number-cell']) await expectStyle(assert, sheet, selector, 'font-weight', '400');
-  await expectStyle(assert, sheet, '.id-cell', 'font-weight', '500');
+  await expectStyle(assert, sheet, '.id-cell', 'font-weight', '600');
+  // Segoe UI has no medium face: at 500 Chrome paints Semibold and Ladybird Regular, so the sheets name a weight it has.
+  assert.doesNotMatch(css, /font(?:-weight)?:\s*500\b/);
   // One status mapping sets --sd-tone/--sd-tone-soft; badges, chart groups, bars, legends and summary dots read them.
   const tone = { '--sd-tone': 'other', '--sd-tone-soft': 'other-soft' };
   const checks = [['.status-badge', tone], ['.chart-frame g', tone], ['[data-chart-status]', tone], ['.metric-other', tone],

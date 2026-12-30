@@ -118,7 +118,7 @@ label {
   min-width: 0;
   color: var(--sd-secondary);
   font-size: var(--sd-font-s);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 input, select, button, textarea {
@@ -635,7 +635,7 @@ main {
   gap: 0.4667rem;
   color: var(--sd-secondary);
   font-size: var(--sd-font-s);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .metric-running::before, .metric-succeeded::before, .metric-failed::before, .metric-other::before {
@@ -688,7 +688,7 @@ main {
   font-variant-numeric: tabular-nums;
   font-weight: 400;
 }
-.id-cell { font-weight: 500; }
+.id-cell { font-weight: 600; }
 
 /* Names wrap between words, so a narrow table scrolls instead of splitting a word; only a word longer than 22rem
    breaks. A table cell ignores its own max-width, so the cap is on the name lines. */
