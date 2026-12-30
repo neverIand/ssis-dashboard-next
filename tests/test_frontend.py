@@ -195,6 +195,7 @@ class FrontendShellTests(unittest.TestCase):
         self.assertRegex(html, r'<script src="/static/app/theme-init.js"></script>')
         self.assertIn('<select class="theme-choice" data-theme-choice aria-label="Theme" title="Theme">', html)
         self.assertNotIn('>Theme<', html)
+        self.assertIn('<form class="open-execution" data-open-execution="/app/executions/" aria-label="Open an execution">', html)
         # Every table order is a column header's; no table has a Sort select.
         self.assertNotIn('>Sort<', html)
         self.assertNotIn('data-order="sort"', html)
@@ -240,6 +241,7 @@ class FrontendShellTests(unittest.TestCase):
             'execution_base': '/ops/monitor/execution/',
         })
         self.assertIn('href="/ops/monitor/"', html)
+        self.assertIn('data-open-execution="/ops/monitor/app/executions/"', html)
         for filename in ['main.js', 'main.css']:
             url = f'/ops/monitor/static/app/assets/{filename}'
             self.assertIn(f'="{url}"', html)

@@ -18,28 +18,32 @@ function page(t, screen = 'overview') {
     MutationObserver: observer, ResizeObserver: observer, requestAnimationFrame: () => 1, cancelAnimationFrame() {} });
   document.defaultView = window;
   const root = node('root'), skip = node('a'), header = node('div'), menu = node('button'), nav = node('nav');
+  const opener = node('form'), id = node('input'), went = []; opener.append(id); opener.dataset.openExecution = '/app/executions/';
+  opener.querySelector = selector => selector === 'input' ? id : null; window.location = { assign: href => went.push(href) };
   const theme = node('select'), field = node('span'), trigger = node('button'), tip = node('span'), main = node('main');
   root.append(skip, header, main); header.append(menu, nav); nav.append(theme, field); field.append(trigger, tip);
   menu.hidden = true; installPopover(tip); trigger.setAttribute('aria-describedby', 'tip');
   nav.getBoundingClientRect = () => ({ width: header.dataset.measure === 'row' ? 700 : 568 });
   root.dataset.screen = screen;
-  root.querySelector = selector => ({ '.skip-link': skip, '[data-theme-choice]': theme, '.header-content': header, '[data-header-menu]': menu })[selector] ?? null;
+  root.querySelector = selector => ({ '.skip-link': skip, '[data-theme-choice]': theme, '.header-content': header, '[data-header-menu]': menu,
+    '[data-open-execution]': opener })[selector] ?? null;
   header.querySelector = selector => selector === ':scope > nav' ? nav : null;
   root.querySelectorAll = selector => selector === '.info-trigger' ? [trigger] : [];
   document.getElementById = id => ({ tip, 'main-content': main })[id] ?? null;
   document.querySelector = selector => selector === '[data-dashboard-app]' ? root : null;
   Object.assign(globalThis, { document, window });
   t.after(() => { delete globalThis.document; delete globalThis.window; });
-  return { document, window, root, html, skip, main, theme, menu, header, field, tip };
+  return { document, window, root, html, skip, main, theme, menu, header, field, tip, opener, id, went };
 }
 
-test('start-up applies the saved theme and mounts the skip link, the header menu, the tips and the screen', t => {
+test('start-up applies the saved theme and mounts the skip link, the field for an execution, the header menu, the tips and the screen', t => {
   const dom = page(t), mounted = [];
   start({ overview: root => { mounted.push(root); return { dispose() {} }; } });
   assert.deepEqual([dom.html.getAttribute('data-theme'), dom.theme.value], ['dark', 'dark']);
   const click = new Event('click', { cancelable: true });
   dom.skip.dispatchEvent(click);
   assert.deepEqual([click.defaultPrevented, dom.document.activeElement === dom.main], [true, true]);
+  dom.id.value = '7'; dom.opener.dispatchEvent(new Event('submit', { cancelable: true })); assert.deepEqual(dom.went, ['/app/executions/7']);
   assert.equal(dom.menu.hidden, false, 'a navigation wider than the header shows Menu');
   dom.menu.dispatchEvent(new Event('click'));
   assert.equal(dom.header.dataset.menu, 'open');

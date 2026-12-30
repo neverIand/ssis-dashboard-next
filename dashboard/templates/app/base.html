@@ -26,6 +26,10 @@
                 <a href="{{ url_for('frontend.overview') }}">Overview</a>
                 <a href="{{ url_for('frontend.history') }}">History</a>
                 {% block navigation %}<a href="{{ url_for('packages') }}" aria-label="Legacy dashboard">Legacy</a>{% endblock %}
+                <form class="open-execution" data-open-execution="{{ app_config.app_base }}executions/" aria-label="Open an execution">
+                    <input type="text" inputmode="numeric" enterkeyhint="go" aria-label="Execution ID" placeholder="Execution ID" autocomplete="off" spellcheck="false">
+                    <button type="submit">Open</button>
+                </form>
                 <div class="header-tools">
                     <div class="header-meta"><p class="server-label" role="group" data-server-name hidden></p><p data-display-timezone hidden></p></div>
                     <select class="theme-choice" data-theme-choice aria-label="Theme" title="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
