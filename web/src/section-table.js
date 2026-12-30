@@ -106,7 +106,7 @@ export function mountSectionTable(root, { metadata, actions }, {
         state = nextState;
         busy = isBusy;
         const focused = document.activeElement, rowFocused = body.contains(focused), panelFocused = panel.contains(focused);
-        const beside = focusBeside(body, focused);
+        const beside = focusBeside(body, focused, scroll);
         const position = { left: scroll.scrollLeft, top: scroll.scrollTop }, permitted = enabled && authorized;
         if (capability) get('unavailable').hidden = enabled;
         view.availability?.();

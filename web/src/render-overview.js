@@ -236,7 +236,7 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
     appliedSelection = state.selection;
     const currentPosition = refreshing && page !== null ? position() : null;
     const focused = document.activeElement;
-    const rowFocus = body.contains(focused), beside = focusBeside(body, focused);
+    const rowFocus = body.contains(focused), beside = focusBeside(body, focused, scroll);
     table.setAttribute('aria-busy', String(state.phase === 'loading-list'));
     summary.setAttribute('aria-busy', String(state.phase === 'loading-summary'
       || (refreshing && state.busy)));

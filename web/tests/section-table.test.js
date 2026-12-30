@@ -160,11 +160,12 @@ test('shared table detects focused content hidden inside a retained row', t => {
 });
 
 test('the focus that a refresh moves to another row is brought into view, unless it was out of view or has moved on', async t => {
-  for (const [top, revealed] of [[200, 1], [-300, 0], [2000, 0]]) {
+  // The last two: scrolled sideways, the lost control was left or right of the part on view.
+  for (const [top, left, revealed] of [[200, 10, 1], [-300, 10, 0], [2000, 10, 0], [200, -292, 0], [200, 900, 0]]) {
     const run = mount(t), show = (...ids) => run.view.render(state(ids.map(id => ({ id }))), false, true);
     const reveals = [];
     show('1', '2', '3'); const { summary } = run.rows.get('1'), beside = run.rows.get('2').summary;
-    summary.getBoundingClientRect = () => ({ top, bottom: top + 20 }); summary.focus();
+    summary.getBoundingClientRect = () => ({ top, bottom: top + 20, left, width: 58 }); summary.focus();
     beside.scrollIntoView = options => reveals.push(options);
     show('2', '3'); assert.ok(run.document.activeElement === beside);
     assert.deepEqual(reveals, [], 'after the page has restored its own position'); await null;
@@ -174,7 +175,7 @@ test('the focus that a refresh moves to another row is brought into view, unless
   const run = mount(t), rows = (...ids) => run.view.render(state(ids.map(id => ({ id }))), false, true);
   let reveals = 0;
   rows('1', '2'); const { summary } = run.rows.get('1');
-  summary.getBoundingClientRect = () => ({ top: 200, bottom: 220 }); summary.focus();
+  summary.getBoundingClientRect = () => ({ top: 200, bottom: 220, left: 10, width: 58 }); summary.focus();
   run.rows.get('2').summary.scrollIntoView = () => { reveals += 1; };
   rows('2'); run.get('events-next').focus(); await null; assert.equal(reveals, 0);
 });
