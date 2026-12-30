@@ -19,7 +19,7 @@ function page(t, screen = 'overview') {
   document.defaultView = window;
   const root = node('root'), skip = node('a'), header = node('div'), menu = node('button'), nav = node('nav');
   const opener = node('form'), id = node('input'), went = []; opener.append(id); opener.dataset.openExecution = '/app/executions/';
-  opener.querySelector = selector => selector === 'input' ? id : null; window.location = { assign: href => went.push(href) };
+  const go = node('button'); opener.append(go); opener.querySelector = selector => ({ input: id, button: go })[selector] ?? null; window.location = { assign: href => went.push(href) };
   const theme = node('select'), field = node('span'), trigger = node('button'), tip = node('span'), main = node('main');
   root.append(skip, header, main); header.append(menu, nav); nav.append(theme, field); field.append(trigger, tip);
   menu.hidden = true; installPopover(tip); trigger.setAttribute('aria-describedby', 'tip');

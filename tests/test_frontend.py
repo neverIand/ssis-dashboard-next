@@ -196,6 +196,8 @@ class FrontendShellTests(unittest.TestCase):
         self.assertIn('<select class="theme-choice" data-theme-choice aria-label="Theme" title="Theme">', html)
         self.assertNotIn('>Theme<', html)
         self.assertIn('<form class="open-execution" data-open-execution="/app/executions/" aria-label="Open an execution">', html)
+        # Without its script the form would load the page again without the filters.
+        self.assertIn('<button type="submit" disabled>Open</button>', html)
         # Every table order is a column header's; no table has a Sort select.
         self.assertNotIn('>Sort<', html)
         self.assertNotIn('data-order="sort"', html)
