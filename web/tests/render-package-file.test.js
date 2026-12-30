@@ -27,15 +27,20 @@ const row = (path, changes = {}, at = '\\Package') => executable(String(ids += 1
 const pageOf = (rows, meta) => executablePage(rows, { sort: 'statistics_id', limit: 200, ...meta });
 
 const withEvents = eventMetadata();
-async function mount(t, { load = async () => view, show = true, rows = null, meta = {}, about = withEvents } = {}) {
+async function mount(t, { load = async () => view, show = true, rows = null, meta = {}, about = withEvents, wordy = () => 50 } = {}) {
   Object.defineProperty(Node.prototype, 'offsetHeight', { configurable: true,
     get() { return this.className === 'package-dial' ? this.children[0].getAttribute('data-low') !== null ? 84 : 130 : this.className === 'package-head' && Number.parseFloat(this.parentElement.style.width) < 200 && /descriptive/.test(this.textContent) ? 80 : 40; } });
-  Object.defineProperty(Node.prototype, 'offsetWidth', { configurable: true, get() { return this.textContent === 'Unknown condition' ? 900 : 50; } });
+  Object.defineProperty(Node.prototype, 'offsetWidth', { configurable: true,
+    // A step says how wide its longest word makes it, at that width alone.
+    get() { return this.style?.width === 'min-content' ? wordy(this) : this.textContent === 'Unknown condition' ? 900 : 50; } });
   t.after(() => { delete Node.prototype.offsetHeight; delete Node.prototype.offsetWidth; });
   const dom = detailDOM(), get = key => dom.get(`file-${key}`);
-  dom.window.getComputedStyle = () => ({ fontSize: '14px' });
+  let textSize = '14px', resized = null;
+  dom.window.getComputedStyle = () => ({ fontSize: textSize });
+  dom.window.ResizeObserver = class { constructor(callback) { resized = callback; } observe() {} disconnect() {} };
   let picked = 0;
-  const opened = [];
+  const opened = [], frames = [];
+  dom.window.requestAnimationFrame = callback => frames.push(callback);
   get('input').click = () => { picked += 1; };
   const tab = mountTreeTab(dom.root, { metadata: about, actions: { toggle() {}, errors: path => opened.push(path) },
     load: async () => recordedView, loadFile: load });
@@ -46,7 +51,7 @@ async function mount(t, { load = async () => view, show = true, rows = null, met
   if (show) { press(dom.get('tree-to-file')); await settle(); }
   const boxes = () => get('diagram').children.filter(node => node.className === 'package-step');
   const words = node => node.children[0].children[1], name = node => words(node).children[0].textContent;
-  return { dom, get, tab, state, data, boxes, name, opened, picks: () => picked, names: () => boxes().map(name),
+  return { dom, get, tab, state, resizeText(size) { textSize = size; resized(); for (const frame of frames.splice(0)) frame(); }, data, boxes, name, opened, picks: () => picked, names: () => boxes().map(name),
     find: label => boxes().find(node => name(node) === label),
     labels: () => get('diagram').children.filter(node => node.className === 'package-label').map(node => node.textContent),
     // Without the button beside the result, which `errors` gives.
@@ -68,6 +73,20 @@ async function mount(t, { load = async () => view, show = true, rows = null, met
     },
     focus(label) { const node = this.find(label); node.focus(); node.dispatchEvent(new Event('focus')); } };
 }
+test('a step is as wide as the longest word of its name needs, within bounds', async t => {
+  let least = { Prepare: 210, Endless: 900 };
+  const run = await mount(t, { wordy: node => least[run.name(node)] ?? 50 }), width = label => run.find(label).style.width;
+  const steps = [{ name: 'Prepare', at: [0, 0], size: [160, 42] }, { name: 'Endless', at: [0, 90], size: [160, 42] }, { name: 'Short', at: [180, 0], size: [160, 42] }];
+  await run.open(packageText(steps));
+  assert.deepEqual([width('Prepare'), width('Endless'), width('Short')], ['211px', '600px', '160px'], 'a px more, as the page rounds');
+  assert.ok(Number.parseFloat(run.find('Short').style.left) >= Number.parseFloat(run.find('Prepare').style.left) + 211);
+  // A result that takes its place in the head, or another size of the text, changes what a name needs.
+  least = { Prepare: 240 }; run.refresh([row('\\Prepare')]);
+  assert.deepEqual([width('Prepare'), width('Endless')], ['241px', '160px']);
+  run.focus('Prepare'); least = { Prepare: 300 }; run.resizeText('20px');
+  assert.deepEqual([width('Prepare'), run.dom.document.activeElement === run.find('Prepare')], ['301px', true]);
+});
+
 // The double gives the focus without the event a browser sends.
 const follow = run => run.dom.document.activeElement.dispatchEvent(new Event('focus'));
 
@@ -365,6 +384,7 @@ test('a dial turns a loop from one iteration to another, for the steps inside it
   const run = await mount(t, { rows: loaded });
   await run.open(packageText(steps));
   assert.deepEqual(run.dials(), ['2of 4']);
+  assert.ok(Number.parseFloat(run.find('Loop').style.width) >= 300, 'the dial has the room it needs');
   run.turn(1);
   assert.deepEqual([run.dials(), run.says('Load'), run.says('Prepare')], [['3of 4'], ['0 ms', 'Success'], ['0 ms', 'Success']]);
   run.toggle('Loop'); assert.deepEqual(run.dials(), []);

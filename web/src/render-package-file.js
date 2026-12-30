@@ -5,7 +5,7 @@ import { mountErrorsButton } from './errors-button.js';
 import { mountDial } from './iteration-dial.js';
 import { mountParts } from './mount-parts.js';
 import { PackageFileError, readPackageFile } from './package-file.js';
-import { placeNames, placeSteps, route } from './package-layout.js';
+import { mostWidth, placeNames, placeSteps, route } from './package-layout.js';
 import { callFailed, failedIn, packageCalls, resultsOf, strangers, unmatched } from './package-results.js';
 import { typeOf } from './package-types.js';
 import { createMark, resultKey, resultText } from './result-mark.js';
@@ -381,18 +381,21 @@ export function mountPackageFile(root, { metadata, actions }) {
       const now = frame.position(node);
       if (now.left !== before.left || now.top !== before.top) reveal(kept);
     }
-    // The heights come from the page, as the names take one line or several at the width that each step will have; one pass
-    // reads them all, with the sizes of what the lines say.
+    // The page gives the sizes: the least width at which no word of a name breaks, with what the lines say, then the
+    // heights, as the names take one line or several at the width that each step will have. One pass reads each kind.
     function draw() {
       if (panel.hidden) return;
       textSize = sizeOfText();
+      for (const step of shown) records.get(step).node.style.width = 'min-content';
       const names = new Map(), owners = [model.root, ...shown.filter(step => open.has(step))];
       for (const owner of owners) {
         levels.get(owner).labels.forEach((label, index) => {
           if (label) names.set(owner.constraints[index], [label.offsetWidth, label.offsetHeight]);
         });
       }
-      const widths = new Map([...dials.keys()].map(step => [step, dialWidth]));
+      // One px more, as the page rounds; a word may still break in a step of the greatest width.
+      const widths = new Map(shown.map(step =>
+        [step, Math.max(Math.min(records.get(step).node.offsetWidth + 1, mostWidth), dials.has(step) ? dialWidth : 0)]));
       const { boxes: wide } = placeSteps(model.root, open, new Map(), { names, widths });
       for (const step of shown) {
         const { node, head } = records.get(step);
@@ -405,7 +408,7 @@ export function mountPackageFile(root, { metadata, actions }) {
       for (const dial of dials.values()) dial.height = dial.node.offsetHeight;
       const heights = new Map(shown.map(step => [step, heads.get(step) + (dials.get(step)?.height ?? 0) + 2]));
       // The same steps in the same sizes stand as they did: most refreshes change results alone.
-      const from = [...shown, ...heights.values(), ...widths.keys(), ...open, ...[...names.values()].flat()];
+      const from = [...shown, ...heights.values(), ...widths.values(), ...open, ...[...names.values()].flat()];
       if (drawn?.from.length !== from.length || from.some((item, index) => item !== drawn.from[index])) {
         drawn = { from, ...layOut(owners, names, widths, heights) };
       }

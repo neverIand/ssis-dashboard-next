@@ -321,9 +321,10 @@
   border-radius: calc(var(--sd-radius) - 1px) calc(var(--sd-radius) - 1px) 0 0;
 }
 .package-text { flex: 1; min-width: 0; }
-.package-name { display: block; overflow-wrap: anywhere; }
+/* The step is as wide as the longest word of its name needs; the note takes what there is. */
+.package-name { display: block; overflow-wrap: break-word; }
 .package-note {
-  display: block; overflow: hidden; color: var(--sd-secondary); font-size: var(--sd-font-2xs); font-weight: 400; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap;
+  display: block; contain: inline-size; overflow: hidden; color: var(--sd-secondary); font-size: var(--sd-font-2xs); font-weight: 400; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap;
 }
 /* The dial joins the head of its container from edge to edge. */
 .package-dial {
