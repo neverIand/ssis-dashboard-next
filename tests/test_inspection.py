@@ -108,6 +108,17 @@ class ExecutionDetailTests(unittest.TestCase):
             self.assertIsNone(data['project_lsn'])
             self.assertEqual(self.query.call_args.args[1],(identifier,))
 
+    def test_the_caller_is_returned_as_recorded_and_an_impossible_name_fails_without_showing_it(self):
+        for name in ('OFFICE\\operator','sa','東京\\影狼','x'*128,None):
+            self.row['caller_name'] = name
+            self.assertEqual(self.detail()['caller_name'],name)
+        for name in ('','private-caller-canary'.ljust(129,'x'),7):
+            self.row['caller_name'] = name
+            with self.subTest(name=name), self.assertLogs(self.app.logger,level='ERROR') as logged:
+                response = self.get()
+                self.assertEqual(response.status_code,500)
+                self.assertNotIn('private-caller-canary',response.text+'\n'.join(logged.output))
+
     def test_pending_no_start_and_missing_system_logging_are_not_fabricated(self):
         self.row.update(status=5,started_at=None,ended_at=None,logging_level=None,logging_rows=0,project_lsn=0)
         data = self.detail()

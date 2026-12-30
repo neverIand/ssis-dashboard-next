@@ -3,7 +3,7 @@ DECLARE @execution_id bigint = ?;
 SELECT e.execution_id, e.folder_name, e.project_name, e.package_name, e.project_lsn,
        e.environment_folder_name, e.environment_name, e.status,
        e.created_time AS created_at, e.start_time AS started_at, e.end_time AS ended_at,
-       logging.logging_level, logging.logging_rows
+       e.caller_name, logging.logging_level, logging.logging_rows
 FROM catalog.executions AS e
 OUTER APPLY (
     -- The CASE keeps the conversion behind the filter: SQL Server may evaluate

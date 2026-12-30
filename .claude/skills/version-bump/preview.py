@@ -254,7 +254,7 @@ TREE_EXECUTION = {
     'status': {'code': 4, 'name': STATUS[4]}, 'logging_level': {'code': 1, 'name': 'basic'},
     'created_at': ts(TREE_START - timedelta(seconds=4)), 'started_at': ts(TREE_START), 'ended_at': TREE_ROWS[-1]['ended_at'],
     'duration_seconds': TREE_ROWS[-1]['duration_seconds'], 'elapsed_seconds': TREE_ROWS[-1]['duration_seconds'],
-    'warning_count': 0, 'error_count': 1,
+    'warning_count': 0, 'error_count': 1, 'caller_name': 'OFFICE\\svc-agent',
     'event_counts': {'all': 214, 'errors': 1, 'warnings': 0, 'duplicate_warnings': 0, 'memory_warnings': 0},
     'estimate': None,
 }
