@@ -301,6 +301,14 @@ main {
    ui.js still sees text size changes. The measure modes lay them out on one
    row (row) and across the header's content box (space), whether or not they are shown. */
 .menu-button { margin-inline-start: auto; }
+/* On a wide screen the field for an execution ID stands in the middle of the page: the tools at the right take the half
+   beside it, whatever they hold, so it does not move when the server label arrives. Tools that need more push it left. */
+@media (width > 66.6667rem) {
+  .header-content:not([data-menu], [data-measure]) {
+    & .open-execution { margin-inline-start: auto; }
+    & .header-tools { margin-inline-start: 0; min-width: calc(min(100vw, 120rem) / 2 - var(--sd-header-inline) - 6.95rem); }
+  }
+}
 .header-content { position: relative; }
 .header-content[data-menu="closed"] > nav {
   position: absolute; inset-block-start: 0; inset-inline-end: 0; width: max-content; max-width: none; height: 0;

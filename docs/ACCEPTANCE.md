@@ -32,44 +32,7 @@ The 10–11 December environment included Windows 11 Enterprise 25H2, Chrome and
 
 ### 2. Queries in SSMS
 
-The first two read-only checks were completed on the test catalog on 29 December. Repeat them on new data or under a different identity. Use the sample lookup below for the remaining detail checks. Collect plan age only while Parameters is slow.
-
-**Message type of errors.** The list of errors and **Show errors** find errors by message type 120. No rows: that holds on this server. Any row: bring it back, as both would miss those errors while the counts include them. The production server has not been checked.
-
-```sql
-SELECT event_name, message_type, COUNT_BIG(*) AS events
-FROM SSISDB.catalog.event_messages
-WHERE event_name = N'OnError' AND message_type <> 120
-GROUP BY event_name, message_type;
-```
-
-**Executions worth opening in the Tree tab**, largest first. `third_iteration` above 0 means a loop with at least three iterations, which shows the dial; `event_handlers` above 0 means steps recorded in an event handler. Neither exists in the local SSISDB. On the production server, `steps` also answers whether an execution comes near the tab's limit of 2,000 rows; the test server's largest had 363.
-
-```sql
-SELECT TOP (20) s.execution_id, e.status, COUNT_BIG(*) AS steps,
-       SUM(CASE WHEN s.execution_path LIKE N'%[[]3]%' THEN 1 ELSE 0 END) AS third_iteration,
-       SUM(CASE WHEN s.execution_path LIKE N'%.EventHandlers[[]%' THEN 1 ELSE 0 END) AS event_handlers
-FROM SSISDB.catalog.executable_statistics AS s
-JOIN SSISDB.catalog.executions AS e ON e.execution_id = s.execution_id
-GROUP BY s.execution_id, e.status
-ORDER BY steps DESC;
-```
-
-**Other samples in the office test catalog, 30 December 2026.** Both queries ran successfully in SSMS and returned zero rows. The session could see no property overrides and no execution with an end before its start. Both browser checks remain NOT RUN. Repeat only when the data or visibility changes. Keep execution IDs in the VDI.
-
-```sql
-SELECT TOP (1) execution_id, COUNT_BIG(*) AS overrides
-FROM SSISDB.catalog.execution_property_override_values
-GROUP BY execution_id
-ORDER BY overrides DESC, execution_id DESC;
-
-SELECT TOP (1) execution_id
-FROM SSISDB.catalog.executions
-WHERE end_time < start_time
-ORDER BY execution_id DESC;
-```
-
-**Slow Parameters page.** If the page takes noticeably longer than usual, run the query under [plan age](#plan-age-of-a-slow-parameters-page) right away and keep its result.
+The queries and their notes are kept outside the repository (`.local/reports/office-queries/`). On the office test catalog all errors had message type 120 and the largest execution had 363 steps (29 December); no property overrides and no execution with an end before its start were visible (30 December), so both browser checks remain NOT RUN. The production server has not been checked. Collect [plan age](#plan-age-of-a-slow-parameters-page) only while Parameters is slow.
 
 ### 3. Remaining screen checks
 
@@ -286,25 +249,7 @@ Larger-scale fixtures (20,000–100,000 executions, child pairing, aggregates an
 
 #### Plan age of a slow Parameters page
 
-The Parameters page sometimes takes over 400 ms on the real machine (the user, 22 December). Locally the same data took 17–29 ms with cached plans and about 620–670 ms when SQL Server had to compile them again, so a new compilation is the suspect; the real machine has not been checked. Right after a slow page, run this in SSMS on the server the dashboard uses. It only reads and needs `VIEW SERVER STATE`. Keep the result.
-
-```sql
-SELECT DATEDIFF(second, s.creation_time, GETDATE()) AS plan_age_s,
-       s.execution_count AS runs,
-       CONVERT(decimal(12, 1), s.total_elapsed_time / 1000.0 / s.execution_count) AS avg_ms,
-       CONVERT(decimal(12, 1), s.max_elapsed_time / 1000.0) AS max_ms,
-       LEFT(LTRIM(REPLACE(REPLACE(SUBSTRING(t.text, s.statement_start_offset / 2 + 1,
-            (CASE s.statement_end_offset WHEN -1 THEN DATALENGTH(t.text) ELSE s.statement_end_offset END
-             - s.statement_start_offset) / 2 + 1), CHAR(13), ' '), CHAR(10), ' ')), 90) AS statement_start,
-       (SELECT sqlserver_start_time FROM sys.dm_os_sys_info) AS server_started
-FROM sys.dm_exec_query_stats AS s CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) AS t
-WHERE t.text LIKE N'%catalog.execution_parameter_values%' AND t.text LIKE N'%@execution_id bigint%'
-  AND t.text NOT LIKE N'%dm_exec_query_stats%'
-ORDER BY s.creation_time DESC;
-```
-
-- A small `plan_age_s` (seconds since the statement was compiled) with a small `avg_ms` (its run time without compiling): the time went into compiling. The next question is why the server does not keep the plans, for example too little memory for the plan cache.
-- A large `plan_age_s`, or a high `avg_ms` or `max_ms`: the statement itself was slow. Note its `statement_start`.
+The Parameters page sometimes takes over 400 ms on the real machine (the user, 22 December). Locally the same data took 17–29 ms with cached plans and about 620–670 ms when SQL Server had to compile them again, so a new compilation is the suspect; the real machine has not been checked. The query to run right after a slow page, and how to read it, are in `.local/reports/office-queries/`.
 
 ### Stream latency run
 

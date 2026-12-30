@@ -309,6 +309,17 @@ test('a header without a Menu button or navigation mounts nothing', () => {
   assert.equal(dom.observers.length, 0);
 });
 
+test('on a wide screen the field for an execution ID stands in the middle, whatever the tools hold; not in the menu or its measure', async () => {
+  const sheet = await loadStylesheet(), wide = { width: 1100 }, row = '.header-content:not([data-menu], [data-measure])';
+  const field = ['.open-execution', `${row} .open-execution`], tools = ['.header-tools', `${row} .header-tools`];
+  await expectStyle(assert, sheet, field, 'margin-inline-start', 'auto', wide);
+  await expectStyle(assert, sheet, tools, 'margin-inline-start', '0', wide);
+  await expectStyle(assert, sheet, tools, 'min-width', 'calc(min(100vw, 120rem) / 2 - var(--sd-header-inline) - 6.95rem)', wide);
+  await expectStyle(assert, sheet, tools, 'min-width', '0', { width: 1066 });
+  // 6.95rem: half of the field (8rem), its gap and its button, and the gap to the tools.
+  await expectStyle(assert, sheet, '.open-execution > input', 'width', '8rem');
+});
+
 test('the CSS of the header menu drops open links below Menu, hides closed ones and measures two ways', async () => {
   const sheet = await loadStylesheet();
   const base = '.header-content nav', closed = [base, '.header-content[data-menu="closed"] > nav'];
