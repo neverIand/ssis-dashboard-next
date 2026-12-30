@@ -1045,7 +1045,9 @@ test('a long loop has a strip and buttons from failure to failure, around the en
   // The focus stays on the button, which does not say where it led.
   assert.deepEqual([dial.said.getAttribute('role'), dial.said.className, dial.said.textContent], ['status', 'visually-hidden', `Iteration ${dial.says()}`]);
   assert.match(dial.says(), /^4 of 20, .*failure recorded$/);
+  await run.refresh(); assert.equal(dial.said.textContent, `Iteration ${dial.says()}`, 'a refresh with the same leaves it, and announces nothing');
   run.serve(long(20)); await run.refresh(); assert.deepEqual([dial.seek.map(node => node.hidden), dial.text()], [[true, true], '4 of 20']);
+  assert.equal(dial.said.textContent, '', 'what is no longer so goes');
 });
 
 test('Failed iterations only puts the failures alone on the dial, each with its way open, and gives the choice back', async t => {

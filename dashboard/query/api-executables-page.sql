@@ -26,19 +26,23 @@ DECLARE @last_rank int, @anchor_missing bit = 0;
 IF @result IS NOT NULL OR @unrecorded = 1 OR @q IS NOT NULL
 BEGIN
     -- A filter reads the execution's rows once in any order, so one statement for each direction serves them all, with
-    -- the order's key as a time or a number. The names are ranked as for the order by name below. Text compares as the
+    -- the order's key as a time or a number. The names are ranked for the order by name alone, as below. Text compares as the
     -- search of the events does: literal, without regard to case.
+    -- RECOMPILE costs about 0.1 s for each page and leaves only the order and the filters asked for in the plan: at
+    -- 20,000 rows a text by ID took 3 s in place of 7.5 s for a reader with permission on single operations.
     DECLARE @needle nvarchar(2050) = LOWER(@q COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2;
     DECLARE @named TABLE (executable_id bigint NOT NULL PRIMARY KEY, name nvarchar(4000) NULL, name_rank int NULL, found bit NOT NULL);
     IF @q IS NOT NULL OR @order = 5
-        INSERT @named (executable_id, name, name_rank, found)
+        INSERT @named (executable_id, name, found)
         SELECT e.executable_id, e.executable_name,
-               CASE WHEN e.executable_name IS NOT NULL THEN DENSE_RANK() OVER (ORDER BY e.executable_name) END,
                CASE WHEN CHARINDEX(@needle, LOWER(e.executable_name COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2) > 0
                       OR CHARINDEX(@needle, LOWER(e.package_name COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2) > 0
                     THEN 1 ELSE 0 END
         FROM catalog.executables AS e
         WHERE e.execution_id = @execution_id;
+    IF @order = 5
+        UPDATE r SET name_rank = r.place
+        FROM (SELECT name_rank, DENSE_RANK() OVER (ORDER BY name) AS place FROM @named WHERE name IS NOT NULL) AS r;
     IF @order = 0 SELECT @last_number = 0, @last_null = 0;
     ELSE IF @order = 5 AND @last IS NOT NULL
     BEGIN

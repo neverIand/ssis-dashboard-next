@@ -125,7 +125,7 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
       }
       text(record.name, literal(child ? item.package_name : item.name));
       if (child) {
-        text(record.label, `Details of ${record.name.textContent}`);
+        text(record.label, `Details of ${record.name.textContent}, event ${formatId(item.observation_id)}`);
         // A readable path projection, not a reconstructed package graph. Keep the raw path below.
         const path = item.execution_path.startsWith('\\') ? item.execution_path.slice(1) : item.execution_path;
         text(record.callPath, path.replaceAll('\\', ' › '));
@@ -145,7 +145,7 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
         record.leads = stepEvents(metadata, item.execution_path, item.result?.code === 1);
         record.messages.hidden = record.leads === null;
         text(record.kind, record.leads?.kind === 'errors' ? 'Errors' : 'Messages');
-        const whose = ` of ${record.name.textContent}${parent && ` in ${parent}`}`;
+        const whose = ` of ${record.name.textContent}${parent && ` in ${parent}`}, ID ${formatId(item.statistics_id)}`;
         text(record.label, `Paths${whose}`);
         text(record.whose, whose);
       }

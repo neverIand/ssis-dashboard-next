@@ -328,6 +328,7 @@ export function mountDial(document, { onTurn, onSettle }) {
         node.setAttribute('aria-label', `Iterations of ${name}`);
         input.value = index + 1;
         input.setAttribute('aria-valuetext', `${passes[index].name} of ${of}, ${value}`);
+        if (said.textContent !== `Iteration ${input.getAttribute('aria-valuetext')}`) said.textContent = '';   // no longer so
         if (face.title !== value) face.title = value;
         clock.textContent = time;
         number.textContent = passes[index].name;

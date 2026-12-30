@@ -27,7 +27,7 @@ test('default observations load once; keyed rows preserve literal paths, expansi
   await settle(); assert.equal(run.calls.length, 2);
   run.click('toggle'); await settle();
   const { dom } = run, row = dom.body.children[0], summary = paths(row).firstChild;
-  assert.match(summary.textContent, /^Paths of <b>Task 影狼<\/b>[^]* in ./);
+  assert.match(summary.textContent, /^Paths of <b>Task 影狼<\/b>[^]* in .*, ID 1$/);
   assert.equal(dom.body.children.length, 2);
   assert.match(dom.body.textContent, /<b>Task 影狼<\/b>/);
   assert.match(dom.body.textContent, /\(empty\)/);
@@ -62,7 +62,7 @@ test('each step leads to its messages in Events, a failed one to its errors, and
     const button = index => run.dom.body.children[index].children[5].firstChild;
     assert.deepEqual([...run.dom.eventColumn, run.dom.body.children[0].children[5]].map(node => node.hidden), Array(3).fill(!events));
     if (!events) { assert.ok(button(0).hidden && button(1).hidden); continue; }
-    assert.deepEqual([0, 1].map(index => button(index).textContent), ['Messages of Load in Loop[2]', 'Errors of Copy in Package']);
+    assert.deepEqual([0, 1].map(index => button(index).textContent), ['Messages of Load in Loop[2], ID 1', 'Errors of Copy in Package, ID 2']);
     assert.equal(button(2).hidden, true);
     for (const [index, kind, path] of [[0, 'all', '\\Package\\Loop[2]\\Load'], [1, 'errors', '\\Package\\Copy']]) {
       run.click('toggle'); await settle(); button(index).dispatchEvent(new Event('click')); await settle();
@@ -76,40 +76,48 @@ test('each step leads to its messages in Events, a failed one to its errors, and
 
 test('a result applies at once, text with Search, and Reset lifts both; the order and the page size stay', async t => {
   const about = { ...metadata(), executable_results: [{ code: 0, name: 'success' }, { code: 1, name: 'failure' }] };
-  let logged = 'unknown', broken = false;
+  let logged = 'unknown', broken = false, slow = null;
   const run = mount(t, async (resource, { params } = {}) => {
     if (!resource.endsWith('/executables')) return detailResponse('17');
+    if (slow) await slow.promise;
     if (broken) throw new ApiError('http', { status: 503 });
     const { cursor: _cursor, result, q, ...meta } = params;
     return executablePage(q ? [] : [executable('1', result === 'failure' ? { result: { code: 1, name: 'failure' } } : {})], { ...meta, availability: q ? logged : 'available' });
   }, about), { dom } = run, get = key => dom.get(`executables-${key}`);
   const send = async (key, type = 'click') => { get(key).dispatchEvent(new Event(type, { cancelable: true })); await settle(); };
-  const sent = () => { const { result, q, sort } = run.calls.at(-1).params; return [result, q, sort]; };
+  const sent = () => { const { result, q, sort, limit } = run.calls.at(-1).params; return [result, q, sort, limit]; };
   await settle(); run.click('toggle'); await settle();
   assert.deepEqual(get('result').children.map(option => [option.value, option.textContent]),
     [['', 'All results'], ['success', 'Success'], ['failure', 'Failure'], ['none', 'No result']]);
-  assert.deepEqual([sent(), get('reset').hidden], [[null, null, 'started_at'], true]);
+  assert.deepEqual([sent(), get('reset').hidden], [[null, null, 'started_at', 50], true]);
   dom.get('executables-header-name').dispatchEvent(new Event('click')); await settle();
+  get('limit').value = '100'; await send('limit', 'change');
   get('result').value = 'failure'; await send('result', 'change');
-  assert.deepEqual([sent(), get('reset').hidden, dom.body.children[0].children[6].firstChild.textContent], [['failure', null, 'name'], false, 'Failure']);
+  assert.deepEqual([sent(), get('reset').hidden, dom.body.children[0].children[6].firstChild.textContent], [['failure', null, 'name', 100], false, 'Failure']);
   get('q').value = 'Load'; get('q').dispatchEvent(new Event('input')); assert.equal(get('apply').className, 'button-primary');
   let calls = run.calls.length; await settle(); assert.equal(run.calls.length, calls, 'typing sends nothing');
   await send('filters', 'submit');
-  assert.deepEqual([sent(), get('apply').className], [['failure', 'Load', 'name'], '']);
+  assert.deepEqual([sent(), get('apply').className], [['failure', 'Load', 'name', 100], '']);
   assert.match(dom.body.textContent, /^No matching executables\. Some may not be recorded\.$/);
   logged = 'not-recorded'; dom.get('detail-refresh').dispatchEvent(new Event('click')); await settle();
-  assert.match(dom.body.textContent, /Logging was disabled/); assert.deepEqual(sent(), ['failure', 'Load', 'name']);
+  assert.match(dom.body.textContent, /Logging was disabled/); assert.deepEqual(sent(), ['failure', 'Load', 'name', 100]);
   // The same text again sends nothing, unless its read failed.
   calls = run.calls.length; await send('filters', 'submit'); assert.equal(run.calls.length, calls);
   broken = true; dom.get('detail-refresh').dispatchEvent(new Event('click')); await settle();
   broken = false; get('q').value = 'x'.repeat(513); await send('filters', 'submit');
   assert.match(get('notice').textContent, /at most 512 characters/);
   get('q').value = 'Load'; get('reset').focus(); await send('reset');
-  assert.deepEqual([sent(), get('q').value, get('result').value, get('reset').hidden], [[null, null, 'name'], '', '', true]);
+  assert.deepEqual([sent(), get('q').value, get('result').value, get('reset').hidden], [[null, null, 'name', 100], '', '', true]);
   assert.ok(dom.document.activeElement === get('result'));
+  // A read under way holds back paging, not the filters: another choice takes its place, and only its rows are shown.
+  slow = deferred(); get('result').value = 'success'; await send('result', 'change');
+  const held = () => ['latest', 'result', 'q', 'apply', 'reset'].map(key => get(key).getAttribute('aria-disabled') === 'true' || get(key).disabled);
+  assert.deepEqual(held(), [true, false, false, false, false]); const first = slow; slow = null;
+  get('result').value = 'failure'; await send('result', 'change'); first.resolve(); await settle();
+  assert.deepEqual([sent(), dom.body.children[0].children[6].firstChild.textContent], [['failure', null, 'name', 100], 'Failure']);
   // Another tab and back: the filter is still there.
   get('result').value = 'none'; await send('result', 'change'); dom.get('children-toggle').dispatchEvent(new Event('click')); await settle();
-  run.click('toggle'); await settle(); assert.deepEqual([sent(), get('result').value], [['none', null, 'name'], 'none']);
+  run.click('toggle'); await settle(); assert.deepEqual([sent(), get('result').value], [['none', null, 'name', 100], 'none']);
   get('q').value = 'typed'; run.screen.dispose(); assert.equal(get('q').value, '');
 });
 
