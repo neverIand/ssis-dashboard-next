@@ -324,6 +324,22 @@ test('error rows show the whole returned message in a keyboard-scrollable region
   assert.equal(warning.children[1].children[2].hidden, true, 'empty source names are not shown');
 });
 
+test('the focus of an event that a refresh pushes off the page goes to the same control of the event beside it', async t => {
+  const long = eventRow('1', { message: 'w'.repeat(300) }); let rows;
+  const dom = mountedFailure(t, { hash: '#events', prepare: target => Object.assign(target.window, { navigator: { clipboard: { writeText: async () => {} } } }),
+    events: params => eventPage(rows, params) });
+  await flush(); await flush();
+  const show = async (...next) => { rows = next; dom.get('detail-refresh').dispatchEvent(new Event('click')); await flush(); await flush(); };
+  const cell = index => dom.eventBody.children[index].children[2], focused = () => dom.document.activeElement;
+  const body = index => cell(index).children[0], copy = index => cell(index).children.at(-1);
+  await show(errorRow('1'), errorRow('2')); body(1).focus();
+  await show(errorRow('1')); assert.ok(focused() === body(0), 'from one message to the next');
+  await show(long, eventRow('2')); copy(1).focus();
+  await show(long); assert.ok(focused() === copy(0), 'not View message, which stands before Copy');
+  await show(long, errorRow('2')); body(1).focus();
+  await show(long); assert.ok(focused() === dom.eventBody.firstChild.querySelectorAll('summary')[0], 'else to the first control of the row');
+});
+
 test('Copy buttons are absent without clipboard.writeText', async t => {
   for (const navigator of [undefined, {}, { clipboard: {} }]) {
     const dom = mountedFailure(t, { hash: '#events', prepare: target => { target.window.navigator = navigator; } });

@@ -1,16 +1,25 @@
 // Where the focus goes when a refresh takes its row away: to the same control of the row that has moved up into its place,
-// else of the one above. Asked before the rows change; the answer, once they have, is null when none of them is left.
+// else of the one above. Asked before the rows change; the answer, once they have, is null when none of them is left. A
+// control that was on view is followed: many rows can go at once, and the page itself stays where it was.
 export function focusBeside(body, focused) {
   const rows = [...body.children], at = rows.findIndex(row => row.contains(focused));
   if (at < 0) return () => null;
-  const controls = node => [...node?.querySelectorAll('a, button, summary') ?? []]
-    .filter(control => !control.hidden && control.checkVisibility?.() !== false);   // not in a closed disclosure
+  // Without what is hidden or in a closed disclosure.
+  const controls = node => [...node?.querySelectorAll('a, button, summary, [tabindex="0"]') ?? []]
+    .filter(control => control.checkVisibility?.() !== false);
+  const alike = node => controls(node).filter(control => control.localName === focused.localName);
   const cell = [...rows[at].children].findIndex(item => item.contains(focused));
-  const index = controls(rows[at].children[cell]).indexOf(focused);
+  const index = alike(rows[at].children[cell]).indexOf(focused);
+  const { top, bottom } = focused.getBoundingClientRect(), { ownerDocument: document } = body;
+  const seen = bottom > 0 && top < document.defaultView.innerHeight;
   return () => {
     const row = [...rows.slice(at + 1), ...rows.slice(0, at).reverse()].find(item => body.contains(item));
-    const beside = controls(row?.children[cell]);
-    return beside[index] ?? beside[0] ?? controls(row)[0] ?? null;
+    const same = alike(row?.children[cell]), control = same[index] ?? same[0] ?? controls(row)[0] ?? null;
+    // The containing detail view restores its refresh position after rendering all sections.
+    if (control && seen) queueMicrotask(() => {
+      if (document.activeElement === control) control.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    });
+    return control;
   };
 }
 
