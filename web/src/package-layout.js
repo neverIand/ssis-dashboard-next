@@ -1,5 +1,6 @@
 // Where the steps of a package file stand and how the lines between them run, in px.
-const leastWidth = 120, mostWidth = 600;
+const leastWidth = 120;
+export const mostWidth = 600;
 const inset = 12, belowHead = 14;   // around what an open container holds, and below its head
 const mostGap = 40, leastGap = 16;   // between a step and the one above it once that one has grown
 const turn = 14, arrow = 7;   // the straight end of a line, and the length of its head
@@ -19,7 +20,7 @@ export const stepWidth = ({ size }) => Math.max(leastWidth, Math.min(mostWidth, 
 // `names` holds the size of what a line says, by constraint; two steps side by side get room for it, or for the
 // line alone. `gaps` holds the least height between two steps, one below the other, by what holds them, and `widths` the
 // width of the steps that need more than the file gives them. The widths do not depend on the heights. Returns the `boxes`
-// by step and the size of the whole, with a margin around it.
+// by step, each with its `axis`, and the size of the whole, with a margin around it.
 export function placeSteps(root, open, heights, { margin = 0, names = new Map(), gaps = new Map(), widths = new Map() } = {}) {
   const boxes = new Map();
   function place(owner) {
@@ -62,7 +63,11 @@ export function placeSteps(root, open, heights, { margin = 0, names = new Map(),
       }
       above.push(item);
     }
-    for (const { step, left, top, width, height } of items) boxes.set(step, { left, top, width, height });
+    for (const { step, left, top, width, height } of items) {
+      // Lines meet a step above or below at the middle it has in the file, however wide it is here: what runs straight there
+      // does so here.
+      boxes.set(step, { left, top, width, height, axis: Math.min(width, Math.max(leastWidth, step.size[0])) / 2 });
+    }
     return { width: Math.max(...items.map(({ left, width }) => left + width)),
       height: Math.max(...items.map(({ top, height }) => top + height)) };
   }
@@ -76,15 +81,17 @@ export function placeSteps(root, open, heights, { margin = 0, names = new Map(),
   return { boxes, width: size.width + 2 * margin, height: size.height + 2 * margin };
 }
 
-// The way from one box to another: down from the middle of the first where the second lies below, else out at its side; and
-// around what stands between them, where it can. `points` are its corners, `end` the direction of its head.
+// The way from one box to another: down from the axis of the first, by default its middle, where the second lies below, else
+// out at its side; and around what stands between them, where it can. `points` are its corners, `end` the direction of its
+// head.
 export function route(from, to, others = []) {
   let way = fewest(ways(from, to), from, to, others);
   if (way.behind.length) way = fewest([way, ...around(from, to, way.behind)], from, to, others);
   return { points: way.points, end: way.end };
 }
 const isBelow = (from, to) => to.top - from.top - from.height >= turn + arrow;
-const middle = box => box.left + box.width / 2, right = box => box.left + box.width, bottom = box => box.top + box.height;
+const middle = box => box.left + (box.axis ?? box.width / 2);
+const right = box => box.left + box.width, bottom = box => box.top + box.height;
 const side = box => box.top + Math.min(21, box.height / 2);
 
 function ways(from, to) {

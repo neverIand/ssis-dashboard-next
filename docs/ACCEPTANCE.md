@@ -19,7 +19,7 @@ No browser procedure closes the SQL/WSGI/network distinction; the [workload prot
 
 ## Next office run
 
-Start with the [28 December office results](#office-browser-run-28-december-2026), [29 December package files](#office-package-files-29-december-2026) and [SQL and dial checks](#office-sql-and-loop-dial-29-december-2026) for 0.8.2. The [10 December](#office-browser-run-10-december-2026) and [11 December](#office-follow-up-11-december-2026) runs used 0.6.8. Repeat passed cases only where a change of build, data, identity or browser warrants it. Use the [evidence template](#evidence-template) and keep names and error text out of the record.
+Start with the [0.8.3 browser checks](#office-browser-checks-29-and-30-december-2026). Earlier runs include the [28 December office results](#office-browser-run-28-december-2026), [29 December package files](#office-package-files-29-december-2026) and [SQL and dial checks](#office-sql-and-loop-dial-29-december-2026) for 0.8.2. The [10 December](#office-browser-run-10-december-2026) and [11 December](#office-follow-up-11-december-2026) runs used 0.6.8. Repeat passed cases only where a change of build, data, identity or browser warrants it. Use the [evidence template](#evidence-template) and keep names and error text out of the record.
 
 The 10–11 December environment included Windows 11 Enterprise 25H2, Chrome and Edge 158, CPython 3.14.10, ODBC Driver 17, an administrator connection to SQL Server 2016 (`13.0.6500.1`, compatibility level 130), and 135 executions with recorded steps since 1 January 2026. The user planned to move that server to SQL Server 2022 at level 160 (11 December). The 29 December script still reported the same engine build and compatibility level.
 
@@ -32,7 +32,7 @@ The 10–11 December environment included Windows 11 Enterprise 25H2, Chrome and
 
 ### 2. Queries in SSMS
 
-The first two read-only checks were completed on the test catalog on 29 December. Repeat them on new data or under a different identity. The third is for the moment a page is slow.
+The first two read-only checks were completed on the test catalog on 29 December. Repeat them on new data or under a different identity. Use the sample lookup below for the remaining detail checks. Collect plan age only while Parameters is slow.
 
 **Message type of errors.** The list of errors and **Show errors** find errors by message type 120. No rows: that holds on this server. Any row: bring it back, as both would miss those errors while the counts include them. The production server has not been checked.
 
@@ -55,6 +55,20 @@ GROUP BY s.execution_id, e.status
 ORDER BY steps DESC;
 ```
 
+**Other samples in the office test catalog, 30 December 2026.** Both queries ran successfully in SSMS and returned zero rows. The session could see no property overrides and no execution with an end before its start. Both browser checks remain NOT RUN. Repeat only when the data or visibility changes. Keep execution IDs in the VDI.
+
+```sql
+SELECT TOP (1) execution_id, COUNT_BIG(*) AS overrides
+FROM SSISDB.catalog.execution_property_override_values
+GROUP BY execution_id
+ORDER BY overrides DESC, execution_id DESC;
+
+SELECT TOP (1) execution_id
+FROM SSISDB.catalog.executions
+WHERE end_time < start_time
+ORDER BY execution_id DESC;
+```
+
 **Slow Parameters page.** If the page takes noticeably longer than usual, run the query under [plan age](#plan-age-of-a-slow-parameters-page) right away and keep its result.
 
 ### 3. Remaining screen checks
@@ -63,6 +77,8 @@ The 28 December run covered all four status boxes, refreshes, column sorts, pagi
 
 | Screen | Try | Expected |
 | --- | --- | --- |
+| Overrides | An execution with recorded overrides | Property reverses the order. If there are multiple pages, Next preserves the order and a new sort returns to page one. |
+| Overview | An execution that ended before its recorded start | Both timestamps remain available in detail and the duration is unknown. |
 | Tree | A failure inside a loop and a handler on a step with `.EventHandlers[...]` in its path | **Failed iterations only** leads to the failure. The handler belongs to the right step. |
 | Tree, dial | A loop with a failed iteration | Opens at the first failure. Previous and next failure reach the expected iterations. |
 | Tree, **Show errors** | Compare a failed step inside a loop with SQL | The Events path and count match the step and its descendants |
@@ -77,7 +93,6 @@ Do not start a shared package for this. The Overview marks the changed row (O10)
 
 - **An account without administrator rights:** the first and next page of the Overview, History, Parameters and the Tree tab, their times, and that it sees only its own folders ([C8.3](#environment-gates)). This is the case that most SQL changes since 0.6.8 were made for.
 - **After the server upgrade:** the times of the Overview and History again, and the plans and reads of the page counts as the catalog grows ([plan reuse](#earlier-results)).
-- **Tab switches** ([VIS-01](#vis-01-idle-hide-and-return)) still need precise timestamps for the retry deadline across a return and for a second window joining the stream during its own first read. See the [28 December observations](#office-browser-run-28-december-2026) for the outcomes seen with live updates on.
 - **A real screen reader:** the status line and the progress of a refresh (N-10), and the sortable headers.
 
 A page restored from the back/forward cache ([CACHE-01](#cache-01-retained-document-return)) is not on the list: Chrome and Edge keep no page with `no-store`, so it cannot occur there today.
@@ -309,6 +324,36 @@ python -B tools/stream_latency.py --config path/to/dashboard.cfg [--days N]
 ## Recorded results
 
 Each record keeps its date, candidate, key figures, limits and evidence path. Timings are local observations, not targets, unless a record says otherwise.
+
+### Office browser checks, 29 and 30 December 2026
+
+Office Chrome on the VDI used the existing loopback server at `/app/` with 0.8.3 alpha and Live. The Overview and live update assets matched the local build names `overview-tao1SrcB.js` and `live-updates-B5IiL0K9.js`. The browser did not establish the backend revision or SQL identity. The range from 1 January through 29 December and its extension through 30 December both showed 136 executions, 114 succeeded, 22 failed and none running. The latest was in June.
+
+**VIS-01 retry after a real tab switch — PASS at the resolution of Chrome Network.** On page two (50 rows, Created descending, fixed dates), Chrome Offline affected only the inspected tab. Refresh failed in 12.85 ms. Retrying appeared with the previous rows and totals intact. Times below start at that first list request.
+
+| Elapsed | Network observation |
+| --- | --- |
+| 12.02 s | After about six seconds in another tab, the stream tried to reconnect. No early list request. |
+| 30.03 s | One automatic list retry failed in 8.45 ms. |
+| About 64 s | After restoring No throttling and switching away and back again, the stream returned HTTP 200 with a subscribe `resync`. No list request on return. |
+| About 90 s | One successful list (127 ms, 26.9 kB) and summary (15 ms, 1.0 kB), both HTTP 200. Page two was Live with 50 rows and unchanged totals. |
+
+Both returns preserved the expected schedule of 30 s then 60 s without a manual retry. Chrome showed 1.1 and 1.5 minutes for the last two starts, rounded to tenths of a minute. The waterfall placed the last read near 90,000 ms. Only the first retry was timed to hundredths of a second.
+
+**VIS-01 second window joining during its first read — PASS for both observed cases.** With two visible windows in one profile, start Performance recording in detached DevTools for the second window, minimize DevTools, reload that window and stop recording after Live. Compare the Event log's list request with the shared state callback (`Y` at `live-updates-B5IiL0K9.js:1:47547`, calling `G`, `V` and `z` in this build). Each row uses its own trace clock. The callback time measures browser handling of the join. The second window opened no `changes` connection in either run.
+
+| Page one | List start, ms | Join, ms | Initial list duration in Performance, ms | List / summary pairs in Network, ms |
+| --- | ---: | ---: | ---: | --- |
+| Last 7 days, empty, 29 Dec | 7,787.8 | 7,804.9 | 21.49 | 15 / 22, then 11 / 11 |
+| 1 Jan through 30 Dec, 50 rows, 30 Dec | 9,868.2 | 9,872.4 | 160.30 | 157 / 15 |
+
+All the listed pairs returned HTTP 200. Performance includes the wait on the main thread. For the relative preset, the join preceded list processing at 7,809.4 ms. The browser fixed the end of that range before the server read, so page one could not compare its position and correctly read once more. With fixed bounds the join came 4.2 ms after the request started and the single cycle sufficed. Both windows showed Live. No later detector position was forced.
+
+**Tree — PASS for the sampled iterations.** In a successful 175-row execution, the 19 min 04 s child had one outer iteration and 20 inner ones. Recorded opened at 20. Selecting a wait at 3 and moving to 19 updated its path and times. The three steps took 63 ms, 47 ms and one minute. At 20 only the 63 ms step had a record. Recorded selected the loop and cleared the wait details. The matching six-step package file showed the same timings at 19. At 20 it retained the selected design step, cleared its start and end times and showed two steps as Not recorded. This does not test a disabled step. Replacing the file showed the 18-step entry package (21 min 26 s). Two narrow labels wrapped their last letter onto a separate line. The details showed the full names. Overrides was empty.
+
+**Show errors — PASS for the sampled failed step.** On the 325-row execution the 3.5 s failed task matched the [administrator sample](#office-sql-and-loop-dial-29-december-2026). Show errors kept the correct path and eight errors through Refresh. All steps also showed eight and the earliest error appeared in ascending order across the execution. Chrome reported HTTP 200 and 5.7 kB for each read, 92 ms for the scoped refresh and 275 ms for All steps. These are individual browser observations. A failure within an iteration remains untested.
+
+After reconnecting to the VDI, the original window reported an expired or invalid page link and showed page one with the fixed dates intact. Next cleared the notice and returned 50 rows on page two. The cause of invalidation was not established. The temporary window and DevTools were closed and the Live 24-hour Overview restored. No package was run or saved.
 
 ### Office SQL and loop dial, 29 December 2026
 

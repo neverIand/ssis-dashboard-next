@@ -58,6 +58,17 @@ test('a name on several lines moves what stands below it, and widths stay within
   assert.deepEqual([[10, 1], [300, 1], [9000, 1]].map(size => stepWidth({ size })), [120, 300, 600]);
 });
 
+test('a line that is straight in the file stays so where a step is wider than there', () => {
+  const root = tree([['Top', 0, 0], ['Loop', 0, 90, 160, 42, [['In', 0, 0, 300]]], ['Low', 0, 180], ['Tiny', 20, 270, 100], ['Wide', -320, 360, 800]]);
+  const [top, loop, low, tiny, wide] = root.steps, heights = new Map(everything(root).map(step => [step, head]));
+  const { boxes } = placeSteps(root, new Set([loop]), heights, { widths: new Map([[top, 240], [low, 500]]) });
+  const across = (from, to) => route(boxes.get(from), boxes.get(to)).points.map(([x]) => x);
+  assert.deepEqual([top, loop, low].map(step => boxes.get(step).width), [240, 324, 500]);
+  assert.deepEqual([across(top, loop), across(loop, low)], [[400, 400], [400, 400]], 'at the middle of the 160 px in the file');
+  // The axis is never outside the step: one narrower than any step here has it in the middle, as one wider than all.
+  assert.deepEqual([tiny, wide].map(step => [boxes.get(step).width, boxes.get(step).axis]), [[120, 60], [600, 300]]);
+});
+
 test('nothing overlaps, whichever containers are open and however the file has them', () => {
   let seed = 7;
   const random = most => { seed = (seed * 48271) % 2147483647; return seed % most; };

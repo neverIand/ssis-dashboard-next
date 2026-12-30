@@ -672,6 +672,8 @@ test('the package file view fills the window too, and shows a disabled step and 
     [`${panel} > .table-toolbar`, 'max-height', '60%'], [`${panel} > .table-toolbar`, 'overflow', 'auto'],
     ['.package-step[data-off]', 'border-style', 'dashed'],
     [['.package-name', '.package-step[data-off] .package-name'], 'color', 'var(--sd-secondary)'], ['.tree-lines path[data-any]', 'stroke-dasharray', '5 4'],
+    // The longest word of a name counts for the least width of its step, and what stands under the name does not.
+    ['.package-name', 'overflow-wrap', 'break-word'], ['.package-note', 'contain', 'inline-size'],
     ['.package-label', 'pointer-events', 'none'], ['.tree-canvas[data-pannable][data-dragging]', 'cursor', 'grabbing'],
     ['.package-step:focus-visible', 'outline', '2px solid var(--sd-action)']]) {
     await expectStyle(assert, sheet, selector, property, value);
