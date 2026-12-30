@@ -641,6 +641,12 @@ test('the dial of a loop leaves vertical swipes to the page, hides its input fro
   }
 });
 
+test('the hidden words of a link in a row stay in the table, whose own scrolling they would else leave', async () => {
+  const sheet = await loadStylesheet();
+  await expectStyle(assert, sheet, '.cell-link', 'position', 'relative');
+  await expectStyle(assert, sheet, '.row-disclosure > summary', 'position', 'relative');
+});
+
 test('Show errors or Show messages stands at the right end of the details, in room that the figures leave for it', async () => {
   const sheet = await loadStylesheet(), wide = { width: 1366 }, narrow = { width: 1000 };
   for (const [property, value] of [['position', 'absolute'], ['top', '0.9rem'], ['right', '0.8rem']]) {

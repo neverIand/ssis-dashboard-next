@@ -277,6 +277,10 @@ test('the view fills the window, gives it back when it goes, and leaves nothing 
   await run.open(packageText(steps));
   press(run.get('expand'));
   assert.deepEqual([run.get('panel').getAttribute('data-expanded'), run.get('expand').getAttribute('aria-label'), run.dom.get('tree-panel').inert], ['', 'Restore view', true]);
+  // Of an open container its head is brought back on view, as the whole may be larger than the frame.
+  const moved = [], loop = run.find('Loop'); loop.focus();
+  for (const [name, node] of [['whole', loop], ['head', loop.children[0]]]) node.scrollIntoView = () => moved.push(name);
+  press(run.get('expand')); assert.deepEqual(moved, ['head']); press(run.get('expand')); assert.deepEqual(moved, ['head']);
   press(run.get('to-recorded'));
   assert.deepEqual([run.get('panel').getAttribute('data-expanded'), run.dom.get('tree-panel').inert], [null, false]);
   press(run.dom.get('tree-to-file')); assert.equal(run.boxes().length, 5);
@@ -323,6 +327,9 @@ test('a step with a failure at it or in it leads to its errors in the iteration 
   run.events().focus(); run.turn(1);
   assert.deepEqual([leads(run), run.dom.document.activeElement === run.events()], [['Show messages', '\\Package\\Loop[3]\\Load'], true]);
   run.turn(-1); assert.deepEqual(leads(run), ['Show errors', '\\Package\\Loop[2]\\Load']);
+  // The dial is no part of the tree, so the steps right beneath it name the iteration, and follow it.
+  const within = () => ['Loop', 'Load', 'Notify', 'Finish'].map(name => run.find(name).children[0].children[1].children[2].textContent);
+  assert.deepEqual(within(), ['', ', iteration 2', ', iteration 2', '']); run.turn(1); assert.equal(within()[1], ', iteration 3'); run.turn(-1);
   // A step without a row any more takes the button away and gives its focus to the diagram.
   run.refresh([row('', { package_path: '\\Package' })]);
   assert.deepEqual([leads(run), run.dom.document.activeElement === run.get('scroll')], [null, true]);

@@ -8,10 +8,12 @@ from dashboard.timestamps import utc_now
 from dashboard.validation import InvalidInput
 
 
-QUERY_PARAMETERS = ('limit', 'cursor', 'sort', 'direction')
+QUERY_PARAMETERS = ('limit', 'cursor', 'sort', 'direction', 'result', 'q')
 # The page SQL's @order for each wire sort. Names reach 4,000 characters, so a name cursor keeps only the last ID
 # (the SQL reads that row's name); the other orders carry their key.
 ORDERS = {'statistics_id': 0, 'started_at': 1, 'ended_at': 2, 'duration_seconds': 3, 'result': 4, 'name': 5}
+# The results that select rows: a name of the vocabulary, or none for a row without one (running, or never recorded).
+RESULTS = {name: code for code, name in wire.EXECUTABLE_RESULTS.items()} | {'none': None}
 _IDENTITIES = ('statistics_id', 'name')
 _NUMBERS = {'duration_seconds': paging.TICKS, 'result': (-32768, 32767)}
 
@@ -55,6 +57,11 @@ def executable_page(value, values, config):
                      'sort': values.get('sort', 'started_at'), 'direction': values.get('direction', 'asc')}
         if selection['sort'] not in ORDERS or selection['direction'] not in ('asc', 'desc'):
             raise InvalidInput('Unsupported executable order.')
+        result, search = values.get('result'), inputs.search_text(values.get('q'))
+        if result is not None and result not in RESULTS:
+            raise InvalidInput('Unsupported executable result.')
+        # Only a filter that is there belongs to the selection, so cursors from before the filters continue.
+        selection.update({key: value for key, value in (('result', result), ('q', search)) if value is not None})
         selection_digest, scope = cursors.digest(selection), cursors.scope_digest(config)
         state, upper, last, as_of = paging.continuation(values, resource='v1/executables', selection=selection_digest,
                                                         scope=scope, now=now)
@@ -68,7 +75,8 @@ def executable_page(value, values, config):
     if upper is not None:
         rows, anchor_missing = paging.observation_rows(
             query('api-executables-page.sql', (identifier, selection['limit'] + 1, upper, last, last_time, last_number,
-                  last_null, ORDERS[selection['sort']], int(selection['direction'] == 'desc'))),
+                  last_null, ORDERS[selection['sort']], int(selection['direction'] == 'desc'), RESULTS.get(result),
+                  int(result == 'none'), search)),
             limit=selection['limit'], execution_id=value, identity='statistics_id', label='executable',
             flag='anchor_missing')
         if anchor_missing:

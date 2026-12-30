@@ -151,7 +151,9 @@ export function mountPackageFile(root, { metadata, actions }) {
         place?.failedIterations && `${display.count(place.failedIterations)} failed`].filter(Boolean).join(' · ');
     }
     function paintStep(step) {
-      const { node, note, result } = records.get(step), { seen } = recordedFor(step);
+      const { node, within, note, result } = records.get(step), { seen } = recordedFor(step), around = results.get(step.parent);
+      // The dial is no part of the tree, so the steps right beneath it say which iteration they show.
+      text(within, around?.passes.length > 1 ? `, iteration ${around.passes[around.index].name}` : '');
       text(note, call ? noteOf(step) : step.disabled ? 'Disabled' : '');
       if (note.title !== note.textContent) note.title = note.textContent;   // which the step may cut off
       note.hidden = note.textContent === '';
@@ -290,7 +292,8 @@ export function mountPackageFile(root, { metadata, actions }) {
       node.toggleAttribute('data-container', step.container);
       const icon = drawIcon(document, 'tree-icon', ...icons[typeOf(step.type).kind]);
       const words = element('span', 'package-text'), note = element('span', 'package-note'), result = createMark(document);
-      words.append(element('span', 'package-name', step.name), element('span', 'visually-hidden', more), note);
+      const within = element('span', 'visually-hidden');
+      words.append(element('span', 'package-name', step.name), element('span', 'visually-hidden', more), within, note);
       head.append(icon, words, result.node);
       if (step.steps.length) {
         const toggle = element('span', 'package-toggle');
@@ -305,7 +308,7 @@ export function mountPackageFile(root, { metadata, actions }) {
         selected = true;
         setCurrent(step);
       });
-      const record = { node, head, note, result };
+      const record = { node, head, within, note, result };
       records.set(step, record);
       mark(step, false);
       return record;

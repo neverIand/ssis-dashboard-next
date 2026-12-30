@@ -572,7 +572,7 @@ test('called packages are boxes joined to their caller, by a line and for assist
   let rows = [row('1', '\\Main\\Run A\\A', childOf('A')), row('2', '\\Main\\Run B\\B', { ...childOf('B'), result: failure }), row('3', '\\Main')];
   const run = await mount(t, async () => treePage(rows)), { dom } = run, boxes = () => boxesOf(dom), active = () => dom.document.activeElement;
   assert.deepEqual(boxes().map(box => box.getAttribute('aria-label')), ['Package Main', 'Package A.dtsx, called by Run A', 'Package B.dtsx, called by Run B']);
-  const said = label => part(run.find(label), 'visually-hidden')?.textContent;
+  const said = label => [...run.find(label).children].findLast(node => node.className === 'visually-hidden' && node.textContent)?.textContent;
   assert.deepEqual(['Run A', 'Run B', 'A.dtsx'].map(said), ['calls A.dtsx', 'calls B.dtsx', undefined]);
   // The rows are the way in by the keyboard; the frame takes the focus only from a control that goes.
   assert.deepEqual(run.rows().filter(node => node.getAttribute('tabindex') === '0').length, 1);
@@ -841,6 +841,10 @@ test('Expand view fills the window and shuts off the rest of the page until Rest
   await run.refresh(); assert.deepEqual(expanded(), [true, 'Restore view'], 'a refresh keeps it');
   press(); assert.deepEqual([expanded(), inert(), already.inert], [[false, 'Expand view'], 1, true]);
   already.inert = false; run.rows()[0].focus();
+  // Back in the page, the step with the focus is brought on view; nothing moves when the view expands or the focus is elsewhere.
+  const moved = []; for (const node of [run.rows()[0], button]) node.scrollIntoView = options => moved.push([node === button, options.block]);
+  press(); assert.deepEqual(moved, []); press(); assert.deepEqual(moved.splice(0), [[false, 'nearest']]);
+  button.focus(); press(); press(); assert.deepEqual(moved, []); run.rows()[0].focus();
   const escape = () => { const event = new Event('keydown', { cancelable: true }); Object.defineProperty(event, 'key', { value: 'Escape' }); dom.document.dispatchEvent(event); return event.defaultPrevented; };
   assert.equal(escape(), false); press(); assert.deepEqual([escape(), expanded(), inert()], [true, [false, 'Expand view'], 0]);
   press(); dom.window.location.hash = '#children'; dom.window.dispatchEvent(new Event('hashchange')); await settle();
@@ -940,8 +944,8 @@ test('a refresh gives a step a frame once it holds others, and takes it away aga
 const dialIn = (run, label) => {
   const node = run.find(label).parentElement.children.find(child => child.className === 'tree-dial');
   if (!node) return null;
-  const [face, strip, controls, note] = node.children, [back, wheel, on] = controls.children, [, clock, , input] = face.children;
-  return { node, face, strip, wheel, input, note, clock, seek: [back, on], steps: [wheel.children[0], wheel.children[2]],
+  const [face, strip, controls, note, said] = node.children, [back, wheel, on] = controls.children, [, clock, , input] = face.children;
+  return { node, face, strip, wheel, input, note, said, clock, seek: [back, on], steps: [wheel.children[0], wheel.children[2]],
     text: () => wheel.children[1].children.map(child => child.textContent).join(' '), says: () => input.getAttribute('aria-valuetext'),
     turn(number) { input.value = number; input.dispatchEvent(new Event('input')); },
     // `on` is the part of the target that the pointer is on.
@@ -1003,6 +1007,10 @@ test('turning the dial shows another iteration in the same rows, with what was o
   select(run, 'Load'); dial.input.focus();
   dial.turn(1);
   assert.deepEqual([dial.text(), dial.input.value, run.figures('Load')[0]], ['1 of 3', 1, '1 s']);
+  // The dial is no part of the tree, so the steps right beneath it name the iteration, and follow it.
+  const within = () => ['Package', 'Loop', 'Box', 'Load', 'Last'].map(label => run.find(label).children[1].textContent);
+  assert.deepEqual([within(), run.find('Box').children[1].className], [['', '', ', iteration 1', '', ', iteration 1'], 'visually-hidden']);
+  dial.turn(3); assert.equal(within()[2], ', iteration 3'); assert.equal(dial.said.textContent, '', 'the input says it itself'); dial.turn(1);
   assert.deepEqual(['Box', 'Load', 'Last'].map((label, at) => run.find(label) === nodes[at]), [true, true, true]);
   assert.equal(detailsOf(run.dom).Path, '\\Package\\Loop[1]\\Box\\Load', 'the details follow');
   assert.ok(run.dom.document.activeElement === dial.input && dialIn(run, 'Loop').node === dial.node);
@@ -1034,6 +1042,9 @@ test('a long loop has a strip and buttons from failure to failure, around the en
   const dial = dialIn(run, 'Loop'), go = at => { click(dial.seek[at]); return dial.text(); };
   assert.deepEqual([dial.seek.map(node => node.hidden), dial.strip.getAttribute('hidden'), dial.node.getAttribute('data-low')], [[false, false], null, null]);
   assert.deepEqual([dial.text(), go(1), go(1), go(0), go(0)], ['4 of 20', '9 of 20', '4 of 20', '9 of 20', '4 of 20']);
+  // The focus stays on the button, which does not say where it led.
+  assert.deepEqual([dial.said.getAttribute('role'), dial.said.className, dial.said.textContent], ['status', 'visually-hidden', `Iteration ${dial.says()}`]);
+  assert.match(dial.says(), /^4 of 20, .*failure recorded$/);
   run.serve(long(20)); await run.refresh(); assert.deepEqual([dial.seek.map(node => node.hidden), dial.text()], [[true, true], '4 of 20']);
 });
 

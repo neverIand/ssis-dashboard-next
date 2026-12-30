@@ -211,6 +211,7 @@ export function mountTree(root, { metadata, actions }) {
     function createRecord(key) {
       const node = element('div', 'tree-row'), record = { node, row: null };
       record.name = element('span', 'tree-label');
+      record.within = element('span', 'visually-hidden');
       record.toggle = element('span', 'tree-toggle');
       record.holds = element('span');
       record.failures = element('span', 'tree-failures');
@@ -221,7 +222,7 @@ export function mountTree(root, { metadata, actions }) {
       record.detail = element('span', 'cell-detail');
       node.dataset.treeRow = '';
       node.setAttribute('role', 'treeitem');
-      node.append(record.name, record.duration, record.mark.node, record.toggle, record.detail);
+      node.append(record.name, record.within, record.duration, record.mark.node, record.toggle, record.detail);
       // The pointer opens a row by its button; assistive technology may click the row itself, a click without a count.
       record.toggle.addEventListener('click', () => { setOpen(record.row, !record.row.expanded); });
       node.addEventListener('click', event => { if (event.target === node && !event.detail) setOpen(record.row, !record.row.expanded); });
@@ -324,6 +325,8 @@ export function mountTree(root, { metadata, actions }) {
       attribute(node, 'aria-setsize', row.size);
       attribute(node, 'aria-expanded', row.expandable ? row.expanded : null);
       text(record.name, rowName(row));
+      // The dial is no part of the tree, so the steps right beneath it say which iteration they show.
+      text(record.within, row.iteration ? `, iteration ${row.iteration.name}` : '');
       const isHead = row === row.box.rows[0], isPackage = isHead && !row.unplaced;
       if (isPackage && !record.icon) node.append(record.icon = packageIcon());
       else if (!isPackage && record.icon) { record.icon.remove(); record.icon = null; }

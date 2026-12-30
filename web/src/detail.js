@@ -89,7 +89,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
       limit: metadata.limits.default_limit }
     : key === 'tree' ? { sort: 'statistics_id', direction: 'asc', limit: Math.min(200, metadata.limits.max_limit) }
     : { sort: key === 'events' ? 'message_time' : 'started_at', direction: 'asc',
-      limit: metadata.limits.default_limit, ...(key === 'events' ? { kind: 'all', q: null, path: null } : {}) },
+      limit: metadata.limits.default_limit, ...(key === 'events' ? { kind: 'all', q: null, path: null }
+        : key === 'executables' ? { result: null, q: null } : {}) },
     phase: 'idle', page: null, error: null, stale: false, notice: '',
     ...(key === 'tree' ? noCalls : {}) });
   let paths = Object.fromEntries(keys.map(key => [key, emptyPath()]));
@@ -443,7 +444,7 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
     next: () => next(key), previous: () => previous(key), latest: () => latest(key),
     retry: () => retry(key),
     ...(key === 'events' ? { applyEvents: changes => applySection(key, changes) }
-      : key === 'parameters' ? { applyFilter: changes => applySection(key, changes) } : {}),
+      : ['parameters', 'executables'].includes(key) ? { applyFilter: changes => applySection(key, changes) } : {}),
   }]));
   return { load, refresh: load, selectTab,
     section(key) {

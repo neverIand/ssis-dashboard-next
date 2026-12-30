@@ -78,7 +78,7 @@ VALUES (?, ?, ?, CONVERT(datetimeoffset(7), ?), CONVERT(datetimeoffset(7), ?), ?
 SELECT CONVERT(bigint, SCOPE_IDENTITY()) AS statistics_id;
 """, (execution_id, executable_id, path, started, ended, result))[0]['statistics_id']
 
-    def page(self, execution_id, limit, upper, sort, descending, last=None):
+    def page(self, execution_id, limit, upper, sort, descending, last=None, filters=(None, 0, None)):
         """One page; `last` is the previous page's last row, whose key binds as the API binds it."""
         order = ORDERS[sort]
         last_id = last_time = last_number = last_null = None
@@ -97,7 +97,8 @@ SELECT CONVERT(bigint, SCOPE_IDENTITY()) AS statistics_id;
                 value = last['execution_result']
                 last_number, last_null = (None, 1) if value is None else (value, 0)
         rows = self.rows(load_query('api-executables-page.sql'),
-                         (execution_id, limit + 1, upper, last_id, last_time, last_number, last_null, order, int(descending)))
+                         (execution_id, limit + 1, upper, last_id, last_time, last_number, last_null, order, int(descending),
+                          *filters))
         self.assertLessEqual(len(rows), limit + 1)
         self.assertEqual({row['execution_id'] for row in rows}, {execution_id})
         missing = {row['anchor_missing'] for row in rows}
@@ -138,6 +139,51 @@ WHERE s.execution_id = ? AND s.statistics_id <= ? ORDER BY {order_by};""", (exec
     def projected(row):
         return (row['statistics_id'], row['executable_id'], row['name'], row['package_name'], row['package_path'],
                 row['execution_path'], ticks(row['started_at']), ticks(row['ended_at']), row['execution_result'])
+
+    def matching(self, rows, filters):
+        """The projected rows that the filters take; the fixture's text folds case the same way in Python."""
+        result, unrecorded, q = filters
+        return [row for row in rows if (result is None or row[8] == result) and not (unrecorded and row[8] is not None)
+                and (q is None or any(q.lower() in (row[index] or '').lower() for index in (2, 3, 5)))]
+
+    def test_filtered_pages_walk_every_order_both_directions(self):
+        execution_id = self.rows("""
+SELECT TOP (1) execution_id FROM catalog.executions WHERE status IN (3, 4, 6, 7, 9) ORDER BY execution_id DESC;""")[0]['execution_id']
+        stem, base = self.prefix, '2026-12-01T10:00:0'
+        names = [stem + ' Load', stem + ' load ', None, stem + ' 100% [x]', stem + ' Copy']
+        executables = [self.insert_executable(name, f'\\Package\\{i}') for i, name in enumerate(names)]
+        paths = [f'\\Package\\{stem}\\Each[{{}}]\\Task', f'\\Package\\{stem}\\LOAD{{}}', None]
+        for i in range(30):
+            started = None if i % 9 == 0 else f'{base}{i * 7 % 5}.0000000+00:00'
+            ended = None if i % 7 == 0 else f'{base}{i * 7 % 5 + i % 4 - 1 if i * 7 % 5 else 4}.0000001+00:00'
+            path = paths[i % 3]
+            self.insert_statistics(execution_id, executables[i % 5], path and path.format(i), started, ended, (0, 1, None, 3, -5)[i % 5 if i % 2 else 1])
+        upper = self.rows(load_query('api-executables-fence.sql'), (execution_id,))[0]['upper_id']
+        cases = ((1, 0, None), (None, 1, None), (3, 0, None), (None, 0, stem), (None, 0, 'LOAD'), (1, 0, 'each['), (None, 0, '100% [X]'),
+                 (None, 0, '%'), (None, 1, stem.upper()), (2, 0, stem), (None, 0, 'nothing \u5f71'))
+        for sort in ORDERS:
+            for descending in (False, True):
+                everything = self.expected(execution_id, upper, sort, descending)
+                # Every filter in one order, and three of them in all.
+                for filters in cases if (sort, descending) == ('started_at', False) else cases[4:7]:
+                    with self.subTest(sort=sort, descending=descending, filters=filters):
+                        expected, actual, last = self.matching(everything, filters), [], None
+                        for _ in range(len(expected) // 6 + 2):
+                            rows, missing = self.page(execution_id, 6, upper, sort, descending, last, filters)
+                            self.assertFalse(missing)
+                            actual += rows[:6]
+                            if len(rows) <= 6:
+                                break
+                            last = rows[5]
+                        self.assertEqual([self.projected(row) for row in actual], expected)
+        self.assertEqual([bool(self.matching(everything, filters)) for filters in cases], [True] * 9 + [False] * 2)
+        # A name order goes on from a row that matches no longer, but not from one that is gone.
+        first = self.page(execution_id, 1, upper, 'name', False, None, (1, 0, stem))[0][0]
+        self.cursor.execute('UPDATE internal.executable_statistics SET execution_result = 0 WHERE statistics_id = ?;', first['statistics_id'])
+        rows, missing = self.page(execution_id, 1, upper, 'name', False, first, (1, 0, stem))
+        self.assertEqual((bool(rows), missing), (True, False))
+        self.cursor.execute('DELETE internal.executable_statistics WHERE statistics_id = ?;', first['statistics_id'])
+        self.assertEqual(self.page(execution_id, 1, upper, 'name', False, first, (1, 0, stem)), ([], True))
 
     def test_executable_pages_walk_every_order_both_directions_and_report_a_vanished_name_anchor(self):
         executions = self.rows("""

@@ -242,6 +242,8 @@ test('override previews and full values use state hooks for raw text and all mar
     assert.equal(cell.children[0].dataset.valueKind, kind);
     assert.equal(cell.children[1].children[1].dataset.valueKind, kind);
     assert.equal(cell.children[1].children[1].textContent, kind === 'raw' ? item.value : '');
+    assert.equal(cell.children[1].firstChild.textContent, `View value of ID ${item.property_id}`);
+    assert.equal(row.children[0].children[1].firstChild.textContent, `View path of ID ${item.property_id}`);
     const told = cell.children[0].children[1];
     assert.deepEqual(cell.children[0].children.map(node => node.textContent), shown[index]);
     assert.deepEqual([told.className, Boolean(told.hidden), told.getAttribute('aria-hidden')], ['visually-hidden', false, null]);

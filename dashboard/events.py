@@ -11,15 +11,6 @@ QUERY_PARAMETERS = ('limit', 'cursor', 'sort', 'direction', 'kind', 'q', 'path')
 KINDS = tuple(EVENT_QUERIES)
 
 
-def _search(value):
-    if value is None:
-        return None
-    inputs.catalog_name(value, utf16_units=1024)
-    if len(value) > 512:
-        raise InvalidInput('Search text is too long.')
-    return value
-
-
 def _path(value):
     return None if value is None else inputs.catalog_name(value, utf16_units=4000)
 
@@ -77,7 +68,7 @@ def event_page(value, values, config):
         if (selection['sort'] not in ('message_time', 'event_id') or selection['direction'] not in ('asc', 'desc')
                 or selection['kind'] not in KINDS):
             raise InvalidInput('Unsupported event selection.')
-        search, path = _search(selection['q']), _path(selection['path'])
+        search, path = inputs.search_text(selection['q']), _path(selection['path'])
         selection_digest, scope = cursors.digest(selection), cursors.scope_digest(config)
         state, upper, last, as_of = paging.continuation(values, resource='v1/events', selection=selection_digest,
                                                         scope=scope, now=now)

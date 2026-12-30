@@ -60,6 +60,16 @@ def catalog_name(value, *, utf16_units=128):
     return value
 
 
+def search_text(value):
+    """Literal text to look for, at most 512 characters, or None."""
+    if value is None:
+        return None
+    catalog_name(value, utf16_units=1024)
+    if len(value) > 512:
+        raise InvalidInput('Search text is too long.')
+    return value
+
+
 def statuses(value):
     tokens = value.split(',') if isinstance(value, str) else []
     if not tokens or len(tokens) != len(set(tokens)) or any(token not in '123456789' or len(token) != 1 for token in tokens):

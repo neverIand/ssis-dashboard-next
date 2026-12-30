@@ -295,6 +295,8 @@ paths:
       - {$ref: '#/components/parameters/Cursor'}
       - {$ref: '#/components/parameters/ExecutableSort'}
       - {$ref: '#/components/parameters/AscendingDirection'}
+      - {$ref: '#/components/parameters/ExecutableResultFilter'}
+      - {$ref: '#/components/parameters/ExecutableSearch'}
       responses:
         '200':
           description: Successful documented resource; empty visible collections remain successful.
@@ -2280,6 +2282,19 @@ components:
         type: string
         enum: [execution_id, created_at, started_at, ended_at, duration_seconds, status]
         default: execution_id
+    ExecutableResultFilter:
+      name: result
+      in: query
+      required: false
+      description: Only executables with this result; none for those without one, running or never recorded.
+      schema: {type: string, enum: [success, failure, completion, cancelled, none]}
+    ExecutableSearch:
+      name: q
+      in: query
+      required: false
+      description: Literal, case-insensitive text in the executable name, the package name or the execution path,
+        looked for before paging.
+      schema: {type: string, maxLength: 512, minLength: 1, x-sql-max-utf16-units: 1024}
     EventKind:
       name: kind
       in: query

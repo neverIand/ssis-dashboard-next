@@ -81,6 +81,11 @@
             <section class="panel detail-panel observation-section" id="detail-panel-executables" data-detail-tab-panel="executables" role="tabpanel" aria-labelledby="detail-tab-executables" tabindex="0" hidden>
                 <div id="executable-observations" data-executables-panel hidden>
                     <div class="table-toolbar">
+                        <form class="toolbar-filters" data-executables-filters aria-label="Executable filters">
+                            <label>Result<select data-executables-result></select></label>
+                            <label class="event-search"><span class="visually-hidden">Search step names, packages and paths</span><input type="search" data-executables-q placeholder="Search steps…" autocomplete="off" spellcheck="false"></label>
+                            <button type="submit" data-executables-apply>Search</button><button type="button" class="button-quiet" data-executables-reset hidden>Reset</button>
+                        </form>
                         <div class="toolbar-meta"><span class="inline-notice" data-executables-notice role="status"></span><p class="inline-status" data-executables-status role="status"></p><button type="button" class="button-quiet" data-executables-retry hidden>Retry</button></div>
                         {{ pager('executables', 'Executable') }}
                     </div>

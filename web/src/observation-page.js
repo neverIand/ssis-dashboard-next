@@ -10,6 +10,14 @@ export function observationQuery(value, metadata, sorts) {
   return query;
 }
 
+// The text of a search as the API takes it; none is null.
+export function searchText(value, metadata) {
+  const q = value === '' || value === undefined ? null : value, most = metadata.limits.max_search_characters;
+  if (q !== null && (typeof q !== 'string' || q.includes('\0') || q.length > most * 2)) throw new TypeError();
+  observationText(q, most);
+  return q;
+}
+
 export function readObservationMeta({ data, meta }, query, metadata, display, { availability = true } = {}) {
   if (!Array.isArray(data) || data.length > query.limit || !safeRequestId(meta.request_id)
       || meta.limit !== query.limit || meta.sort !== query.sort || meta.direction !== query.direction

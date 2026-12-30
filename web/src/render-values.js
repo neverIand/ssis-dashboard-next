@@ -127,11 +127,12 @@ function mountValueTable(root, { metadata, actions }, resource) {
         full.setAttribute('role', 'region');
         full.setAttribute('aria-label', 'Full value');
         preview.append(shown, told);
-        valueSummary.append(element('span', 'View value', 'visually-hidden'));
+        const whose = parameter ? item.name : `ID ${id}`;
+        valueSummary.append(element('span', `View value of ${whose}`, 'visually-hidden'));
         value.append(valueSummary, full);
         cells[valueColumn].append(preview, value, truncated);
         const details = parameter ? null : element('details', undefined, 'row-disclosure'), summary = parameter ? null : element('summary');
-        summary?.append(element('span', 'View path', 'visually-hidden'));
+        summary?.append(element('span', `View path of ${whose}`, 'visually-hidden'));
         const values = {}, fullPath = parameter ? null : element('p', undefined, 'override-path bounded-detail');
         let noFlags = null;
         if (parameter) {

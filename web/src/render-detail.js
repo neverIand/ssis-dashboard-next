@@ -101,7 +101,8 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       ...(firstError ? [firstErrorLink, firstErrorMessage] : []));
     // The events of one step, from its row in Executables or its details in the Tree tab.
     const events = target => tabView.follow({ tab: 'events', ...target }, { focus: true });
-    const executableView = own(mountObservationTable(root, { metadata, actions: { ...actionsFor('executables'), events } }));
+    const executableView = own(mountObservationTable(root, { metadata, actions: { ...actionsFor('executables'), events,
+      filter: changes => { void loader.section('executables').applyFilter(changes); } } }));
     const treeView = own(mountTreeTab(root, { metadata, actions: { ...actionsFor('tree'), events } }));
     const childView = own(mountObservationTable(root, { metadata, resource: 'children',
       actions: actionsFor('children') }));

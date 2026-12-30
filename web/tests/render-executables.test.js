@@ -27,6 +27,7 @@ test('default observations load once; keyed rows preserve literal paths, expansi
   await settle(); assert.equal(run.calls.length, 2);
   run.click('toggle'); await settle();
   const { dom } = run, row = dom.body.children[0], summary = paths(row).firstChild;
+  assert.match(summary.textContent, /^Paths of <b>Task 影狼<\/b>[^]* in ./);
   assert.equal(dom.body.children.length, 2);
   assert.match(dom.body.textContent, /<b>Task 影狼<\/b>/);
   assert.match(dom.body.textContent, /\(empty\)/);
@@ -71,6 +72,45 @@ test('each step leads to its messages in Events, a failed one to its errors, and
       assert.ok(run.dom.document.activeElement === run.dom.get('events-toggle'));
     }
   }
+});
+
+test('a result applies at once, text with Search, and Reset lifts both; the order and the page size stay', async t => {
+  const about = { ...metadata(), executable_results: [{ code: 0, name: 'success' }, { code: 1, name: 'failure' }] };
+  let logged = 'unknown', broken = false;
+  const run = mount(t, async (resource, { params } = {}) => {
+    if (!resource.endsWith('/executables')) return detailResponse('17');
+    if (broken) throw new ApiError('http', { status: 503 });
+    const { cursor: _cursor, result, q, ...meta } = params;
+    return executablePage(q ? [] : [executable('1', result === 'failure' ? { result: { code: 1, name: 'failure' } } : {})], { ...meta, availability: q ? logged : 'available' });
+  }, about), { dom } = run, get = key => dom.get(`executables-${key}`);
+  const send = async (key, type = 'click') => { get(key).dispatchEvent(new Event(type, { cancelable: true })); await settle(); };
+  const sent = () => { const { result, q, sort } = run.calls.at(-1).params; return [result, q, sort]; };
+  await settle(); run.click('toggle'); await settle();
+  assert.deepEqual(get('result').children.map(option => [option.value, option.textContent]),
+    [['', 'All results'], ['success', 'Success'], ['failure', 'Failure'], ['none', 'No result']]);
+  assert.deepEqual([sent(), get('reset').hidden], [[null, null, 'started_at'], true]);
+  dom.get('executables-header-name').dispatchEvent(new Event('click')); await settle();
+  get('result').value = 'failure'; await send('result', 'change');
+  assert.deepEqual([sent(), get('reset').hidden, dom.body.children[0].children[6].firstChild.textContent], [['failure', null, 'name'], false, 'Failure']);
+  get('q').value = 'Load'; get('q').dispatchEvent(new Event('input')); assert.equal(get('apply').className, 'button-primary');
+  let calls = run.calls.length; await settle(); assert.equal(run.calls.length, calls, 'typing sends nothing');
+  await send('filters', 'submit');
+  assert.deepEqual([sent(), get('apply').className], [['failure', 'Load', 'name'], '']);
+  assert.match(dom.body.textContent, /^No matching executables\. Some may not be recorded\.$/);
+  logged = 'not-recorded'; dom.get('detail-refresh').dispatchEvent(new Event('click')); await settle();
+  assert.match(dom.body.textContent, /Logging was disabled/); assert.deepEqual(sent(), ['failure', 'Load', 'name']);
+  // The same text again sends nothing, unless its read failed.
+  calls = run.calls.length; await send('filters', 'submit'); assert.equal(run.calls.length, calls);
+  broken = true; dom.get('detail-refresh').dispatchEvent(new Event('click')); await settle();
+  broken = false; get('q').value = 'x'.repeat(513); await send('filters', 'submit');
+  assert.match(get('notice').textContent, /at most 512 characters/);
+  get('q').value = 'Load'; get('reset').focus(); await send('reset');
+  assert.deepEqual([sent(), get('q').value, get('result').value, get('reset').hidden], [[null, null, 'name'], '', '', true]);
+  assert.ok(dom.document.activeElement === get('result'));
+  // Another tab and back: the filter is still there.
+  get('result').value = 'none'; await send('result', 'change'); dom.get('children-toggle').dispatchEvent(new Event('click')); await settle();
+  run.click('toggle'); await settle(); assert.deepEqual([sent(), get('result').value], [['none', null, 'name'], 'none']);
+  get('q').value = 'typed'; run.screen.dispose(); assert.equal(get('q').value, '');
 });
 
 test('empty availability is explicit and invalid page size sends no request', async t => {

@@ -1,6 +1,6 @@
 import { eventMessage, eventQuery } from './events.js';
 import { clippedText } from './observation-page.js';
-import { showReset } from './filter-picker.js';
+import { mountSearchForm } from './search-form.js';
 import { coverageNote, mountSectionTable } from './section-table.js';
 import { requireNodes } from './mount-parts.js';
 
@@ -29,7 +29,7 @@ export function mountEvents(root, { metadata, actions }) {
     sorts: [{ key: 'message_time', header: true }]
   }, view => {
     const { get, controls, rows, display, element, text, listen, notice, status } = view;
-    const { kind, q, apply, reset, all } = controls;
+    const { kind, all } = controls;
     const window = root.ownerDocument.defaultView;
     const clipboard = window.navigator?.clipboard;
     const copyStatus = get('copy-status');
@@ -52,22 +52,13 @@ export function mountEvents(root, { metadata, actions }) {
       copyStatus.textContent = ok ? 'Message copied.' : 'Message not copied.';
       copyTimer = window.setTimeout(resetCopy, 2000);
     }
-    const form = get('filters');
     const step = get('step'), path = get('path');
-    requireNodes('events filter', copyStatus, form, step, path);
-    let applied = null, link;
+    requireNodes('events filter', copyStatus, step, path);
     const literal = (value) => value === null ? '—' : value === '' ? '(empty)' : String(value);
     const label = (value) => value === 'all' ? 'All events' : value.charAt(0).toUpperCase() + value.slice(1).replaceAll('-', ' ');
-    kind.replaceChildren(...metadata.event_kinds.map((value) => {
-      const option = element('option', label(value));
-      option.value = value;
-      return option;
-    }));
-    q.value = '';
-    kind.value = 'all';
-    const showDraft = () => {
-      apply.className = q.value !== (applied?.q ?? '') ? 'button-primary' : '';
-    };
+    const search = mountSearchForm(view, { key: 'kind', choices: metadata.event_kinds.map(value => [value, label(value)]), enabled,
+      query: value => eventQuery(value, metadata), apply: actions.apply, clear: { path: null },
+      refusal: `Enter a supported category and valid search text of at most ${metadata.limits.max_search_characters} characters.` });
     const fields = [
       ['event_id', 'Event ID'],
       ['message_type', 'Message type'],
@@ -93,17 +84,18 @@ export function mountEvents(root, { metadata, actions }) {
         full.setAttribute('role', 'region');
         full.setAttribute('aria-label', 'Event message');
         const truncated = element('p', undefined, 'cell-detail');
-        messageSummary.append(element('span', 'View message', 'visually-hidden'));
+        messageSummary.append(element('span', `View message of event ${item.event_id}`, 'visually-hidden'));
         message.append(messageSummary, full);
         const copy = clipboard?.writeText ? element('button', 'Copy', 'copy-message') : null;
         cells[2].append(preview, message, truncated);
         if (copy) {
           copy.type = 'button';
+          copy.setAttribute('aria-label', `Copy message of event ${item.event_id}`);   // the status says what came of it
           copy.addEventListener('click', () => { void copyMessage(row); });
           cells[2].append(copy);
         }
         const details = element('details', undefined, 'row-disclosure'), summary = element('summary');
-        summary.append(element('span', 'Details', 'visually-hidden'));
+        summary.append(element('span', `Details of event ${item.event_id}`, 'visually-hidden'));
         const list = element('dl', undefined, 'observation-paths bounded-detail'), values = {};
         list.tabIndex = 0;
         list.setAttribute('role', 'region');
@@ -159,33 +151,6 @@ export function mountEvents(root, { metadata, actions }) {
       for (const [key] of fields) text(row.values[key], literal(item[key]));
       return row;
     }
-    listen(q, 'input', showDraft);
-    listen(form, 'submit', (event) => {
-      event.preventDefault();
-      if (!view.state || !view.state.open || !enabled) return;
-      try {
-        const query = eventQuery({ ...view.state.query, q: q.value }, metadata);
-        // The same text again, an empty field without a search included, changes nothing, unless its read failed.
-        if (query.q === view.state.query.q && view.state.error === null) notice.textContent = view.state.notice;
-        else actions.apply(query);
-      } catch {
-        notice.textContent = `Enter a supported category and valid search text of at most ${
-          metadata.limits.max_search_characters} characters.`;
-      }
-    });
-    listen(kind, 'change', () => {
-      if (!view.state?.open || !enabled) return;
-      try {
-        actions.apply(eventQuery({ ...view.state.query, kind: kind.value }, metadata));
-      } catch {
-        kind.value = view.state.query.kind;
-      }
-    });
-    listen(reset, 'click', () => {
-      kind.value = 'all';
-      q.value = '';
-      actions.apply({ kind: 'all', q: null, path: null });
-    });
     // The step chosen in Executables or the tree. Its button goes with it, so the focus moves on to the category.
     listen(all, 'click', () => {
       if (!view.state?.open || !enabled) return;
@@ -194,7 +159,7 @@ export function mountEvents(root, { metadata, actions }) {
     });
     return {
       paintRow,
-      disabled: [kind, q, apply, reset, all],
+      disabled: [...search.disabled, all],
       loading: 'Loading events…',
       notLoaded: 'No events loaded.',
       previousPage: 'Previous event page shown.',
@@ -203,20 +168,16 @@ export function mountEvents(root, { metadata, actions }) {
         : page.meta.availability === 'not-recorded' ? 'No events recorded. Logging was disabled.'
           : page.meta.availability === 'unknown' ? 'No matching events. Some may not be recorded.' : 'No matching events.',
       filters(state) {
-        kind.value = state.query.kind;
-        if (!applied || applied.q !== state.query.q || state.link !== link) q.value = state.query.q ?? '';
-        applied = state.query;
-        link = state.link;
-        showReset(reset, kind, applied.kind !== 'all' || applied.q !== null || applied.path !== null);
-        step.hidden = applied.path === null;
-        text(path, applied.path ?? '');
-        showDraft();
+        search.render(state);
+        step.hidden = state.query.path === null;
+        text(path, state.query.path ?? '');
       },
       pageInfo: (page, state) => `Page ${display.count(state.pageNumber)} · ${display.quantity(page.data.length, 'event')}`,
       notes: page => [page.meta.has_unidentified_events && 'Some matching events have no event ID and are not listed',
         coverageNote(page)].filter(Boolean),
       clearStatus() {
-        status.textContent = notice.textContent = q.value = status.title = path.textContent = '';
+        status.textContent = notice.textContent = status.title = path.textContent = '';
+        search.clear();
         step.hidden = true;
       },
       beforeDispose() {
@@ -224,9 +185,7 @@ export function mountEvents(root, { metadata, actions }) {
         resetCopy();
         copyStatus.textContent = '';
       },
-      dispose() {
-        applied = null;
-      }
+      dispose: search.dispose
     };
   });
 }

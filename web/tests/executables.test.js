@@ -228,8 +228,22 @@ test('every executable order is a valid query in both directions and has its hea
     ['started_at', 'statistics_id', 'name', 'ended_at', 'duration_seconds', 'result']);
   assert.ok(executableSorts.every(item => item.header));
   for (const { key } of executableSorts) for (const direction of ['asc', 'desc']) {
-    assert.deepEqual(executableQuery({ sort: key, direction, limit: 7 }, metadata()), { sort: key, direction, limit: 7 });
+    assert.deepEqual(executableQuery({ sort: key, direction, limit: 7 }, metadata()), { sort: key, direction, limit: 7, result: null, q: null });
   }
+});
+
+test('the filters take a known result or none and text that the API accepts, and every row must have the result', () => {
+  for (const [changes, expected] of [[{ result: 'success', q: ' % ' }, ['success', ' % ']], [{ result: 'none', q: '' }, ['none', null]], [{ q: '😀'.repeat(512) }, [null, '😀'.repeat(512)]]]) {
+    const { result, q } = executableQuery({ ...query, ...changes }, metadata());
+    assert.deepEqual([result, q], expected);
+  }
+  for (const changes of [{ result: 'failure' }, { result: 'unknown' }, { result: '' }, { result: 0 }, { q: 'x'.repeat(513) }, { q: 'x\0' }, { q: '\ud800' }, { q: 1 }]) {
+    assert.throws(() => executableQuery({ ...query, ...changes }, metadata()), JSON.stringify(changes).slice(0, 20));
+  }
+  const success = executable('1', { result: { code: 0, name: 'success' } }), open = executable('2');
+  const read = (result, ...rows) => readExecutablePage(executablePage(rows), '17', { ...query, result, q: null }, metadata(), display);
+  assert.ok(read('success', success) && read('none', open) && read(null, success, open));
+  for (const rows of [['success', open], ['none', success]]) assert.throws(() => read(...rows), error => error.kind === 'invalid_response');
 });
 
 test('the reader checks each order: values, missing values last, and ties by ID in the direction', () => {
@@ -339,15 +353,15 @@ test('a new order from page two starts page one, continues in that order, and an
   await section().order({ limit: 1 }); await section().next();
   assert.equal(run.state.executables.pageNumber, 2); assert.equal(run.state.executables.page.data[0].statistics_id, '2');
   await section().order({ sort: 'name', direction: 'desc' });
-  assert.deepEqual(run.calls.at(-1).params, { sort: 'name', direction: 'desc', limit: 1 });
+  assert.deepEqual(run.calls.at(-1).params, { sort: 'name', direction: 'desc', limit: 1, result: null, q: null });
   assert.equal(run.state.executables.pageNumber, 1); assert.equal(run.state.executables.page.data[0].statistics_id, '2');
   await section().next();
-  assert.deepEqual(run.calls.at(-1).params, { sort: 'name', direction: 'desc', limit: 1, cursor: 'name:desc:1' });
+  assert.deepEqual(run.calls.at(-1).params, { sort: 'name', direction: 'desc', limit: 1, result: null, q: null, cursor: 'name:desc:1' });
   assert.equal(run.state.executables.pageNumber, 2); assert.equal(run.state.executables.page.data[0].statistics_id, '1');
   expire = true; const start = run.calls.length; await run.owner.refresh();
   const reads = run.calls.slice(start).filter(call => call.resource.endsWith('/executables')).map(call => call.params);
-  assert.deepEqual(reads, [{ sort: 'name', direction: 'desc', limit: 1, cursor: 'name:desc:1' }, { sort: 'name', direction: 'desc', limit: 1 }]);
+  assert.deepEqual(reads, [{ sort: 'name', direction: 'desc', limit: 1, result: null, q: null, cursor: 'name:desc:1' }, { sort: 'name', direction: 'desc', limit: 1, result: null, q: null }]);
   assert.equal(run.state.executables.pageNumber, 1); assert.equal(run.state.executables.page.data[0].statistics_id, '2');
   assert.match(run.state.executables.notice, /expired or is no longer valid\. Reset to page one\./);
-  assert.deepEqual(run.state.executables.query, { sort: 'name', direction: 'desc', limit: 1 });
+  assert.deepEqual(run.state.executables.query, { sort: 'name', direction: 'desc', limit: 1, result: null, q: null });
 });
