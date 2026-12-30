@@ -2,7 +2,7 @@
 
 Development server only, loopback peers only, off by default (LIVE_UPDATES_ENABLED). A stream holds a
 thread but never a database connection: it waits on the detector's condition and picks one frame per
-read by the frame table of the stream design (docs/ARCHITECTURE.md, Live updates).
+read by the order that the contract states (docs/API_CONTRACT.md, Change stream).
 StreamingRequestHandler, which runserver.py passes to app.run, owns an accepted stream's write path.
 """
 
@@ -118,7 +118,7 @@ def changes_data(events, names_ids):
 
 
 def frames(detector, header_cursor, *, deadline, heartbeat, names_ids, clock=time.monotonic, reader_state=None):
-    """Yield (outcome, bytes) pairs by the P5.2 frame table until `deadline` (a `clock` time);
+    """Yield (outcome, bytes) pairs in the contract's order until `deadline` (a `clock` time);
     outcome is None while the stream continues.
 
     With `reader_state` (the development server's check: 'open', 'eof' or 'gone'), waits last at most
@@ -384,7 +384,7 @@ def _linger_zero(sock):
 
 
 class StreamingRequestHandler(WSGIRequestHandler):
-    """Development-server handler that owns the teardown of an accepted change stream (docs/ARCHITECTURE.md, development-server write path).
+    """Development-server handler that owns the teardown of an accepted change stream (docs/API_CONTRACT.md, Slow readers and the end of a stream).
 
     After a complete stream (its terminal chunk written) the reader gets until CLOSE_WAIT_SECONDS, and never past
     RECLAIM_SECONDS after the stream ended, to close its end, as EventSource does once the terminal chunk arrives.

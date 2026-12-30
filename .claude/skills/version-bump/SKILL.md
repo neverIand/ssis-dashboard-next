@@ -57,7 +57,7 @@ The README shows four pictures in `docs/images/`: `overview-light.png`, `overvie
   - a script, console or browser error occurs before all tabs are closed.
 
   The pictures are written only when all pass. `--cancel-after MS` simulates Ctrl+C, to test cancellation.
-- **Look at all four images** (Read them) before copying them. Check that the header shows the version, the Overview and the Tree tab are the current design, and nothing real appears: no host, catalog, user or path from this machine or the office. Then copy them over `docs/images/`.
+- **Look at all four images** (Read them) before copying them. Check that the header shows the version, the Overview and the Tree tab are the current design, and nothing real appears: no host, catalog, user or path from this machine or the real environment. Then copy them over `docs/images/`.
 - If the data functions of the Overview or the Tree tab, or the screenshot frame, changed in a way the preview no longer covers, fix `preview.py` first and say so in the record.
 
 ## 3. Check

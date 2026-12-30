@@ -672,7 +672,7 @@ class _Attached:
 
 
 class WritePathTests(unittest.TestCase):
-    """The development-server write path (docs/ARCHITECTURE.md): StreamingRequestHandler, its writer and its reader."""
+    """The development-server write path (docs/API_CONTRACT.md, Change stream): StreamingRequestHandler, its writer and its reader."""
 
     def writer(self, steps, *, idle=0.0):
         clock = Clock()

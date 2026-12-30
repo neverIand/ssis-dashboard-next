@@ -466,8 +466,8 @@ export function createDetailLoader({ api, executionId, metadata, publish, timeou
       return load();
     },
     setVisible: loop.setVisible,
-    // A frame from the change stream asks for a refresh when it may concern this execution (docs/ARCHITECTURE.md,
-    // client). An ended execution is not eligible, so a frame starts nothing for it.
+    // A frame from the change stream asks for a refresh when it may concern this execution (docs/API_CONTRACT.md,
+    // Change stream). An ended execution is not eligible, so a frame starts nothing for it.
     request(frame) {
       if (frame.type === 'resync' || frame.ids === null || frame.ids.includes(state.executionId)) loop.request(frame);
     },
