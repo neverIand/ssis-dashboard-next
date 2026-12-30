@@ -332,7 +332,9 @@ main {
   }
   & > nav > a { padding: 0.4rem 0.6rem; border-radius: var(--sd-radius-small); }
   & > nav > a:hover { background: var(--sd-subtle); }
-  & .open-execution { max-width: calc(100% - 1.2rem); margin: 0.4rem 0.6rem; }
+  /* Where larger text leaves too little room beside the button, the button takes a row of its own. */
+  & .open-execution { flex-wrap: wrap; justify-content: end; max-width: calc(100% - 1.2rem); margin: 0.4rem 0.6rem; }
+  & .open-execution > input { flex-basis: 7rem; }
   & .header-tools {
     flex-direction: column; align-items: flex-start; gap: 0.5rem; margin: 0.2rem 0 0; padding: 0.6rem 0.6rem 0.2rem;
     border-top: 1px solid var(--sd-border);

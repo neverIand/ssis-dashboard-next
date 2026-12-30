@@ -327,6 +327,9 @@ test('on a wide screen the field for an execution ID stands in the middle, whate
   await expectStyle(assert, sheet, '.open-execution:has(> input:focus-visible)', 'outline', '2px solid var(--sd-action)');
   const listed = ['.open-execution', '.header-content[data-menu="open"]:not([data-measure]) .open-execution'];
   await expectStyle(assert, sheet, listed, 'margin-left', '0.6rem'); await expectStyle(assert, sheet, listed, 'max-width', 'calc(100% - 1.2rem)');
+  // In the menu the button goes below the input where larger text would cut the words of the field.
+  await expectStyle(assert, sheet, listed, 'flex-wrap', 'wrap');
+  await expectStyle(assert, sheet, listed.map(node => `${node} > input`), 'flex-basis', '7rem');
 });
 
 test('the CSS of the header menu drops open links below Menu, hides closed ones and measures two ways', async () => {
