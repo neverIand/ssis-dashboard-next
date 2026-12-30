@@ -9,11 +9,11 @@ export default defineConfig({
   publicDir: false,
   appType: 'mpa',
   plugins: [{
-    // The two views of the Tree tab bring their stylesheet: the browser has it before the view is mounted, and the import
+    // The views of the Tree tab bring their stylesheet: the browser has it before the view is mounted, and the import
     // in tree-tab.js fails with it. It is added here, as Node, which runs the tests on these modules, imports no CSS.
     name: 'tree-styles',
     transform(code, id) {
-      return /\/src\/render-(?:tree|package-file)\.js$/.test(id) ? { code: `${code}\nimport './tree.css';\n`, map: null } : null;
+      return /\/src\/render-(?:tree|step-timeline|package-file)\.js$/.test(id) ? { code: `${code}\nimport './tree.css';\n`, map: null } : null;
     },
   }, {
     name: 'packaged-static-files',

@@ -52,7 +52,7 @@ Native shells send a strict Content Security Policy: everything from the same or
 
 Each native page's initial load, in deterministic gzip-9 bytes, must stay within **64 KiB (65,536 bytes)**, and each lazy chunk may add at most **32 KiB (32,768 bytes)**. The total and the source size are reported, not enforced (the user, 26 November and 1 December 2026). `python -m unittest tests.test_frontend_assets` checks the ceilings after a build.
 
-There is one entry per page with shared chunks and one shared stylesheet. The two views of the Tree tab are the lazy chunks, with a stylesheet of their own. The hashed files of the previous build must stay available across a deploy.
+There is one entry per page with shared chunks and one shared stylesheet. The views of the Tree tab are the lazy chunks, with a stylesheet of their own. The hashed files of the previous build must stay available across a deploy.
 
 ### Screens and state
 
@@ -72,12 +72,13 @@ Pause belongs to the entry in the browser's history. Moving between entries of t
 
 ### Execution tree and package file
 
-The Tree tab has two views, and neither guesses:
+The Tree tab has three views, and none guesses:
 
 - **Recorded** builds the tree in the browser from the executables that SSISDB recorded, placed by the exact segments of their path. A step or package without a row of its own shows no time or result. It reads at most 2,000 rows and publishes only a complete read. Package starts add what was called but has no executables yet; they are recording states, not results.
+- **Timeline** puts the same tree on a time axis and reads nothing more. SSISDB records a step only when it has ended, so the timeline of a running execution holds what has finished, and a time without a step is marked only for an ended execution whose rows are all loaded.
 - **Package file** draws a `.dtsx` file that the user opens. It is read in the browser and never sent or stored. Steps stand where the designer placed them; the lines are routed anew, since the file's own fit only its own layout. An unsupported format or an invalid structure is refused with a reason; steps without a position are arranged, and what is left out is reported. Results of the execution are matched by file name and path; a step without a match says so, and a match does not prove that this version of the file ran.
 
-Both views share the frame, the dial for loops and the way to a step's messages.
+The views share the frame and the way to a step's messages; Recorded and Package file also share the dial for loops.
 
 ## Live updates
 

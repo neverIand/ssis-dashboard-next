@@ -1,11 +1,11 @@
 import { drawIcon, mountFrame } from './diagram-frame.js';
-import { createDisplay, errorLabel, warningSign } from './display.js';
-import { mountStepEventsButton } from './step-events.js';
+import { createDisplay, errorLabel } from './display.js';
 import { mountDial } from './iteration-dial.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { mountParts } from './mount-parts.js';
+import { mountRecordedDetails } from './recorded-details.js';
+import { emptyRecording, showRecordedStatus } from './recorded-status.js';
 import { createMark, resultKey, resultText } from './result-mark.js';
-import { statusText } from './ui.js';
 import { buildTree, choose, diagram, leafKey, leastDial, recorded, stateKey } from './tree.js';
 
 const pageRows = 10;
@@ -139,38 +139,12 @@ export function mountTree(root, { metadata, actions }) {
       afterPress(() => describe((selected && records.get(current)?.row) || null));
     }
     // The selected row in full.
-    const fields = Object.fromEntries(['Step', 'Result', 'Started', 'Ended', 'Duration', 'ID', 'Path'].map(label => {
-      const group = element('div'), term = element('dt'), value = element('dd');
-      term.textContent = label;
-      group.append(term, value);
-      return [label, { group, term, value }];
-    }));
-    const badge = element('span', 'result-badge'), list = element('dl');
-    fields.Path.group.className = 'tree-path';
-    list.append(...Object.values(fields).map(field => field.group));
-    const outcome = element('span'), events = own(mountStepEventsButton(document, { metadata,
+    const about = own(mountRecordedDetails(document, { details, metadata, display,
       open(chosen) { fill(false); actions.events(chosen); }, leave: () => scroll.focus({ preventScroll: true }) }));
-    fields.Result.value.append(outcome);
-    details.replaceChildren(list, events.node);
-    own(() => details.replaceChildren());
     function describe(row) {
-      const seen = row?.observation ?? null, start = seen !== null && tree.isStart(seen), dash = row ? '—' : '';
-      text(fields.Step.value, row ? row.unplaced || row.leaf ? rowName(row) : fullName(row) : '');
-      if (seen === null) text(outcome, dash);
-      else {
-        badge.dataset.result = resultKey(tree, seen);
-        text(badge, resultText(tree, seen));
-        outcome.replaceChildren(badge);
-      }
-      for (const [label, key] of [['Started', 'started_at'], ['Ended', 'ended_at']]) {
-        text(fields[label].value, seen === null ? dash : display.tableTimestamp(seen[key], execution.started_at));
-      }
-      text(fields.Duration.value, seen === null ? dash : display.duration(seen.duration_seconds));
-      text(fields.ID.term, start ? 'Event ID' : 'Statistics ID');
-      text(fields.ID.value, seen === null ? dash : start ? seen.observation_id : seen.statistics_id);
-      text(fields.Path.value, row ? (seen === null ? row.node?.key : seen.execution_path) ?? '—' : '');
-      const step = row?.node, failed = row?.leaf ? resultKey(tree, seen) === '1' : step?.failed;
-      events.show(step ? step.key : null, failed);
+      const seen = row?.observation ?? null, step = row?.node ?? null;
+      about.show(row && { name: row.unplaced || row.leaf ? rowName(row) : fullName(row), seen, path: step?.key ?? null,
+        failed: row.leaf ? resultKey(tree, seen) === '1' : step?.failed }, tree, execution);
       showDetails(row && records.get(row.key).node, row?.key);
     }
     describe(null);
@@ -608,7 +582,7 @@ export function mountTree(root, { metadata, actions }) {
           if (again) draw(); else markPannable();
         });
       });
-      for (const node of [scroll, root, list]) observer.observe(node);
+      for (const node of [scroll, root, about.list]) observer.observe(node);
       own(() => { observer.disconnect(); if (frame !== null) window.cancelAnimationFrame(frame); });
     }
     function dropDial(key) {
@@ -641,11 +615,6 @@ export function mountTree(root, { metadata, actions }) {
       scroll.removeAttribute('data-pannable');
       if (focused && execution !== null) toggle.focus({ preventScroll: true });
     }
-    const emptyMessage = () => page.meta.availability === 'not-recorded'
-      ? 'No executables recorded. Logging was disabled.'
-      : `No executables. Some may not be recorded.${metadata.capabilities.events
-        ? ' The Events tab may show why.' : ''}`;
-
     // Offered once a failed iteration is loaded, and until it is off again.
     const offerFailed = () => hide(failedOnly, !tree?.failedIterations && !before);
     listen(retry, 'click', () => { if (!busy) actions.retry(); });
@@ -688,7 +657,6 @@ export function mountTree(root, { metadata, actions }) {
         const callsError = hidden || busy ? null : state.callsError, nextCalls = hidden ? null : state.calls;
         hide(retry, !error && !callsError && !(busy && !retry.hidden && !hidden));
         scroll.setAttribute('aria-busy', String(!hidden && busy));
-        notice.textContent = hidden ? '' : state.notice;
         reserveSpace(!hidden && state.phase === 'loading' && next === null, page !== null);
         // Times are shorter on the day the execution started, so another start repaints the same rows.
         const changed = next !== page || nextCalls !== calls || nextExecution?.started_at !== execution?.started_at;
@@ -711,27 +679,11 @@ export function mountTree(root, { metadata, actions }) {
             if (before) openWays();
             paint();
           }
-        } else clearDiagram(hidden ? '' : page ? emptyMessage() : problem || 'Loading the tree…', !page && problem !== '');
+        } else clearDiagram(hidden ? '' : page ? emptyRecording(page, metadata) : problem || 'Loading the tree…', !page && problem !== '');
         offerFailed();
         if (!tree) hide(collapse, true);
         hide(expand, !tree);
-        const info = page?.data.length ? count(page.data.length, 'row', 'rows') : '';
-        text(partial, page?.meta.has_more
-          ? `Partial data: only the first ${count(page.data.length, 'executable', 'executables')} are loaded.` : '');
-        partial.hidden = !page?.meta.has_more;
-        // The page starts with those without a confirmed end, so only a page full of them can leave some out.
-        const more = calls?.meta.has_more && `More package starts are recorded${calls.data.at(-1).state === 'incomplete'
-          ? ', perhaps some without a confirmed end' : ''}`;
-        const notes = [info, calls?.meta.has_unidentified_starts && 'Some package starts have no event ID and are not shown',
-          callsError && `Package starts unavailable${calls ? '. Previous ones shown' : ''}`, more].filter(Boolean).join(' · ');
-        // Without a page the diagram says that the read runs or failed.
-        if (hidden) statusText(status, '');
-        else if (!page) statusText(status, '', problem || 'Loading the tree…');
-        else statusText(status, error ? `${warningSign} Request failed. Previous tree shown. ${notes}` : notes);
-        const observed = page && `First page observed ${display.timestamp(page.meta.generated_at)}`;
-        status.title = hidden ? '' : [observed, problem || errorLabel(callsError)].filter(Boolean).join(' · ');
-        if (!hidden && (error || callsError || calls?.meta.has_unidentified_starts)) status.dataset.whole = '';
-        else delete status.dataset.whole;
+        showRecordedStatus({ notice, partial, status }, display, { hidden, busy, state, page, calls, view: 'tree' });
         fit();
       },
       dispose() {

@@ -123,7 +123,7 @@ test('the shared stylesheet stands without that of the Tree tab, which repeats n
   const [base, tree] = await Promise.all([stylesheet(sharedStyles), stylesheet(treeStyles)]);
   const named = sheet => [...new Set(sheet.rules.flatMap(rule => rule.selectors.map(item => item.text)))];
   assert.deepEqual(named(base).filter(text => /\.(tree|dial|package)-(?!cell|call-name)/.test(text)).sort(), ['.tree-canvas', '.tree-diagram']);
-  assert.deepEqual(named(tree).filter(text => !/tree|dial|package|file-/.test(text)), [':root']);
+  assert.deepEqual(named(tree).filter(text => !/tree|dial|package|file-|\.time-/.test(text)), [':root']);
 });
 
 test('wide content cap, auto-fit summary strip, shared status tokens and lighter dense values', async () => {
@@ -682,7 +682,14 @@ test('the diagram fills the window in the expanded view, and its results differ 
 });
 
 test('the package file view fills the window too, and shows a disabled step and an any-of line by more than colour', async () => {
-  const sheet = await loadStylesheet(), panel = ':is([data-tree-panel], [data-file-panel])[data-expanded]';
+  const sheet = await loadStylesheet(), panel = '[data-file-panel][data-expanded]';
+  // A package start without an end has a bar without a right end.
+  await expectStyle(assert, sheet, '.time-bar[data-open][data-group]::after', 'display', 'none');
+  // The timeline fills the window by the same rules.
+  for (const [part, property, value] of [['', 'position', 'fixed'], [' > .table-toolbar', 'flex', 'none'], [' > .tree-canvas', 'flex', '1']]) {
+    await expectStyle(assert, sheet, `[data-time-panel][data-expanded]${part}`, property, value);
+  }
+  await expectStyle(assert, sheet, ':root:has([data-time-panel][data-expanded])', 'overflow', 'hidden');
   for (const [selector, property, value] of [[panel, 'position', 'fixed'], ['.package-step', 'position', 'absolute'],
     [`${panel} > .table-toolbar`, 'max-height', '60%'], [`${panel} > .table-toolbar`, 'overflow', 'auto'],
     ['.package-step[data-off]', 'border-style', 'dashed'],
