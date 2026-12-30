@@ -226,6 +226,7 @@ body > header {
 
 .header-content {
   --sd-header-inline: clamp(1.6rem, 2vw, 2.4rem);
+  --sd-open-execution-width: 14rem;
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem 1.6rem;
   min-height: 3.2rem; padding: 0.4rem var(--sd-header-inline);
 }
@@ -254,10 +255,16 @@ body > header {
   font-size: var(--sd-font-s);
 }
 .theme-choice { width: auto; max-width: 6.5rem; font-size: var(--sd-font-xs); }
+/* One field with its button inside, at the right end: the form has the border, so the text ends where the button begins. */
 .open-execution {
-  display: flex; align-items: center; gap: 0.4rem; font-size: var(--sd-font-xs);
-  & > input { width: 8rem; }
-  & > :is(input, button) { font-size: inherit; }
+  display: flex; align-items: stretch; gap: 3px; width: var(--sd-open-execution-width); min-height: var(--sd-control-height); padding: 2px;
+  border: 1px solid var(--sd-field-border); border-radius: var(--sd-radius-small); background: var(--sd-surface); font-size: var(--sd-font-xs);
+  & > :is(input, button) { min-height: 0; border: 0; font-size: inherit; }
+  & > input { flex: 1; min-width: 0; outline: 0; }
+  & > button { flex: none; padding: 0 0.7rem; background: var(--sd-subtle); }
+  & > button:hover:enabled { background: var(--sd-border); }
+  & > button:focus-visible { outline-offset: -2px; }
+  &:has(> input:focus-visible) { outline: 2px solid var(--sd-action); outline-offset: 3px; }
 }
 
 main {
@@ -301,12 +308,13 @@ main {
    ui.js still sees text size changes. The measure modes lay them out on one
    row (row) and across the header's content box (space), whether or not they are shown. */
 .menu-button { margin-inline-start: auto; }
-/* On a wide screen the field for an execution ID stands in the middle of the page: the tools at the right take the half
+/* On a wide screen the field for an execution ID is wider and stands in the middle of the page: the tools at the right take the half
    beside it, whatever they hold, so it does not move when the server label arrives. Tools that need more push it left. */
 @media (width > 66.6667rem) {
+  .header-content { --sd-open-execution-width: clamp(16rem, 35vw - 9rem, 26rem); }
   .header-content:not([data-menu], [data-measure]) {
     & .open-execution { margin-inline-start: auto; }
-    & .header-tools { margin-inline-start: 0; min-width: calc(min(100vw, 120rem) / 2 - var(--sd-header-inline) - 6.95rem); }
+    & .header-tools { margin-inline-start: 0; min-width: calc((min(100vw, 120rem) - var(--sd-open-execution-width)) / 2 - var(--sd-header-inline) - 0.8rem); }
   }
 }
 .header-content { position: relative; }
@@ -324,7 +332,7 @@ main {
   }
   & > nav > a { padding: 0.4rem 0.6rem; border-radius: var(--sd-radius-small); }
   & > nav > a:hover { background: var(--sd-subtle); }
-  & .open-execution { padding: 0.4rem 0.6rem; }
+  & .open-execution { max-width: calc(100% - 1.2rem); margin: 0.4rem 0.6rem; }
   & .header-tools {
     flex-direction: column; align-items: flex-start; gap: 0.5rem; margin: 0.2rem 0 0; padding: 0.6rem 0.6rem 0.2rem;
     border-top: 1px solid var(--sd-border);

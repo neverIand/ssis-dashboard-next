@@ -310,14 +310,23 @@ test('a header without a Menu button or navigation mounts nothing', () => {
 });
 
 test('on a wide screen the field for an execution ID stands in the middle, whatever the tools hold; not in the menu or its measure', async () => {
-  const sheet = await loadStylesheet(), wide = { width: 1100 }, row = '.header-content:not([data-menu], [data-measure])';
+  const sheet = await loadStylesheet(), wide = { width: 1100 }, own = '--sd-open-execution-width', row = '.header-content:not([data-menu], [data-measure])';
   const field = ['.open-execution', `${row} .open-execution`], tools = ['.header-tools', `${row} .header-tools`];
   await expectStyle(assert, sheet, field, 'margin-inline-start', 'auto', wide);
   await expectStyle(assert, sheet, tools, 'margin-inline-start', '0', wide);
-  await expectStyle(assert, sheet, tools, 'min-width', 'calc(min(100vw, 120rem) / 2 - var(--sd-header-inline) - 6.95rem)', wide);
+  await expectStyle(assert, sheet, tools, 'min-width', 'calc((min(100vw, 120rem) - var(--sd-open-execution-width)) / 2 - var(--sd-header-inline) - 0.8rem)', wide);
   await expectStyle(assert, sheet, tools, 'min-width', '0', { width: 1066 });
-  // 6.95rem: half of the field (8rem), its gap and its button, and the gap to the tools.
-  await expectStyle(assert, sheet, '.open-execution > input', 'width', '8rem');
+  // 0.8rem is the gap between the two.
+  for (const property of ['row-gap', 'column-gap']) await expectStyle(assert, sheet, '.header-content nav', property, '0.8rem', wide);
+  await expectStyle(assert, sheet, '.header-content', own, 'clamp(16rem, 35vw - 9rem, 26rem)', wide);
+  await expectStyle(assert, sheet, '.header-content', own, '14rem', { width: 1066 });
+  // The form is the field to the eye: it has the border and the focus of the input, and the button the room it needs.
+  await expectStyle(assert, sheet, '.open-execution', 'width', `var(${own})`);
+  for (const [node, property, value] of [['', 'display', 'flex'], ['', 'border-color', 'var(--sd-field-border)'], [' > button', 'flex', 'none'],
+    [' > input', 'flex', '1'], [' > input', 'min-width', '0'], ['', 'min-height', 'var(--sd-control-height)']]) await expectStyle(assert, sheet, `.open-execution${node}`, property, value);
+  await expectStyle(assert, sheet, '.open-execution:has(> input:focus-visible)', 'outline', '2px solid var(--sd-action)');
+  const listed = ['.open-execution', '.header-content[data-menu="open"]:not([data-measure]) .open-execution'];
+  await expectStyle(assert, sheet, listed, 'margin-left', '0.6rem'); await expectStyle(assert, sheet, listed, 'max-width', 'calc(100% - 1.2rem)');
 });
 
 test('the CSS of the header menu drops open links below Menu, hides closed ones and measures two ways', async () => {

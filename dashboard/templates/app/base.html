@@ -27,7 +27,7 @@
                 <a href="{{ url_for('frontend.history') }}">History</a>
                 {% block navigation %}<a href="{{ url_for('packages') }}" aria-label="Legacy dashboard">Legacy</a>{% endblock %}
                 <form class="open-execution" data-open-execution="{{ app_config.app_base }}executions/" aria-label="Open an execution">
-                    <input type="text" inputmode="numeric" enterkeyhint="go" aria-label="Execution ID" placeholder="Execution ID" autocomplete="off" spellcheck="false">
+                    <input type="text" inputmode="numeric" enterkeyhint="go" aria-label="Open execution by ID" placeholder="Open execution by ID" autocomplete="off" spellcheck="false">
                     <button type="submit" disabled>Open</button>
                 </form>
                 <div class="header-tools">
