@@ -1,7 +1,7 @@
 import { transient } from './api.js';
 import { drawIcon, mountFrame } from './diagram-frame.js';
 import { createDisplay, warningSign } from './display.js';
-import { mountErrorsButton } from './errors-button.js';
+import { mountStepEventsButton } from './step-events.js';
 import { mountDial } from './iteration-dial.js';
 import { mountParts } from './mount-parts.js';
 import { PackageFileError, readPackageFile } from './package-file.js';
@@ -102,11 +102,11 @@ export function mountPackageFile(root, { metadata, actions }) {
     }));
     fields.Path.group.className = 'tree-path';
     const list = element('dl', 'package-fields'), badge = element('span', 'result-badge');
-    const outcome = element('span'), errors = own(mountErrorsButton(document, { metadata,
-      open(path) { frame.fill(false); actions.errors(path); }, leave: () => scroll.focus({ preventScroll: true }) }));
+    const outcome = element('span'), events = own(mountStepEventsButton(document, { metadata,
+      open(chosen) { frame.fill(false); actions.events(chosen); }, leave: () => scroll.focus({ preventScroll: true }) }));
     fields.Result.value.append(outcome);
     list.append(...Object.values(fields).map(({ group }) => group));
-    details.replaceChildren(list, errors.node);
+    details.replaceChildren(list, events.node);
     own(() => details.replaceChildren());
 
     const typeText = ({ type, disabled, off }) =>
@@ -134,8 +134,9 @@ export function mountPackageFile(root, { metadata, actions }) {
       text(fields.Ended.value, seen ? display.tableTimestamp(seen.ended_at, data.execution.started_at) : dash);
       text(fields.Duration.value, seen ? display.duration(seen.duration_seconds) : dash);
       text(fields.Path.value, step ? seen?.execution_path ?? step.path : '');
-      const place = results.get(step)?.place;
-      errors.show(place && failedIn(tree, call, place) ? place.key : null);
+      // Messages only for a step with a row that is certain to be its own, as other packages may use the same path.
+      const place = results.get(step)?.place, failed = place && failedIn(tree, call, place);
+      events.show(failed || results.get(step)?.rows?.length ? place.key : null, failed);
       frame.showDetails(step && headOf(step), step);
     }
     // Nothing for a step, in all of the recorded rows or in the part of them that was read.
@@ -150,7 +151,9 @@ export function mountPackageFile(root, { metadata, actions }) {
         place?.failedIterations && `${display.count(place.failedIterations)} failed`].filter(Boolean).join(' · ');
     }
     function paintStep(step) {
-      const { node, note, result } = records.get(step), { seen } = recordedFor(step);
+      const { node, within, note, result } = records.get(step), { seen } = recordedFor(step), around = results.get(step.parent);
+      // The dial is no part of the tree, so the steps right beneath it say which iteration they show.
+      text(within, around?.passes.length > 1 ? `, iteration ${around.passes[around.index].name}` : '');
       text(note, call ? noteOf(step) : step.disabled ? 'Disabled' : '');
       if (note.title !== note.textContent) note.title = note.textContent;   // which the step may cut off
       note.hidden = note.textContent === '';
@@ -289,7 +292,8 @@ export function mountPackageFile(root, { metadata, actions }) {
       node.toggleAttribute('data-container', step.container);
       const icon = drawIcon(document, 'tree-icon', ...icons[typeOf(step.type).kind]);
       const words = element('span', 'package-text'), note = element('span', 'package-note'), result = createMark(document);
-      words.append(element('span', 'package-name', step.name), element('span', 'visually-hidden', more), note);
+      const within = element('span', 'visually-hidden');
+      words.append(element('span', 'package-name', step.name), element('span', 'visually-hidden', more), within, note);
       head.append(icon, words, result.node);
       if (step.steps.length) {
         const toggle = element('span', 'package-toggle');
@@ -304,7 +308,7 @@ export function mountPackageFile(root, { metadata, actions }) {
         selected = true;
         setCurrent(step);
       });
-      const record = { node, head, note, result };
+      const record = { node, head, within, note, result };
       records.set(step, record);
       mark(step, false);
       return record;

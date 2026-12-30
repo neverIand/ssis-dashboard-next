@@ -60,6 +60,12 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
         outside = null;
       }
       fit();
+      // The frame gets smaller, and the page is where it was: the step with the focus may stand outside of either. Of an
+      // open container in a package file its head counts, as elsewhere.
+      const focused = document.activeElement, first = focused?.children[0];
+      if (!value && scroll.contains(focused)) {
+        (first?.className === 'package-head' ? first : focused).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
     }
     own(() => fill(false));
     // Something to drag: the diagram is larger than its region.

@@ -1,8 +1,9 @@
 SET NOCOUNT ON;
 DECLARE @execution_id bigint = ?, @take int = ?, @upper bigint = ?, @last bigint = ?,
         @last_time datetimeoffset(7) = CONVERT(datetimeoffset(7), ?), @last_number bigint = ?, @last_null bit = ?,
-        @order tinyint = ?, @descending bit = ?;
+        @order tinyint = ?, @descending bit = ?, @result smallint = ?, @unrecorded bit = ?, @q nvarchar(2050) = ?;
 -- @order: 0 statistics ID, 1 start, 2 end, 3 duration, 4 result, 5 executable name.
+-- @result: one result code; @unrecorded: only rows without a result; @q: text in the name, the package or the path.
 
 IF NOT EXISTS (SELECT 1 FROM catalog.executions WHERE execution_id = @execution_id)
 BEGIN
@@ -22,7 +23,77 @@ DECLARE @last_rank int, @anchor_missing bit = 0;
 -- Fixed orders keep ID range seeks usable in cached plans; every other order reads the execution's rows once and
 -- keeps the page's rows in a top-N sort. Missing keys sort last in either direction; the ID breaks ties in the
 -- order's direction.
-IF @order = 0
+IF @result IS NOT NULL OR @unrecorded = 1 OR @q IS NOT NULL
+BEGIN
+    -- A filter reads the execution's rows once in any order, so one statement for each direction serves them all, with
+    -- the order's key as a time or a number. The names are ranked for the order by name alone, as below. Text compares as the
+    -- search of the events does: literal, without regard to case.
+    -- RECOMPILE costs about 0.1 s for each page and leaves only the order and the filters asked for in the plan: at
+    -- 20,000 rows a text by ID took 3 s in place of 7.5 s for a reader with permission on single operations.
+    DECLARE @needle nvarchar(2050) = LOWER(@q COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2;
+    DECLARE @named TABLE (executable_id bigint NOT NULL PRIMARY KEY, name nvarchar(4000) NULL, name_rank int NULL, found bit NOT NULL);
+    IF @q IS NOT NULL OR @order = 5
+        INSERT @named (executable_id, name, found)
+        SELECT e.executable_id, e.executable_name,
+               CASE WHEN CHARINDEX(@needle, LOWER(e.executable_name COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2) > 0
+                      OR CHARINDEX(@needle, LOWER(e.package_name COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2) > 0
+                    THEN 1 ELSE 0 END
+        FROM catalog.executables AS e
+        WHERE e.execution_id = @execution_id;
+    IF @order = 5
+        UPDATE r SET name_rank = r.place
+        FROM (SELECT name_rank, DENSE_RANK() OVER (ORDER BY name) AS place FROM @named WHERE name IS NOT NULL) AS r;
+    IF @order = 0 SELECT @last_number = 0, @last_null = 0;
+    ELSE IF @order = 5 AND @last IS NOT NULL
+    BEGIN
+        -- As below: the row that a name order continues from gives its rank, whether or not it still matches.
+        SELECT @last_number = n.name_rank
+        FROM catalog.executable_statistics AS s
+        LEFT JOIN @named AS n ON n.executable_id = s.executable_id
+        WHERE s.execution_id = @execution_id AND s.statistics_id = @last AND s.statistics_id <= @upper;
+        IF @@ROWCOUNT = 0 SET @anchor_missing = 1;
+        SET @last_null = CASE WHEN @last_number IS NULL THEN 1 ELSE 0 END;
+    END;
+    IF @anchor_missing = 0 AND @descending = 0
+        INSERT @executable_page (statistics_id, executable_id, start_time, end_time, execution_result, name)
+        SELECT TOP (@take) s.statistics_id, s.executable_id, s.start_time, s.end_time, s.execution_result, n.name
+        FROM catalog.executable_statistics AS s
+        LEFT JOIN @named AS n ON n.executable_id = s.executable_id
+        CROSS APPLY (SELECT CASE @order WHEN 1 THEN s.start_time WHEN 2 THEN s.end_time END AS time,
+                            CASE @order WHEN 0 THEN 0 WHEN 4 THEN s.execution_result WHEN 5 THEN n.name_rank
+                                WHEN 3 THEN CASE WHEN s.end_time >= s.start_time
+                                    THEN DATEDIFF_BIG(second, s.start_time, s.end_time) * CONVERT(bigint, 10000000)
+                                         + (DATEPART(nanosecond, s.end_time) - DATEPART(nanosecond, s.start_time)) / 100 END END AS number) AS k
+        CROSS APPLY (SELECT CASE WHEN k.time IS NULL AND k.number IS NULL THEN 1 ELSE 0 END AS missing) AS m
+        WHERE s.execution_id = @execution_id AND s.statistics_id <= @upper
+          AND (@result IS NULL OR s.execution_result = @result) AND (@unrecorded = 0 OR s.execution_result IS NULL)
+          AND (@q IS NULL OR n.found = 1 OR CHARINDEX(@needle,
+              LOWER(s.execution_path COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2) > 0)
+          AND (@last IS NULL OR (@last_null = 0 AND (m.missing = 1 OR k.time > @last_time OR k.number > @last_number))
+               OR (((@last_null = 1 AND m.missing = 1) OR k.time = @last_time OR k.number = @last_number) AND s.statistics_id > @last))
+        ORDER BY m.missing ASC, k.time ASC, k.number ASC, s.statistics_id ASC
+        OPTION (RECOMPILE);
+    ELSE IF @anchor_missing = 0
+        INSERT @executable_page (statistics_id, executable_id, start_time, end_time, execution_result, name)
+        SELECT TOP (@take) s.statistics_id, s.executable_id, s.start_time, s.end_time, s.execution_result, n.name
+        FROM catalog.executable_statistics AS s
+        LEFT JOIN @named AS n ON n.executable_id = s.executable_id
+        CROSS APPLY (SELECT CASE @order WHEN 1 THEN s.start_time WHEN 2 THEN s.end_time END AS time,
+                            CASE @order WHEN 0 THEN 0 WHEN 4 THEN s.execution_result WHEN 5 THEN n.name_rank
+                                WHEN 3 THEN CASE WHEN s.end_time >= s.start_time
+                                    THEN DATEDIFF_BIG(second, s.start_time, s.end_time) * CONVERT(bigint, 10000000)
+                                         + (DATEPART(nanosecond, s.end_time) - DATEPART(nanosecond, s.start_time)) / 100 END END AS number) AS k
+        CROSS APPLY (SELECT CASE WHEN k.time IS NULL AND k.number IS NULL THEN 1 ELSE 0 END AS missing) AS m
+        WHERE s.execution_id = @execution_id AND s.statistics_id <= @upper
+          AND (@result IS NULL OR s.execution_result = @result) AND (@unrecorded = 0 OR s.execution_result IS NULL)
+          AND (@q IS NULL OR n.found = 1 OR CHARINDEX(@needle,
+              LOWER(s.execution_path COLLATE Latin1_General_100_CI_AS_SC) COLLATE Latin1_General_100_BIN2) > 0)
+          AND (@last IS NULL OR (@last_null = 0 AND (m.missing = 1 OR k.time < @last_time OR k.number < @last_number))
+               OR (((@last_null = 1 AND m.missing = 1) OR k.time = @last_time OR k.number = @last_number) AND s.statistics_id < @last))
+        ORDER BY m.missing ASC, k.time DESC, k.number DESC, s.statistics_id DESC
+        OPTION (RECOMPILE);
+END
+ELSE IF @order = 0
 BEGIN
     IF @descending = 0
         INSERT @executable_page (statistics_id, executable_id, start_time, end_time, execution_result)

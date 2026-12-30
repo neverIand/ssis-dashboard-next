@@ -1,7 +1,9 @@
 import { formatCode, formatId } from './display.js';
 import { childSorts } from './children.js';
-import { executableSorts } from './executables.js';
+import { executableQuery, executableSorts } from './executables.js';
 import { coverageNote, mountSectionTable } from './section-table.js';
+import { mountSearchForm } from './search-form.js';
+import { stepEvents } from './step-events.js';
 
 // A recorded step's result. A missing one means the step is still running only while the execution runs and the step has
 // started without an end; otherwise no result was recorded (the logging level, or an end that was never seen).
@@ -31,18 +33,28 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
   const child = resource === 'children', singular = child ? 'package call' : 'executable';
   const idKey = child ? 'observation_id' : 'statistics_id';
   const columns = child ? { count: 5, name: 0, started_at: 1, ended_at: 2, duration: 3, state: 4 }
-    : { count: 6, name: 1, started_at: 2, ended_at: 3, duration: 4, state: 5 };
+    : { count: 7, name: 1, started_at: 2, ended_at: 3, duration: 4, events: 5, state: 6 };
+  // Without the right to events the column that leads to them is not there.
+  const events = !child && metadata.capabilities.events;
+  if (!child) for (const node of root.querySelectorAll('[data-executables-events]')) node.hidden = !events;
   const mounted = mountSectionTable(root, { metadata, actions }, {
     resource,
-    columns: columns.count,
+    columns: columns.count - (child || events ? 0 : 1),
     identity: idKey,
     pagingBusy: true,
     focusMode: 'moved',
-    controlNames: ['toggle', 'retry', 'limit', 'previous', 'next', 'latest', 'scroll'],
+    controlNames: ['toggle', 'retry', 'limit', 'previous', 'next', 'latest', 'scroll',
+      ...child ? [] : ['result', 'q', 'apply', 'reset']],
     sorts: child ? childSorts : executableSorts
   }, view => {
     const { rows, display, element, text } = view;
     const literal = (value) => value === null ? '—' : value === '' ? '(empty)' : value;
+    const search = child ? null : mountSearchForm(view, { key: 'result', apply: actions.filter,
+      query: value => executableQuery(value, metadata),
+      choices: [[null, 'All results'], ...metadata.executable_results.map(item => [item.name, formatCode(item)]),
+        ['none', 'No result']],
+      refusal: `Enter valid search text of at most ${metadata.limits.max_search_characters} characters.` });
+    let filtered = false;
     const paintResult = record => resultBadge(root.ownerDocument, record.cells[columns.state].firstChild, record.item, running);
     repaintResults = () => { if (!child) for (const record of rows.values()) if (record.item) paintResult(record); };
     function paintRow(item, record, executionStart) {
@@ -59,7 +71,8 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
         cells[columns.name].className = 'observation-name';
         cells[columns.name].append(name);
         const paths = element('details', undefined, 'row-disclosure'), summary = element('summary');
-        summary.append(element('span', child ? 'Details' : 'Paths', 'visually-hidden'));
+        const label = element('span', undefined, 'visually-hidden');
+        summary.append(label);
         const pathFields = element('dl', undefined, 'observation-paths bounded-detail');
         pathFields.tabIndex = 0;
         pathFields.setAttribute('role', 'region');
@@ -76,12 +89,23 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
         else cells[1].append(paths, packageName);
         const times = { started_at: cells[columns.started_at], ended_at: cells[columns.ended_at] };
         cells[columns.state].append(element('span', undefined, child ? '' : 'result-badge'));
+        // The messages of the step in Events, or its errors if it failed.
+        const messages = child ? null : element('button', undefined, 'cell-link'), kind = element('span');
+        const whose = element('span', undefined, 'visually-hidden');
+        if (messages) {
+          messages.type = 'button';
+          messages.append(kind, whose);
+          messages.addEventListener('click', () => actions.events(record.leads));
+          cells[columns.events].hidden = !events;
+          cells[columns.events].append(messages);
+        }
         row.append(...cells);
         record = {
           node: row,
           cells,
           times,
           name,
+          label,
           packageName,
           id,
           source,
@@ -91,12 +115,17 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
           callPath,
           packagePath,
           executionPath,
+          messages,
+          kind,
+          whose,
+          leads: null,
           item: null
         };
         rows.set(item[idKey], record);
       }
       text(record.name, literal(child ? item.package_name : item.name));
       if (child) {
+        text(record.label, `Details of ${record.name.textContent}, event ${formatId(item.observation_id)}`);
         // A readable path projection, not a reconstructed package graph. Keep the raw path below.
         const path = item.execution_path.startsWith('\\') ? item.execution_path.slice(1) : item.execution_path;
         text(record.callPath, path.replaceAll('\\', ' › '));
@@ -113,6 +142,12 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
         text(record.packageName, [parent && `in ${parent}`, other && `package ${other}`].filter(Boolean).join(' · '));
         text(record.packageField, literal(item.package_name));
         text(record.executableId, formatId(item.executable_id));
+        record.leads = stepEvents(metadata, item.execution_path, item.result?.code === 1);
+        record.messages.hidden = record.leads === null;
+        text(record.kind, record.leads?.kind === 'errors' ? 'Errors' : 'Messages');
+        const whose = ` of ${record.name.textContent}${parent && ` in ${parent}`}, ID ${formatId(item.statistics_id)}`;
+        text(record.label, `Paths${whose}`);
+        text(record.whose, whose);
       }
       text(record.packagePath, literal(item.package_path));
       text(record.executionPath, literal(item.execution_path));
@@ -136,12 +171,19 @@ export function mountObservationTable(root, { metadata, actions, resource = 'exe
     }
     return {
       paintRow,
+      ...search && {
+        disabled: search.disabled,
+        filters(state) { search.render(state); filtered = state.query.result !== null || state.query.q !== null; },
+        clear: search.clear,
+        dispose: search.dispose,
+      },
       loading: `Loading ${singular}s…`,
       notLoaded: `No ${singular}s loaded.`,
       previousPage: `Previous ${singular} page shown.`,
       emptyMessage: (page, number) => number > 1 ? `No ${singular}s remain on this page. Use Previous or First page.`
         : child && page.meta.has_unidentified_starts ? 'Package calls were recorded, but none has an event ID, so none can be listed.'
         : page.meta.availability === 'not-recorded' ? `No ${singular}s recorded. Logging was disabled.`
+          : filtered ? `No matching ${singular}s.${page.meta.availability === 'unknown' ? ' Some may not be recorded.' : ''}`
           : page.meta.availability === 'unknown' ? `No ${singular}s. Some may not be recorded.`
             : `No ${singular}s.`,
       pageInfo: (page, state) => `Page ${display.count(state.pageNumber)} · `

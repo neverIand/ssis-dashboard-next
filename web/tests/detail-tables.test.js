@@ -317,7 +317,7 @@ test('observation Started/Ended cells never wrap and get room for a full cross-d
       '[data-children-table] col:nth-child(2)', '[data-children-table] col:nth-child(3)']) {
       await expectStyle(assert, sheet, column, 'width', '12.5rem', { width });
     }
-    for (const [table, minimum] of [['executables', '62rem'], ['children', '56rem']]) {
+    for (const [table, minimum] of [['executables', '68.5rem'], ['children', '56rem']]) {
       await expectStyle(assert, sheet, `[data-${table}-table]`, 'min-width', minimum, { width });
     }
   }

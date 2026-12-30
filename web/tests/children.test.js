@@ -175,7 +175,7 @@ test('keyed child rendering updates incomplete pairs without result links, retai
   const row = dom.childBody.firstChild, paths = row.children[0].children[1], summary = paths.firstChild;
   assert.equal(dom.childBody.children.length, 2); assert.match(row.textContent, /End unconfirmed/);
   assert.equal(row.children.length, 5);
-  assert.equal(row.children[0].firstChild.textContent, 'Child.dtsx');
+  assert.equal(row.children[0].firstChild.textContent, 'Child.dtsx'); assert.equal(summary.textContent, 'Details of Child.dtsx, event 1');
   assert.equal(row.children[0].children[2].textContent, 'Parent › Run[1] ');
   assert.equal(paths.children[1].children.at(-1).textContent, '\\Parent\\Run[1] ');
   assert.match(paths.textContent, /<b>Child 影狼<\/b>\r\nLine/);

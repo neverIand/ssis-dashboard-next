@@ -641,16 +641,22 @@ test('the dial of a loop leaves vertical swipes to the page, hides its input fro
   }
 });
 
-test('Show errors stands at the right end of the details, in room that the figures leave for it', async () => {
+test('the hidden words of a link in a row stay in the table, whose own scrolling they would else leave', async () => {
+  const sheet = await loadStylesheet();
+  await expectStyle(assert, sheet, '.cell-link', 'position', 'relative');
+  await expectStyle(assert, sheet, '.row-disclosure > summary', 'position', 'relative');
+});
+
+test('Show errors or Show messages stands at the right end of the details, in room that the figures leave for it', async () => {
   const sheet = await loadStylesheet(), wide = { width: 1366 }, narrow = { width: 1000 };
   for (const [property, value] of [['position', 'absolute'], ['top', '0.9rem'], ['right', '0.8rem']]) {
-    await expectStyle(assert, sheet, '.tree-errors', property, value);
+    await expectStyle(assert, sheet, '.tree-events', property, value);
   }
   await expectStyle(assert, sheet, '.tree-details', 'position', 'relative');
   // Wide, always, so that no column moves between two steps; narrow, only beside the name and only with the button.
   await expectStyle(assert, sheet, '.tree-details > dl', 'margin-inline-end', '7rem', wide);
   await expectStyle(assert, sheet, '.tree-details > dl', 'margin-inline-end', '0', narrow);
-  await expectStyle(assert, sheet, '.tree-details:has(> .tree-errors:not([hidden])) > dl > :first-child', 'padding-inline-end', '7rem', narrow);
+  await expectStyle(assert, sheet, '.tree-details:has(> .tree-events:not([hidden])) > dl > :first-child', 'padding-inline-end', '7rem', narrow);
 });
 
 test('the diagram fills the window in the expanded view, and its results differ in more than colour', async () => {

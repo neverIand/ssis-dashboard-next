@@ -1,6 +1,6 @@
 import { badResponse } from './api.js';
 import { formatId } from './display.js';
-import { observationOrder, observationQuery, readObservationMeta, observationText as text } from './observation-page.js';
+import { observationOrder, observationQuery, readObservationMeta, observationText as text, searchText } from './observation-page.js';
 import { timestampTicks } from './selection.js';
 
 // The executable orders, declared once: the query check and the header buttons. Started first, the
@@ -19,7 +19,12 @@ function durationTicks(row) {
   return ticks < 0n ? null : ticks;
 }
 
-export const executableQuery = (value, metadata) => observationQuery(value, metadata, sortKeys);
+// A result by its name, `none` for steps without one, and text in the name, the package or the path; null for all.
+export function executableQuery(value, metadata) {
+  const query = observationQuery(value, metadata, sortKeys), result = value.result ?? null, q = searchText(value.q, metadata);
+  if (result !== null && result !== 'none' && !metadata.executable_results.some(item => item.name === result)) throw new TypeError();
+  return { ...query, result, q };
+}
 
 export function readExecutablePage(response, executionId, query, metadata, display) {
   try {
@@ -48,6 +53,7 @@ export function readExecutablePage(response, executionId, query, metadata, displ
       text(row.package_path, 16384);
       text(row.execution_path, 16384);
       display.duration(row.duration_seconds);
+      if (query.result && query.result !== (row.result?.name ?? 'none')) throw new TypeError();
       if (row.result !== null) {
         const result = row.result;
         const known = metadata.executable_results.find(item => item.code === result.code);

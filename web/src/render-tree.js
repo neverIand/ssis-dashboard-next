@@ -1,6 +1,6 @@
 import { drawIcon, mountFrame } from './diagram-frame.js';
 import { createDisplay, errorLabel, warningSign } from './display.js';
-import { mountErrorsButton } from './errors-button.js';
+import { mountStepEventsButton } from './step-events.js';
 import { mountDial } from './iteration-dial.js';
 import { reserveLoadingSpace } from './loading-space.js';
 import { mountParts } from './mount-parts.js';
@@ -148,10 +148,10 @@ export function mountTree(root, { metadata, actions }) {
     const badge = element('span', 'result-badge'), list = element('dl');
     fields.Path.group.className = 'tree-path';
     list.append(...Object.values(fields).map(field => field.group));
-    const outcome = element('span'), errors = own(mountErrorsButton(document, { metadata,
-      open(path) { fill(false); actions.errors(path); }, leave: () => scroll.focus({ preventScroll: true }) }));
+    const outcome = element('span'), events = own(mountStepEventsButton(document, { metadata,
+      open(chosen) { fill(false); actions.events(chosen); }, leave: () => scroll.focus({ preventScroll: true }) }));
     fields.Result.value.append(outcome);
-    details.replaceChildren(list, errors.node);
+    details.replaceChildren(list, events.node);
     own(() => details.replaceChildren());
     function describe(row) {
       const seen = row?.observation ?? null, start = seen !== null && tree.isStart(seen), dash = row ? '—' : '';
@@ -170,7 +170,7 @@ export function mountTree(root, { metadata, actions }) {
       text(fields.ID.value, seen === null ? dash : start ? seen.observation_id : seen.statistics_id);
       text(fields.Path.value, row ? (seen === null ? row.node?.key : seen.execution_path) ?? '—' : '');
       const step = row?.node, failed = row?.leaf ? resultKey(tree, seen) === '1' : step?.failed;
-      errors.show(step && failed ? step.key : null);
+      events.show(step ? step.key : null, failed);
       showDetails(row && records.get(row.key).node, row?.key);
     }
     describe(null);
@@ -211,6 +211,7 @@ export function mountTree(root, { metadata, actions }) {
     function createRecord(key) {
       const node = element('div', 'tree-row'), record = { node, row: null };
       record.name = element('span', 'tree-label');
+      record.within = element('span', 'visually-hidden');
       record.toggle = element('span', 'tree-toggle');
       record.holds = element('span');
       record.failures = element('span', 'tree-failures');
@@ -221,7 +222,7 @@ export function mountTree(root, { metadata, actions }) {
       record.detail = element('span', 'cell-detail');
       node.dataset.treeRow = '';
       node.setAttribute('role', 'treeitem');
-      node.append(record.name, record.duration, record.mark.node, record.toggle, record.detail);
+      node.append(record.name, record.within, record.duration, record.mark.node, record.toggle, record.detail);
       // The pointer opens a row by its button; assistive technology may click the row itself, a click without a count.
       record.toggle.addEventListener('click', () => { setOpen(record.row, !record.row.expanded); });
       node.addEventListener('click', event => { if (event.target === node && !event.detail) setOpen(record.row, !record.row.expanded); });
@@ -324,6 +325,8 @@ export function mountTree(root, { metadata, actions }) {
       attribute(node, 'aria-setsize', row.size);
       attribute(node, 'aria-expanded', row.expandable ? row.expanded : null);
       text(record.name, rowName(row));
+      // The dial is no part of the tree, so the steps right beneath it say which iteration they show.
+      text(record.within, row.iteration ? `, iteration ${row.iteration.name}` : '');
       const isHead = row === row.box.rows[0], isPackage = isHead && !row.unplaced;
       if (isPackage && !record.icon) node.append(record.icon = packageIcon());
       else if (!isPackage && record.icon) { record.icon.remove(); record.icon = null; }

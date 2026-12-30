@@ -36,9 +36,9 @@ def observation(identifier=1, **changes):
 class ExecutableTests(SortedSectionTests, unittest.TestCase):
     route, schema = 'executables', 'ExecutablesResponse'
     id_field, time_field = 'statistics_id', 'started_at'
-    default_parameters = (42,51,251,None,None,None,None,1,0)
+    default_parameters = (42,51,251,None,None,None,None,1,0,None,0,None)
     other_resources = ('v1/executions','v1/folders','v1/children')
-    invalid_extra = {'q':'private-canary'}
+    invalid_extra = {'result':'Failure'}
     malformed = ({'statistics_id':True},{'executable_id':0},{'execution_id':43},{'execution_result':True},
                         {'execution_result':32768},{'name':'x'*4001},{'name':'😀'*2001},{'package_name':''},
                         {'package_path':'x'*16385},{'execution_path':'😀'*16385},{'name':'\ud800'},{'page_empty':2})
@@ -61,10 +61,13 @@ class ExecutableTests(SortedSectionTests, unittest.TestCase):
         source = [r for r in self.rows if r['execution_id']==identifier]
         if resource=='api-executables-fence.sql':
             return {'upper_id':max((r['statistics_id'] for r in source),default=None)}
-        _,take,upper,last,last_time,last_number,last_null,order,descending = parameters
+        _,take,upper,last,last_time,last_number,last_null,order,descending,result,unrecorded,q = parameters
         self.sql_orders.append((order,descending,last,last_time,last_number,last_null))
         fenced = [r for r in source if r['statistics_id']<=upper]
-        candidates,pair = self.sorted_rows(fenced,order,descending)
+        wanted = [r for r in fenced if (result is None or r['execution_result']==result)
+                  and not (unrecorded and r['execution_result'] is not None)
+                  and (q is None or any(q.casefold() in (r[k] or '').casefold() for k in ('name','package_name','execution_path')))]
+        candidates,pair = self.sorted_rows(wanted,order,descending)
         missing = 0
         if last is not None:
             if order==5:
@@ -78,6 +81,30 @@ class ExecutableTests(SortedSectionTests, unittest.TestCase):
             candidates = [] if missing else [r for r in candidates if compare_keys(pair(r),boundary,descending)>0]
         rows = [{**r,'anchor_missing':missing} for r in deepcopy(candidates[:take])]
         return rows or [{'execution_id':identifier,'statistics_id':None,'page_empty':1,'anchor_missing':missing}]
+
+    def test_filters_select_by_result_and_text_and_belong_to_the_cursor(self):
+        self.rows = [observation(1,execution_result=1),observation(2,execution_result=None,name='Load 東京'),
+                     observation(3,execution_result=1,execution_path='\\Main\\LOAD[2]',name=None),observation(4,package_name='load.dtsx')]
+        def ids(**values):
+            return [r['statistics_id'] for r in self.page({'sort':'statistics_id',**values})['data']]
+        self.assertEqual(ids(),['1','2','3','4'])
+        for values,expected in (({'result':'failure'},['1','3']),({'result':'none'},['2']),({'result':'success'},['4']),
+                                ({'result':'cancelled'},[]),({'q':'load'},['2','3','4']),({'q':'load','result':'failure'},['3'])):
+            self.assertEqual(ids(**values),expected)
+        for result,sent in (('success',(0,0)),('completion',(2,0)),('none',(None,1))):
+            self.page({'result':result,'q':' % '})
+            self.assertEqual(self.query.call_args.args[1][-3:],(*sent,' % '))
+        first = {'sort':'statistics_id','result':'failure','q':'t','limit':'1'}
+        follow = {**first,'cursor':self.page(first)['meta']['next_cursor']}
+        self.assertEqual([r['statistics_id'] for r in self.page(follow)['data']],['3'])
+        for changes in ({'result':'none'},{'q':'T'}):
+            self.invalid_cursor({**follow,**changes})
+        del follow['q']
+        self.invalid_cursor(follow)
+        self.query.reset_mock()
+        for values in ({'result':''},{'result':'all'},{'result':'1'},{'result':'unknown'},{'q':''},{'q':'x'*513},{'q':'x\0'}):
+            self.assertEqual(self.get(values).status_code,400)
+        self.query.assert_not_called()
 
     def test_nullable_observations_unknown_result_codes_and_exact_duration(self):
         for result,name in ((0,'success'),(1,'failure'),(2,'completion'),(3,'cancelled'),(-32768,'unknown'),(32767,'unknown')):

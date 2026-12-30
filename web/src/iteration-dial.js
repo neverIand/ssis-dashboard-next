@@ -72,12 +72,17 @@ export function mountDial(document, { onTurn, onSettle }) {
       () => {
         const failures = passes.flatMap((pass, at) => pass.failed ? [at] : []);
         const next = by > 0 ? failures.find(at => at > index) ?? failures[0] : failures.findLast(at => at < index) ?? failures.at(-1);
-        if (next !== undefined) go(next, Math.min(900, 350 + Math.abs(next - index) * 2));
+        if (next === undefined) return;
+        go(next, Math.min(900, 350 + Math.abs(next - index) * 2));
+        // The focus stays on the button, so the place it led to is said here.
+        said.textContent = `Iteration ${input.getAttribute('aria-valuetext')}`;
       });
     const wheel = element('div', 'dial-wheel', step(-1, 'Previous iteration', arrows.back), readout, step(1, 'Next iteration', arrows.on));
     const seekers = [seek(-1, 'Previous failed iteration', seeks.back), seek(1, 'Next failed iteration', seeks.on)];
     const controls = element('div', 'dial-controls', seekers[0], wheel, seekers[1]), note = element('p', 'cell-detail');
-    const node = element('div', 'tree-dial', face, overview, controls, note);
+    const said = element('span', 'visually-hidden');
+    const node = element('div', 'tree-dial', face, overview, controls, note, said);
+    said.setAttribute('role', 'status');
     node.setAttribute('role', 'group');
     node.dataset.noPan = '';
     input.type = 'range';
@@ -323,6 +328,7 @@ export function mountDial(document, { onTurn, onSettle }) {
         node.setAttribute('aria-label', `Iterations of ${name}`);
         input.value = index + 1;
         input.setAttribute('aria-valuetext', `${passes[index].name} of ${of}, ${value}`);
+        if (said.textContent !== `Iteration ${input.getAttribute('aria-valuetext')}`) said.textContent = '';   // no longer so
         if (face.title !== value) face.title = value;
         clock.textContent = time;
         number.textContent = passes[index].name;

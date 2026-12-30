@@ -100,7 +100,8 @@ class EventPathSQLTests(unittest.TestCase):
         for path in (None, STEP, STEP + ' ', STEP + '[1]', STEP + '[12]', '\\main\\load', '\\Main', '\\Main\\Nothing', self.paired, self.longest,
                      self.longest[:-1]):
             with self.subTest(path=path and path[:20], length=path and len(path)):
-                self.assertEqual(self.walk(path), self.expected(path))
+                for kind in (1, 0):
+                    self.assertEqual(self.walk(path, kind=kind), self.expected(path, kind=kind))
         self.assertEqual({self.events[identifier - 1][9] for identifier in self.walk(STEP)[1]}, set(WITHIN))
 
     def test_the_path_goes_with_search_order_and_paging(self):

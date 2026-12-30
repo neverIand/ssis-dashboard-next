@@ -38,10 +38,10 @@ test('event selection preserves literal queries, code points and exact whitespac
   }
 });
 
-test('a path is kept as it is with errors alone, up to what the API takes', () => {
+test('a path is kept as it is with every category, up to what the API takes', () => {
   const errors = { ...query, kind: 'errors' };
   for (const path of ['\\Main\\Load 影狼 ', 'x'.repeat(4000), '😀'.repeat(2000)]) assert.equal(eventQuery({ ...errors, path }, metadata).path, path);
-  for (const kind of ['all', 'warnings']) assert.equal(eventQuery({ ...errors, kind, path: 'x' }, metadata).path, null);
+  for (const kind of metadata.event_kinds) assert.equal(eventQuery({ ...errors, kind, path: 'x' }, metadata).path, 'x');
   assert.equal(eventQuery({ ...query, path: undefined }, metadata).path, null);
   for (const path of ['', 'x'.repeat(4001), '😀'.repeat(2001), 'x\0y', '\ud800', 1]) {
     assert.throws(() => eventQuery({ ...errors, path }, metadata), TypeError, String(path).slice(0, 5));
@@ -311,6 +311,9 @@ test('error rows show the whole returned message in a keyboard-scrollable region
     eventRow('2', { message: 'w'.repeat(300) })], params) });
   await flush(); await flush();
   const [error, warning] = dom.eventBody.children;
+  // Each control names its event, for lists of controls.
+  const said = [error, warning].flatMap(row => [row.children[1].children[1], row.children[2].children[1]]).map(node => node.firstChild.textContent);
+  assert.deepEqual(said, [error, warning].flatMap(({ dataset: { eventId } }) => [`Details of event ${eventId}`, `View message of event ${eventId}`]));
   const errorPreview = error.children[2].children[0], warningPreview = warning.children[2].children[0];
   assert.match(errorPreview.textContent, /TAIL-1$/);
   assert.equal(errorPreview.dataset.full, 'true');
@@ -365,6 +368,7 @@ test('Copy writes the exact returned text and resets success feedback after two 
   copy.dispatchEvent(new Event('click')); await flush();
   assert.deepEqual(written, [message]);
   assert.equal(copy.textContent, 'Copied');
+  assert.equal(copy.getAttribute('aria-label'), `Copy message of event ${dom.eventBody.firstChild.dataset.eventId}`);
   assert.equal(dom.get('events-copy-status').textContent, 'Message copied.');
   assert.equal(timers.length, 1);
   assert.equal(timers[0].delay, 2000);

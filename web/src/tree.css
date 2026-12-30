@@ -40,8 +40,8 @@
   & .result-badge { padding-block: 0; white-space: normal; }
   & > dl > .tree-path { grid-column: 1 / -1; }
 }
-/* Show errors at the right end, in the room that the figures always leave, so that no column moves between two steps. */
-.tree-errors { position: absolute; top: 0.9rem; right: 0.8rem; min-height: var(--sd-control-height-small); padding: 0 0.4rem; font-size: var(--sd-font-xs); }
+/* Show errors or Show messages at the right end, in the room that the figures always leave, so that no column moves between two steps. */
+.tree-events { position: absolute; top: 0.9rem; right: 0.8rem; min-height: var(--sd-control-height-small); padding: 0 0.4rem; font-size: var(--sd-font-xs); }
 .tree-path > dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .tree-path > dd { font-family: var(--sd-font-mono); font-size: var(--sd-font-xs); white-space: pre-wrap; color: var(--sd-secondary); }
 .tree-canvas[data-pannable] { cursor: grab; }
@@ -359,7 +359,7 @@
   /* The step on a line of its own above its figures. */
   .tree-details > :is(dl, .package-fields:has(> [hidden])) { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); }
   .tree-details > dl > :first-child { grid-column: 1 / -1; }
-  /* Show errors beside the step's name; the figures keep the whole width. */
+  /* The button beside the step's name; the figures keep the whole width. */
   .tree-details > dl { margin-inline-end: 0; }
-  .tree-details:has(> .tree-errors:not([hidden])) > dl > :first-child { padding-inline-end: 7rem; }
+  .tree-details:has(> .tree-events:not([hidden])) > dl > :first-child { padding-inline-end: 7rem; }
 }

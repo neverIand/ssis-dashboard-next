@@ -113,11 +113,10 @@ export function mountSectionTable(root, { metadata, actions }, {
         panel.hidden = !state.open || !permitted;
         // A move whose section was hidden, busy or not, no longer reveals anything when it comes back.
         if (panel.hidden) { expectQuery = false; viewport.cancelPageChange(); view.hide?.(); }
-        const disabled = [retry, previous, next, latest, ...(view.disabled ?? [])];
-        for (const node of disabled) {
-          node.disabled = panel.hidden;
-          if (pagingBusy) node.setAttribute('aria-disabled', String(busy));
-        }
+        const moves = [retry, previous, next, latest];
+        for (const node of [...moves, ...(view.disabled ?? [])]) node.disabled = panel.hidden;
+        // A filter works during a read as well, and takes its place.
+        if (pagingBusy) for (const node of moves) node.setAttribute('aria-disabled', String(busy));
         if (!pagingBusy) {
           for (const node of [retry, latest, ...(view.busyControls ?? [])]) node.setAttribute('aria-disabled', String(busy));
         }
