@@ -1679,6 +1679,25 @@ test('back in the tab the page waits for the package starts too, as they make th
   most = 1000; gate.resolve(); await settle(); assert.equal(window.scrollY, 130);
 });
 
+test('another view chosen during a read, and one left while it loads, find the place of the page once they are complete', async t => {
+  let gate = null, most = 1000;
+  const start = child('5', { execution_path: '\\Package\\Run\\Child' });
+  const run = await mount(t, async () => treePage([loop[0]]), { base: () => runningDetailResponse('17'), starts: async () => { await gate?.promise; return [start]; } }), { window } = run.dom, press = name => run.dom.get(name).dispatchEvent(new Event('click'));
+  window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
+  for (const name of ['tree-panel', 'time-panel']) { const panel = run.dom.get(name); let { hidden } = panel; Object.defineProperty(panel, 'hidden', { get: () => hidden, set(value) { hidden = value; window.scrollY = Math.min(window.scrollY, most); } }); }
+  // The timeline measures its columns.
+  Object.defineProperty(Object.getPrototypeOf(run.dom.root), 'offsetWidth', { configurable: true, get: () => 0 }); t.after(() => { delete Object.getPrototypeOf(run.dom.root).offsetWidth; });
+  run.dom.get('time-scroll').clientWidth = 1400;
+  // Left before the timeline has loaded, and after another change of the page: the tab keeps the place that the page had in the recorded tree.
+  window.scrollY = 130; most = 0; press('tree-to-time'); assert.equal(window.scrollY, 0); press('detail-poll-toggle'); press('executables-toggle'); most = 1000;
+  await settle(); await settle(); assert.equal(window.scrollY, 0, 'nor does it move the other tab');
+  press('tree-toggle'); await settle(); assert.equal(window.scrollY, 130);
+  // The starts come after the change of the view.
+  press('time-to-recorded'); assert.equal(window.scrollY, 130);
+  gate = Promise.withResolvers(); await run.refresh(); most = 56; press('tree-to-time'); assert.equal(window.scrollY, 56);
+  most = 200; gate.resolve(); gate = null; await settle(); assert.equal(window.scrollY, 130);
+});
+
 test('a package that has only started keeps the choice when the tab comes back, unless the user makes another one', async t => {
   const start = child('5', { execution_path: '\\Package\\Run\\Child' });
   let gate = null, there = true, failure = null;

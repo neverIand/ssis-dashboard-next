@@ -108,7 +108,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
     const events = target => tabView.follow({ tab: 'events', ...target }, { focus: true });
     const executableView = own(mountObservationTable(root, { metadata, actions: { ...actionsFor('executables'), events,
       filter: changes => { void loader.section('executables').applyFilter(changes); } } }));
-    const treeView = own(mountTreeTab(root, { metadata, actions: { ...actionsFor('tree'), events } }));
+    const treeView = own(mountTreeTab(root, { metadata, place: page, actions: { ...actionsFor('tree'), events } }));
     const childView = own(mountObservationTable(root, { metadata, resource: 'children',
       actions: actionsFor('children') }));
     const eventView = own(mountEvents(root, { metadata,
@@ -299,7 +299,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       shownTab = state.activeTab;
       // A link that leads to a tab decides for itself. The package starts of the tree are read after its section is ready.
       page.hold(tabView.reveal() ? null : place);
-      if (!state.busy && state[shownTab]?.phase !== 'loading') page.hold(null);
+      if (!state.busy && state[shownTab]?.phase !== 'loading' && !treeView.loading()) page.hold(null);
     } }));
     const load = () => { void loader.load(); };
     const togglePolling = () => {

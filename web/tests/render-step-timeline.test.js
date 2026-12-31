@@ -23,7 +23,7 @@ const loop = count => Array.from({ length: count }, (_, index) =>
 const rowsOf = (count = 4) => [row('\\Package\\Prepare', 0, 10), ...loop(count), row('\\Package\\Loop', 20, 20 + count * 10, { result: failure }), row('\\Package', 0, 100, { result: failure })];
 
 // 1,000 px of time on view beside 300 px of names and 100 px of durations.
-async function mount(t, rows = rowsOf(), { meta = {}, calls = null, execution = {}, loadTime = async () => view } = {}) {
+async function mount(t, rows = rowsOf(), { meta = {}, calls = null, execution = {}, loadTime = async () => view, loadFile } = {}) {
   Object.defineProperty(Node.prototype, 'offsetWidth', { configurable: true, get() { return { 'time-name': 300, 'time-length': 100 }[this.className] ?? 0; } });
   Object.defineProperty(Node.prototype, 'offsetHeight', { configurable: true, get() { return 0; } });
   t.after(() => { delete Node.prototype.offsetWidth; delete Node.prototype.offsetHeight; });
@@ -35,7 +35,7 @@ async function mount(t, rows = rowsOf(), { meta = {}, calls = null, execution = 
   dom.window.cancelAnimationFrame = () => { frames.length = 0; };
   get('scroll').clientWidth = 1400; get('scroll').clientHeight = 400;
   const tab = mountTreeTab(dom.root, { metadata: { ...eventMetadata(), display_timezone: 'UTC' }, actions: { toggle() {}, retry() {}, events: chosen => opened.push(chosen) },
-    load: async () => recordedView, loadTime });
+    load: async () => recordedView, loadTime, loadFile });
   t.after(() => tab.dispose());
   const data = { ...detailResponse('17').data, started_at: at(0), ended_at: at(100), ...execution };
   const state = { open: true, phase: 'ready', page: executablePage(rows, { sort: 'statistics_id', limit: 200, ...meta }), calls, error: null, notice: '' };
@@ -317,8 +317,8 @@ test('the page stays where it is when one view takes the place of another', asyn
   for (const button of [run.get('to-recorded'), run.dom.get('tree-to-time')]) { window.scrollY = 131; press(button); assert.equal(window.scrollY, 131); }
 });
 
-test('the page goes back to its place once a view that is still loading has its diagram, unless the user moves it or leaves the tab', async t => {
-  for (const [what, expected] of [['', 131], ['scrolls', 0], ['switches', 131], ['leaves', 0]]) {
+test('the page goes back to its place once a view that is still loading has its diagram, unless the user moves it', async t => {
+  for (const [what, expected] of [['', 131], ['scrolls', 0], ['moves sideways', 0], ['switches', 131], ['reads', 131]]) {
     const gate = Promise.withResolvers(), run = await mount(t, rowsOf(), { loadTime: () => gate.promise }), { window } = run.dom;
     const panel = run.get('panel');
     let most = 1000, hidden = panel.hidden;
@@ -327,16 +327,29 @@ test('the page goes back to its place once a view that is still loading has its 
     Object.defineProperty(panel, 'hidden', { get: () => hidden, set(value) { hidden = value; window.scrollY = Math.min(window.scrollY, most); } });
     press(run.get('to-recorded')); window.scrollY = 131;
     most = 0; press(run.dom.get('tree-to-time')); assert.equal(window.scrollY, 0);
+    // Only what is on screen counts as loading.
+    assert.equal(run.tab.loading(), true); await run.render({ open: false }); assert.equal(run.tab.loading(), false); await run.render({ open: true });
     if (what === 'scrolls') for (const y of [40, 0]) { window.scrollY = y; window.dispatchEvent(new Event('scroll')); }
     if (what === 'switches') { most = 1000; press(run.get('to-recorded')); assert.equal(window.scrollY, 131, 'which is long enough again'); most = 0; press(run.dom.get('tree-to-time')); }
-    if (what === 'leaves') await run.render({ open: false });
+    if (what === 'moves sideways') { window.scrollX = 40; window.dispatchEvent(new Event('scroll')); }
+    if (what === 'reads') await run.render({}, true);
     window.dispatchEvent(new Event('scroll'));   // the browser reports its own move as well
     most = 1000; gate.resolve(view); await settle(); assert.equal(window.scrollY, expected, what);
-    // Back in the tab, a place from before is no longer meant.
-    await run.render({ open: true }); press(run.get('to-recorded')); assert.equal(window.scrollY, expected, `${what}, then another view`);
+    assert.equal(window.scrollX, what === 'moves sideways' ? 40 : 0);
     // A refresh leaves the page where it is.
-    window.scrollY = 10; await run.render({ open: true }); assert.equal(window.scrollY, 10);
+    window.scrollY = 10; await run.render({}); assert.equal(window.scrollY, 10);
   }
+});
+
+test('a view that has loaded after the user went on to another one does not move the page', async t => {
+  const gate = Promise.withResolvers(), run = await mount(t, rowsOf(), { loadFile: () => gate.promise }), { window } = run.dom;
+  let most = 1000;
+  window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
+  Object.defineProperty(run.dom.get('file-panel'), 'hidden', { get: () => run.hidden ?? true, set(value) { run.hidden = value; window.scrollY = Math.min(window.scrollY, most); } });
+  window.scrollY = 131; most = 0; press(run.get('to-file')); assert.equal(window.scrollY, 0);
+  most = 56; press(run.dom.get('file-to-time')); assert.equal(window.scrollY, 56, 'as far as this one goes');
+  // The user opens a group, which makes the page longer.
+  most = 1000; gate.reject(new TypeError('gone')); await settle(); assert.equal(window.scrollY, 56);
 });
 
 test('a package that has only started keeps the choice when the view comes back, unless the user makes another one', async t => {
