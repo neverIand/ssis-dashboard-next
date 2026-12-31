@@ -599,6 +599,13 @@ test('the page goes back to where a tab was left once the tab is long enough, un
   // A link to a category of events shows the tab from its start.
   await open('events'); window.scrollY = 500; await open('children'); window.scrollY = 20; dom.get('events-toggle').scrollIntoView = () => { window.scrollY = 300; };
   click(dom.field('errors')); await settleThreeTurns(); assert.equal(window.scrollY, 300);
+  // So it does where the page gets too short for its position as the tab opens: that is no scroll of the user.
+  window.scrollY = 500; await open('children'); window.scrollY = 130;
+  const panel = dom.root.querySelector('[data-detail-tab-panel="events"]'); let { hidden } = panel;
+  Object.defineProperty(panel, 'hidden', { get: () => hidden, set(value) { if (hidden && !value) shorten(56); hidden = value; } });
+  dom.get('events-toggle').scrollIntoView = () => { window.scrollY = Math.min(300, most); };
+  gate = Promise.withResolvers(); click(dom.field('errors')); assert.equal(window.scrollY, 56); most = 1000;
+  gate.resolve(); gate = null; await settleThreeTurns(); assert.equal(window.scrollY, 56, 'not where the tab was left');
 });
 
 const settleThreeTurns = async () => { for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setImmediate(resolve)); };

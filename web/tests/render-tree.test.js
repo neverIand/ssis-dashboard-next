@@ -1713,6 +1713,14 @@ test('a package that has only started keeps the choice when the tab comes back, 
   // One that is not there once the read is over is given up, also where the starts could not be read.
   select('Child.dtsx'); await go('#executables'); failure = new ApiError('timeout'); await go('#tree'); assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [false, 'Package']);
   failure = null; await run.refresh(); assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [true, 'Package']);
+  // Nor does it come back to a view that was not on screen when that read ended.
+  const press = async name => { run.dom.get(name).dispatchEvent(new Event('click')); await settle(); };
+  Object.defineProperty(Object.getPrototypeOf(run.dom.root), 'offsetWidth', { configurable: true, get: () => 0 }); t.after(() => { delete Object.getPrototypeOf(run.dom.root).offsetWidth; });
+  run.dom.get('time-scroll').clientWidth = 1400;
+  select('Child.dtsx'); await go('#executables'); gate = Promise.withResolvers(); await go('#tree'); await press('tree-to-time');
+  failure = new ApiError('timeout'); gate.resolve(); gate = null; await settle(); failure = null; await run.refresh(); await press('time-to-recorded'); assert.equal(chosen(), 'Package');
+  // Left again before the starts were there, the tab still keeps the choice.
+  select('Child.dtsx'); await go('#executables'); gate = Promise.withResolvers(); await go('#tree'); await go('#executables'); gate.resolve(); gate = null; await go('#tree'); assert.equal(chosen(), 'Child.dtsx');
   select('Child.dtsx'); there = false; await run.refresh(); assert.equal(chosen(), 'Package'); there = true; await run.refresh(); assert.equal(chosen(), 'Package');
 });
 

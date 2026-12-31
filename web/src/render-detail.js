@@ -298,7 +298,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       }
       shownTab = state.activeTab;
       // A link that leads to a tab decides for itself. The package starts of the tree are read after its section is ready.
-      page.hold(tabView.reveal() ? null : place);
+      page.hold(tabView.reveal(currentPosition ?? undefined) ? null : place);
       if (!state.busy && state[shownTab]?.phase !== 'loading' && !treeView.loading()) page.hold(null);
     } }));
     const load = () => { void loader.load(); };

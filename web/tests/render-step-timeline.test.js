@@ -366,6 +366,14 @@ test('a package that has only started keeps the choice when the view comes back,
   run.select(label); await run.render({ open: false }, false, detail); await run.render({ open: true, calls: null }, true, detail);
   await run.render({ callsError: new ApiError('timeout') }, false, detail); const first = chosen(); assert.notEqual(first, label);
   await run.render({ callsError: null }, true, detail); await run.render({ calls }, false, detail); assert.deepEqual([chosen(), run.names().includes(label)], [first, true]);
+  // Nor does it come back to a view that was not on screen when that read ended.
+  run.select(label); await run.render({ open: false }, false, detail); await run.render({ open: true, calls: null }, true, detail); press(run.get('to-recorded'));
+  await run.render({ callsError: new ApiError('timeout') }, false, detail); await run.render({ calls, callsError: null }, false, detail); press(run.dom.get('tree-to-time')); assert.equal(chosen(), first);
+  // Left again before the starts were there, the tab still keeps the choice.
+  run.select(label); const { page } = run.state;
+  for (const changes of [{ open: false }, { open: true, calls: null }, { open: false }]) await run.render(changes, changes.open, detail);
+  await run.render({ open: true, page: null, phase: 'loading' }, false, detail); await run.render({ page, phase: 'ready' }, true, detail); assert.equal(chosen(), first);
+  await run.render({ calls }, false, detail); assert.equal(chosen(), label);
   run.select(label); await run.render({ calls: childPage([]) }, false, detail); const next = chosen(); await run.render({ calls }, false, detail); assert.equal(chosen(), next);
 });
 
