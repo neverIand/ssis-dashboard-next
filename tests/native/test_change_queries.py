@@ -40,7 +40,8 @@ class ChangeDetectionSQLTests(unittest.TestCase):
         self.connection.timeout = 30
         self.connection.add_output_converter(SQL_SS_TIMESTAMPOFFSET, decode_datetimeoffset)
         self.cursor = self.connection.cursor()
-        self.cursor.execute('CREATE TABLE #det_operations (operation_id bigint NOT NULL PRIMARY KEY); '
+        self.cursor.execute('CREATE TABLE #det_operations (operation_id bigint NOT NULL PRIMARY KEY, '
+                            'operation_type smallint NOT NULL, status int NOT NULL); '
                             'CREATE TABLE #det_executions (execution_id bigint NOT NULL PRIMARY KEY, '
                             'status int NOT NULL, end_time datetimeoffset(7) NULL)')
         self.sql = {name: self.substituted(name, '#det_operations', '#det_executions') for name in ('seed', 'poll')}
@@ -59,12 +60,18 @@ class ChangeDetectionSQLTests(unittest.TestCase):
 
     def write(self, operation_id, status=None, end_time=None):
         """Commit an operation; with a status it is also an execution."""
-        self.cursor.execute('IF NOT EXISTS (SELECT 1 FROM #det_operations WHERE operation_id = ?) '
-                            'INSERT #det_operations VALUES (?)', operation_id, operation_id)
-        self.cursor.execute('DELETE #det_executions WHERE execution_id = ?', operation_id)
+        self.cursor.execute('DELETE #det_operations WHERE operation_id = ?; DELETE #det_executions WHERE execution_id = ?;'
+                            'INSERT #det_operations VALUES (?, ?, ?)', operation_id, operation_id,
+                            operation_id, 101 if status is None else 200, 7 if status is None else status)
         if status is not None:
             self.cursor.execute('INSERT #det_executions VALUES (?, ?, CONVERT(datetimeoffset(7), ?))',
                                 operation_id, status, None if end_time is None else wire(end_time))
+
+    def creating(self, operation_id, operation_type=200, status=1):
+        """What catalog.create_execution commits first: the operation, in status 1, without its execution."""
+        self.write(operation_id)
+        self.cursor.execute('UPDATE #det_operations SET operation_type = ?, status = ? WHERE operation_id = ?',
+                            operation_type, status, operation_id)
 
     def delete(self, execution_id):
         self.cursor.execute('DELETE #det_executions WHERE execution_id = ?; DELETE #det_operations WHERE operation_id = ?',
@@ -121,6 +128,43 @@ class ChangeDetectionSQLTests(unittest.TestCase):
         self.assertEqual(state.high, 29)
         self.assertEqual(replica, self.snapshot())
 
+    def test_an_execution_whose_operation_commits_first_is_followed(self):
+        limits = Limits(new_rows=10, tracked=8, gaps=8, gap_seconds=30)
+        self.write(1, 7, T0)
+        self.creating(2)
+        state, _, replica = self.start(limits)
+        self.assertEqual((state.high, state.gaps), (2, {2: 30}), 'found by the seed at its own mark')
+        self.creating(3)
+        self.write(4)                              # a deployment
+        self.creating(5)
+        self.assertEqual(self.poll(state, limits, 5, replica), [])
+        self.assertEqual((state.high, state.gaps), (5, {2: 30, 3: 35, 5: 35}))
+        self.write(2, 1)
+        self.write(3, 2)
+        self.cursor.execute('UPDATE #det_operations SET status = 4 WHERE operation_id = 5')   # its creation failed
+        self.assertEqual([(e['kind'], e['execution_id']) for e in self.poll(state, limits, 10, replica)],
+                         [('created', '2'), ('created', '3')])
+        self.assertEqual(replica, self.snapshot())
+        # A reseed carries the one that is still open, and does not take one up that has failed.
+        self.creating(6)
+        self.poll(state, limits, 11, replica)
+        fresh, _, _ = self.start(limits, 12, state)
+        self.assertEqual(fresh.gaps, {6: 41})
+        # So it does when newer operations have pushed the ID below what a seed looks back over.
+        for operation_id in range(7, 20):
+            self.write(operation_id)
+        self.assertEqual(self.start(limits, 13, fresh)[0].gaps, {6: 41})
+
+    def test_only_an_execution_being_created_is_waited_for(self):
+        limits = Limits(new_rows=10, tracked=8, gaps=8, gap_seconds=30)
+        self.write(1, 7, T0)
+        state, _, replica = self.start(limits)
+        self.creating(2, operation_type=101)       # a deployment that is running
+        self.creating(3, status=4)                 # a creation that has failed
+        self.poll(state, limits, 5, replica)
+        self.assertEqual((state.high, state.gaps), (3, {}))
+        self.assertEqual(self.start(limits)[0].gaps, {}, 'nor does a seed wait for them')
+
     def test_the_seed_looks_back_for_late_commits_and_reports_overflow(self):
         limits = Limits(new_rows=10, tracked=4, gaps=8)
         for operation_id in (1, 2, 4, 5, 6, 7, 8):   # 3 is allocated but not yet committed
@@ -155,13 +199,14 @@ class ChangeDetectionSQLTests(unittest.TestCase):
         owner = pyodbc.connect(self.connection_string, timeout=5, autocommit=True)
         self.addCleanup(owner.close)
         owner.timeout = 30
-        owner.execute(f'CREATE TABLE {operations} (operation_id bigint NOT NULL PRIMARY KEY); '
+        owner.execute(f'CREATE TABLE {operations} (operation_id bigint NOT NULL PRIMARY KEY, '
+                      'operation_type smallint NOT NULL DEFAULT 200, status int NOT NULL DEFAULT 2); '
                       f'CREATE TABLE {executions} (execution_id bigint NOT NULL PRIMARY KEY, '
                       'status int NOT NULL, end_time datetimeoffset(7) NULL)')
         self.addCleanup(owner.execute, f'DROP TABLE {operations}; DROP TABLE {executions}')
         owner.execute(f'WITH k AS (SELECT TOP (?) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS id '
                       f'FROM sys.all_objects a CROSS JOIN sys.all_objects b) '
-                      f'INSERT {operations} SELECT id FROM k; '
+                      f'INSERT {operations} (operation_id) SELECT id FROM k; '
                       f'INSERT {executions} SELECT operation_id, ?, NULL FROM {operations}', executions_count, status)
         reader = pyodbc.connect(self.connection_string, timeout=5, autocommit=True)
         self.addCleanup(reader.close)
@@ -217,7 +262,7 @@ class ChangeDetectionSQLTests(unittest.TestCase):
 
         def write(connection):
             next_id[0] += 1
-            connection.execute(f'INSERT {operations} VALUES (?); INSERT {executions} VALUES (?, 2, NULL)',
+            connection.execute(f'INSERT {operations} (operation_id) VALUES (?); INSERT {executions} VALUES (?, 2, NULL)',
                                next_id[0], next_id[0])
         self.concurrently(write, lambda: ChangeState(limits).seed(   # raises on any row above the mark
             self.fetch(reader, sql, (limits.tracked, limits.gaps, tracked_xml([]))), 0))
@@ -233,8 +278,8 @@ class ChangeDetectionSQLTests(unittest.TestCase):
         def write(connection):
             # A higher ID commits first, then the lower one as a running execution.
             k = next_id[0]
-            connection.execute(f'INSERT {operations} VALUES (?)', k + 2)
-            connection.execute(f'BEGIN TRANSACTION; INSERT {operations} VALUES (?); '
+            connection.execute(f'INSERT {operations} (operation_id) VALUES (?)', k + 2)
+            connection.execute(f'BEGIN TRANSACTION; INSERT {operations} (operation_id) VALUES (?); '
                                f'INSERT {executions} VALUES (?, 2, NULL); COMMIT', k + 1, k + 1)
             next_id[0] = k + 2
             time.sleep(0.002)
@@ -247,6 +292,32 @@ class ChangeDetectionSQLTests(unittest.TestCase):
                 state.high - 16, state.high)}
             self.assertLessEqual(running, set(state.active) | set(state.gaps), 'neither active nor a gap')
         self.concurrently(write, check, checks=150, writes=150)
+
+    def test_every_execution_created_while_polls_run_is_announced(self):
+        """As catalog.create_execution does it: the operation commits first, the execution a moment later."""
+        operations, executions, reader = self.global_catalog(5, 7)
+        poll = self.substituted('poll', operations, executions)
+        limits = Limits(new_rows=50, tracked=1000, gaps=256, gap_seconds=30)
+        state = ChangeState(limits)
+        state.seed(self.fetch(reader, self.substituted('seed', operations, executions), seed_parameters(limits)), 0)
+        announced, waited, next_id = set(), set(), [5]
+
+        def write(connection):
+            next_id[0] += 1
+            connection.execute(f'INSERT {operations} (operation_id, status) VALUES (?, 1)', next_id[0])
+            time.sleep(0.004)
+            connection.execute(f'INSERT {executions} VALUES (?, 7, NULL)', next_id[0])
+
+        def check():
+            requested = state.tracked()
+            rows = self.fetch(reader, poll, poll_parameters(state, limits, requested))
+            events, _ = state.apply(rows, requested, time.monotonic())
+            waited.update(row['execution_id'] for row in rows if row['source'] == 3)
+            announced.update(int(event['execution_id']) for event in events if event['kind'] == 'created')
+        self.concurrently(write, check, checks=150, writes=150)
+        check()
+        self.assertEqual(announced, set(range(6, next_id[0] + 1)))
+        self.assertGreater(len(waited), 10, 'polls came between the two commits')
 
     def test_the_maximum_tracked_list_round_trips(self):
         for operation_id in range(1, 8):
