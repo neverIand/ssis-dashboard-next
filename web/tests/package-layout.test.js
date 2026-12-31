@@ -110,6 +110,12 @@ const crossed = (points, box) => points.slice(1).some(([x, y], index) => {
 });
 const around = ([x, y], [width, height]) => ({ left: x - width / 2 + 1, top: y - height / 2 + 1, width: width - 2, height: height - 2 });
 
+test('a step that two parts of a line meet counts once', () => {
+  // The first way turns behind the wide step, the one around it passes behind it once: no better, so the first stays.
+  const from = box(20, 340), to = box(360, 20), wide = box(20, 40, 300), low = box(300, 360, 300, 100);
+  assert.deepEqual(route(from, to, [from, to, low, wide]).points, [[180, 361], [270, 361], [270, 41], [360, 41]]);
+});
+
 test('a line finds what stands in its way in a drawing of any size', () => {
   const from = box(0, 0), to = box(0, 90000), other = box(0, 45000), wall = box(-300, 200, 1000, 80000);
   const xs = others => route(from, to, [from, to, ...others]).points.map(([x]) => x);

@@ -1,7 +1,7 @@
 // Reads one package file (.dtsx) that the user opened: its steps, the constraints between them and where the designer drew
 // them. Nothing else in the file is kept, and nothing of it leaves the page.
 const dts = 'www.microsoft.com/SqlServer/Dts';
-const mostBytes = 20 * 1024 * 1024, mostSteps = 2000, mostLevels = 50, mostConstraints = 50000, farthest = 1e6;
+const mostBytes = 20 * 1024 * 1024, mostSteps = 2000, mostLevels = 50, mostConstraints = 50000, mostNames = 1e7, farthest = 1e6;
 // For steps without a position in the file, in px, and how many of them stand side by side.
 const placedWidth = 220, placedHeight = 43, columnGap = 40, rowGap = 47, mostColumns = 8;
 
@@ -84,11 +84,14 @@ export function readPackage(text) {
     for (const item of within(node, 'PrecedenceConstraints')) waiting.push([owner, item]);
   })(root, top, 1);
   if (waiting.length > mostConstraints) refuse(`The package has more than ${mostConstraints.toLocaleString('en-US')} constraints.`);
+  let names = 0;   // each step says after which others it runs, so a name is in the page once for each constraint from it
   for (const [owner, item] of waiting) {
     const from = places.get(attribute(item, 'From')), to = places.get(attribute(item, 'To'));
     const rule = rules[attribute(item, 'EvalOp') ?? 2] ?? 'unknown', outcome = outcomes[attribute(item, 'Value') ?? 0] ?? 'unknown';
     if (!from || !to) refuse('A constraint in the file refers to a step that the file does not have.');
     if (from.parent !== owner || to.parent !== owner) { lost += 1; continue; }
+    names += from.name.length;
+    if (names > mostNames) refuse('The names of the steps are too long for the number of constraints.');
     const constraint = { from, to, rule, outcome, any: attribute(item, 'LogicalAnd') !== 'True' };
     owner.constraints.push(constraint);
     to.after.push(constraint);

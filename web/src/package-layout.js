@@ -89,16 +89,16 @@ export function router(boxes) {
   return (from, to) => {
     // The boxes that a way passes behind, up to `most` of them.
     function behind(points, most) {
-      const found = [];
+      const found = new Set();
       for (let index = 1; index < points.length; index += 1) {
         const [x, y] = points[index], [fromX, fromY] = points[index - 1];
         const left = Math.min(fromX, x), last = Math.max(fromX, x), top = Math.min(fromY, y), lowest = Math.max(fromY, y);
         for (const box of left === last ? down(x) : across(y)) {
           if (last > box.left && left < box.left + box.width && lowest > box.top && top < box.top + box.height
-            && box !== from && box !== to && !found.includes(box) && found.push(box) === most) return found;
+            && box !== from && box !== to && found.add(box).size === most) return [...found];
         }
       }
-      return found;
+      return [...found];
     }
     // Of several ways the one that passes behind the fewest boxes, with those boxes.
     function fewest(all, best = null) {

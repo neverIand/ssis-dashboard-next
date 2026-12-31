@@ -117,6 +117,12 @@ test('2,000 steps, 50 levels and 50,000 constraints are read, more are refused',
   refuses(() => readPackage(dense(true)), /more than 50,000 constraints/);
 });
 
+test('names that the constraints would repeat to more than 10 million characters are refused', () => {
+  const long = length => [{ name: 'x'.repeat(length) }, ...Array.from({ length: 1000 }, (_, index) => ({ name: `S${index}`, after: ['x'.repeat(length)] }))];
+  assert.equal(readPackage(packageText(long(10000), { layout: false })).root.constraints.length, 1000);
+  refuses(() => readPackage(packageText(long(10001), { layout: false })), /names of the steps are too long/);
+});
+
 test('a file is UTF-8, or UTF-16 by its byte order mark, and at most 20 MB', async () => {
   const text = packageText([{ name: 'Größe' }]), wide = new Uint16Array([0xfeff, ...[...text].map(letter => letter.charCodeAt(0))]);
   const name = async content => (await readPackageFile(new File([content], 'a.dtsx'))).root.steps[0].name;
