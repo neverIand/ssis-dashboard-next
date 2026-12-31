@@ -49,6 +49,7 @@ export function mountTree(root, { metadata, actions }) {
     // The row that takes the focus on entry, and its ancestors, nearest first: they stand in for it once it is gone. The
     // user has selected it (`selected`) by a press or the keyboard; its details stay above the diagram.
     let current = null, trail = [], selected = false;
+    let wanted = null;   // what `current` and `trail` were before a read that has not brought the row again yet
     const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };
     const attribute = (node, name, value) => {
       if (value === null) node.removeAttribute(name);
@@ -110,6 +111,7 @@ export function mountTree(root, { metadata, actions }) {
     // Another iteration of a loop takes the place of the one on view.
     function turn(row, index, turning) {
       const { passes, index: old } = row.dial, { key } = passes[index];
+      wanted = null;
       // The dial stays under the pointer: the frame is not scrolled because the diagram gets smaller, and while the user
       // turns, the loop does not get lower for an iteration with fewer steps.
       canvas.style.minHeight = `${scroll.scrollTop + scroll.clientHeight}px`;
@@ -156,7 +158,7 @@ export function mountTree(root, { metadata, actions }) {
       view = untouched();
       before = null;
       failedOnly.checked = false;
-      current = null;
+      current = wanted = null;
       trail = [];
     }
     function keyDown(event, record) {
@@ -204,6 +206,7 @@ export function mountTree(root, { metadata, actions }) {
       node.addEventListener('keydown', event => keyDown(event, record));
       node.addEventListener('focus', () => {
         selected = true;
+        wanted = null;
         setCurrent(record.row.key);
       });
       records.set(key, record);
@@ -435,7 +438,10 @@ export function mountTree(root, { metadata, actions }) {
       }
       const keys = new Set(shown.map(row => row.key)), boxKeys = new Set(drawn.map(box => box.key));
       view.onView = shown;
-      const kept = [current, ...trail].find(key => keys.has(key)) ?? shown[0].key;
+      // A called package that has recorded no step yet is known from its start alone, which is read after the rows: until then
+      // the choice is kept for it, unless the user makes another one.
+      const want = wanted ?? [current, ...trail], kept = want.find(key => keys.has(key)) ?? shown[0].key;
+      wanted = selected && busy && calls === null && kept !== want[0] ? want : null;
       if (forest.parentElement !== canvas) canvas.replaceChildren(lines, forest);
       for (const [key, record] of records) if (!keys.has(key)) { record.node.remove(); records.delete(key); }
       for (const [key, record] of boxes) if (!boxKeys.has(key)) dropBox(key, record);
@@ -687,6 +693,8 @@ export function mountTree(root, { metadata, actions }) {
         if (!tree) hide(collapse, true);
         hide(expand, !tree);
         showRecordedStatus({ notice, partial, status }, display, { hidden, busy, state, page, calls, view: 'tree' });
+        // The read is over, for the views that are not on screen too: a later one does not bring an old choice back.
+        if (!busy && state.open && state.phase !== 'loading') wanted = null;
         fit();
         bringBack();
       },

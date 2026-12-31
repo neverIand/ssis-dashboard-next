@@ -178,7 +178,8 @@ export function mountPackageFile(root, { metadata, actions }) {
         .map((path, index) => `${path || 'This execution'}${callFailed(calls[index]) ? ' · failed' : ''}`);
       const keys = calls.map(({ key }) => key), short = named(keys.map(key => key.slice(0, key.lastIndexOf('\\'))));
       const words = new Set(short).size === calls.length ? short : named(keys);
-      const options = keys.map((key, index) => [key, words[index]]);
+      // Closed, the list shows little more than the start of a path, which many calls share: the number tells them apart.
+      const options = keys.map((key, index) => [key, `${index + 1} of ${keys.length} · ${words[index]}`]);
       if (options.join('\n') !== [...callChoice.children].map(option => [option.value, option.textContent]).join('\n')) {
         callChoice.replaceChildren(...options.map(([value, words]) =>
           Object.assign(element('option', '', words), { value, title: value })));

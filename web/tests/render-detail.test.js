@@ -563,6 +563,51 @@ test('the summary shows Typical run only while active with an estimate, and hide
   }
 });
 
+test('the page goes back to where a tab was left once the tab is long enough, unless the user moves it or a link leads there', async t => {
+  const dom = detailDOM(), { window } = dom;
+  let gate = null, most = 1000;
+  // A page that is too short for its position is taken to its end by the browser.
+  const shorten = value => { most = value; window.scrollY = Math.min(window.scrollY, most); }, moves = [];
+  window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); moves.push(window.scrollY); };
+  const view = mountDetail(dom.root, { metadata: eventMetadata(), executionId: '17', appBase: '/ops/app/', api: { async get(resource) {
+    await gate?.promise;
+    return resource.endsWith('/events') ? eventPage([]) : resource.endsWith('/children') ? childPage([]) : resource.endsWith('/executables') ? observations('17') : detailResponse('17');
+  } } });
+  t.after(view.dispose); await settleThreeTurns();
+  const open = async key => { click(dom.get(`${key}-toggle`)); await settleThreeTurns(); };
+  await open('children');
+  for (const moved of [false, true]) {
+    window.scrollY = 130; await open('executables'); shorten(0); gate = Promise.withResolvers();
+    await open('children'); assert.equal(window.scrollY, 0, 'still too short');
+    shorten(1000); if (moved) window.scrollY = 40;
+    gate.resolve(); gate = null; await settleThreeTurns(); assert.equal(window.scrollY, moved ? 40 : 130);
+    // Once only: a later refresh leaves the page where it is.
+    window.scrollY = 10; dom.get('detail-refresh').dispatchEvent(new Event('click')); await settleThreeTurns(); assert.equal(window.scrollY, 10);
+  }
+  // Left again before it was long enough, a tab keeps the place it was left at first.
+  window.scrollY = 130; await open('executables'); shorten(0); gate = Promise.withResolvers(); await open('children'); await open('executables');
+  gate.resolve(); gate = null; shorten(1000); await open('children'); assert.equal(window.scrollY, 130);
+  // A scroll that ends where it began is the user's as well; the one that the browser reports for its own move is not.
+  for (const [ways, expected] of [[[0], 130], [[40, 0], 0]]) {
+    window.scrollY = 130; await open('executables'); shorten(0); gate = Promise.withResolvers(); await open('children'); shorten(1000);
+    for (const y of ways) { window.scrollY = y; window.dispatchEvent(new Event('scroll')); }
+    gate.resolve(); gate = null; await settleThreeTurns(); assert.equal(window.scrollY, expected);
+  }
+  // A tab that stays too short gives up with its read: nothing jumps when it grows later.
+  window.scrollY = 130; await open('executables'); shorten(0); await open('children'); shorten(1000);
+  dom.get('detail-refresh').dispatchEvent(new Event('click')); await settleThreeTurns(); assert.equal(window.scrollY, 0);
+  // A link to a category of events shows the tab from its start.
+  await open('events'); window.scrollY = 500; await open('children'); window.scrollY = 20; dom.get('events-toggle').scrollIntoView = () => { window.scrollY = 300; };
+  click(dom.field('errors')); await settleThreeTurns(); assert.equal(window.scrollY, 300);
+  // So it does where the page gets too short for its position as the tab opens: that is no scroll of the user.
+  window.scrollY = 500; await open('children'); window.scrollY = 130;
+  const panel = dom.root.querySelector('[data-detail-tab-panel="events"]'); let { hidden } = panel;
+  Object.defineProperty(panel, 'hidden', { get: () => hidden, set(value) { if (hidden && !value) shorten(56); hidden = value; } });
+  dom.get('events-toggle').scrollIntoView = () => { window.scrollY = Math.min(300, most); };
+  gate = Promise.withResolvers(); click(dom.field('errors')); assert.equal(window.scrollY, 56); most = 1000;
+  gate.resolve(); gate = null; await settleThreeTurns(); assert.equal(window.scrollY, 56, 'not where the tab was left');
+});
+
 const settleThreeTurns = async () => { for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setImmediate(resolve)); };
 const click = node => { node.focus(); node.dispatchEvent(new Event('click')); };
 

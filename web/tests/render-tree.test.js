@@ -1669,6 +1669,61 @@ test('a package that started without a confirmed end is a box of its own that ne
   assert.equal(run.dom.get('tree-status').textContent, '1 row');
 });
 
+test('back in the tab the page waits for the package starts too, as they make the diagram longer', async t => {
+  let gate = null, most = 1000;
+  const run = await mount(t, async () => treePage([loop[0]]), { base: () => runningDetailResponse('17'), starts: async () => { await gate?.promise; return [child('5', { execution_path: '\\Package\\Run\\Child' })]; } }), { window } = run.dom;
+  const go = async key => { run.dom.get(`${key}-toggle`).dispatchEvent(new Event('click')); await settle(); };
+  window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
+  window.scrollY = 130; await go('executables'); most = window.scrollY = 0; gate = Promise.withResolvers(); await go('tree');
+  assert.deepEqual([run.names().includes('Package'), window.scrollY], [true, 0], 'the rows alone are too short');
+  most = 1000; gate.resolve(); await settle(); assert.equal(window.scrollY, 130);
+});
+
+test('another view chosen during a read, and one left while it loads, find the place of the page once they are complete', async t => {
+  let gate = null, most = 1000;
+  const start = child('5', { execution_path: '\\Package\\Run\\Child' });
+  const run = await mount(t, async () => treePage([loop[0]]), { base: () => runningDetailResponse('17'), starts: async () => { await gate?.promise; return [start]; } }), { window } = run.dom, press = name => run.dom.get(name).dispatchEvent(new Event('click'));
+  window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
+  for (const name of ['tree-panel', 'time-panel']) { const panel = run.dom.get(name); let { hidden } = panel; Object.defineProperty(panel, 'hidden', { get: () => hidden, set(value) { hidden = value; window.scrollY = Math.min(window.scrollY, most); } }); }
+  // The timeline measures its columns.
+  Object.defineProperty(Object.getPrototypeOf(run.dom.root), 'offsetWidth', { configurable: true, get: () => 0 }); t.after(() => { delete Object.getPrototypeOf(run.dom.root).offsetWidth; });
+  run.dom.get('time-scroll').clientWidth = 1400;
+  // Left before the timeline has loaded, and after another change of the page: the tab keeps the place that the page had in the recorded tree.
+  window.scrollY = 130; most = 0; press('tree-to-time'); assert.equal(window.scrollY, 0); press('detail-poll-toggle'); press('executables-toggle'); most = 1000;
+  await settle(); await settle(); assert.equal(window.scrollY, 0, 'nor does it move the other tab');
+  press('tree-toggle'); await settle(); assert.equal(window.scrollY, 130);
+  // The starts come after the change of the view.
+  press('time-to-recorded'); assert.equal(window.scrollY, 130);
+  gate = Promise.withResolvers(); await run.refresh(); most = 56; press('tree-to-time'); assert.equal(window.scrollY, 56);
+  most = 200; gate.resolve(); gate = null; await settle(); assert.equal(window.scrollY, 130);
+});
+
+test('a package that has only started keeps the choice when the tab comes back, unless the user makes another one', async t => {
+  const start = child('5', { execution_path: '\\Package\\Run\\Child' });
+  let gate = null, there = true, failure = null;
+  const run = await mount(t, async () => treePage([loop[0]]), { base: () => runningDetailResponse('17'), starts: async () => { await gate?.promise; if (failure) throw failure; return there ? [start] : []; } }), { window } = run.dom;
+  const go = async hash => { window.location.hash = hash; window.dispatchEvent(new Event('hashchange')); await settle(); };
+  const chosen = () => run.name(run.rows().find(node => node.getAttribute('aria-selected') === 'true')), select = label => { run.find(label).focus(); run.find(label).dispatchEvent(new Event('focus')); };
+  for (const [other, expected] of [[null, 'Child.dtsx'], ['Prepare', 'Prepare']]) {
+    select('Child.dtsx'); await go('#executables'); gate = Promise.withResolvers(); await go('#tree');
+    assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [false, 'Package'], 'the rows come first');
+    if (other) select(other);
+    gate.resolve(); gate = null; await settle(); assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [true, expected]);
+  }
+  // One that is not there once the read is over is given up, also where the starts could not be read.
+  select('Child.dtsx'); await go('#executables'); failure = new ApiError('timeout'); await go('#tree'); assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [false, 'Package']);
+  failure = null; await run.refresh(); assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [true, 'Package']);
+  // Nor does it come back to a view that was not on screen when that read ended.
+  const press = async name => { run.dom.get(name).dispatchEvent(new Event('click')); await settle(); };
+  Object.defineProperty(Object.getPrototypeOf(run.dom.root), 'offsetWidth', { configurable: true, get: () => 0 }); t.after(() => { delete Object.getPrototypeOf(run.dom.root).offsetWidth; });
+  run.dom.get('time-scroll').clientWidth = 1400;
+  select('Child.dtsx'); await go('#executables'); gate = Promise.withResolvers(); await go('#tree'); await press('tree-to-time');
+  failure = new ApiError('timeout'); gate.resolve(); gate = null; await settle(); failure = null; await run.refresh(); await press('time-to-recorded'); assert.equal(chosen(), 'Package');
+  // Left again before the starts were there, the tab still keeps the choice.
+  select('Child.dtsx'); await go('#executables'); gate = Promise.withResolvers(); await go('#tree'); await go('#executables'); gate.resolve(); gate = null; await go('#tree'); assert.equal(chosen(), 'Child.dtsx');
+  select('Child.dtsx'); there = false; await run.refresh(); assert.equal(chosen(), 'Package'); there = true; await run.refresh(); assert.equal(chosen(), 'Package');
+});
+
 test('a recording state gives no colour of a result; the executable that follows shows its own', async t => {
   const at = { execution_path: '\\Package\\Run\\Child' }, done = { ended_at: wireTime, duration_seconds: 0, state: 'complete' };
   let rows = [loop[0]], start = child('5', at);
