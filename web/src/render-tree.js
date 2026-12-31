@@ -154,7 +154,7 @@ export function mountTree(root, { metadata, actions }) {
       describe(null);
       view = untouched();
       before = null;
-      failedOnly.setAttribute('aria-pressed', 'false');
+      failedOnly.checked = false;
       current = null;
       trail = [];
     }
@@ -492,10 +492,10 @@ export function mountTree(root, { metadata, actions }) {
       const now = position(node);
       if (now.left !== place.left || now.top !== place.top) reveal(node);
     }
-    // A button that goes leaves its focus to the diagram.
-    function hide(button, value) {
-      if (value && document.activeElement === button) scroll.focus({ preventScroll: true });
-      button.hidden = value;
+    // A control that goes leaves its focus to the diagram.
+    function hide(control, value) {
+      if (value && control.contains(document.activeElement)) scroll.focus({ preventScroll: true });
+      control.hidden = value;
     }
     // Puts every called box beside its row, or below the one before it, and joins the two with a line. As no line runs
     // upwards, lines that overlap or nearly touch keep apart when the upper one turns further right, each in a lane of its own.
@@ -616,7 +616,7 @@ export function mountTree(root, { metadata, actions }) {
       if (focused && execution !== null) toggle.focus({ preventScroll: true });
     }
     // Offered once a failed iteration is loaded, and until it is off again.
-    const offerFailed = () => hide(failedOnly, !tree?.failedIterations && !before);
+    const offerFailed = () => hide(failedOnly.parentElement, !tree?.failedIterations && !before);
     listen(retry, 'click', () => { if (!busy) actions.retry(); });
     listen(expand, 'click', () => { if (tree) toggleFill(); });
     listen(failedOnly, 'click', () => {
@@ -630,7 +630,7 @@ export function mountTree(root, { metadata, actions }) {
         ways.clear();
         openWays();
       }
-      failedOnly.setAttribute('aria-pressed', String(before !== null));
+      failedOnly.checked = before !== null;
       if (tree) paint();
       offerFailed();
     });
@@ -696,7 +696,7 @@ export function mountTree(root, { metadata, actions }) {
         shown = drawn = [];
         tree = page = calls = execution = null;
         retry.disabled = failedOnly.disabled = collapse.disabled = expand.disabled = true;
-        retry.hidden = failedOnly.hidden = collapse.hidden = expand.hidden = partial.hidden = true;
+        retry.hidden = failedOnly.parentElement.hidden = collapse.hidden = expand.hidden = partial.hidden = true;
         partial.textContent = '';
         status.title = '';
       },

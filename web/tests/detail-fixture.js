@@ -97,7 +97,9 @@ export function detailDOM() {
   nodes.set('[data-detail-tab-panel="tree"]', treePanel);
   get('execution-detail').append(get('tree-toggle'), treePanel);
   treePanel.append(get('tree-panel'));
-  get('tree-panel').append(...['failed', 'collapse', 'notice', 'status', 'retry', 'expand', 'partial', 'current', 'scroll'].map(key => get(`tree-${key}`)));
+  const failedLabel = new Node(document, 'label');
+  failedLabel.append(get('tree-failed')); get('tree-panel').append(failedLabel);
+  get('tree-panel').append(...['collapse', 'notice', 'status', 'retry', 'expand', 'partial', 'current', 'scroll'].map(key => get(`tree-${key}`)));
   get('tree-scroll').append(get('tree-diagram'));
   get('tree-panel').append(get('tree-source'), get('tree-to-time'), get('tree-to-file'));
   treePanel.append(get('time-panel'));
@@ -110,7 +112,7 @@ export function detailDOM() {
   const callLabel = new Node(document, 'label');
   callLabel.append(get('file-call')); get('file-panel').append(callLabel);
   get('file-panel').hidden = true;
-  get('tree-panel').hidden = get('tree-retry').hidden = get('tree-failed').hidden = get('tree-collapse').hidden = get('tree-expand').hidden = true;
+  get('tree-panel').hidden = get('tree-retry').hidden = failedLabel.hidden = get('tree-collapse').hidden = get('tree-expand').hidden = true;
   get('events-panel').append(get('events-filters'));
   get('executables-panel').append(get('executables-filters'));
   get('executables-filters').append(...['result','q','apply','reset'].map(key => get(`executables-${key}`)));

@@ -388,7 +388,8 @@ const source = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 test('the outline of a field keeps 3:1 on the page and on a panel, and that of other buttons stays light', async () => {
   const sheet = await loadStylesheet(), field = 'var(--sd-field-border)';
   for (const own of ['input', 'select', 'textarea', ['input', '.history-scope input'], ['select', '.history-scope select'],
-    ['select', '.theme-choice'], ['input', '.event-search input']]) await expectStyle(assert, sheet, own, 'border-color', field);
+    ['select', '.theme-choice']]) await expectStyle(assert, sheet, own, 'border-color', field);
+  for (const box of ['.open-execution', '.search-field']) await expectStyle(assert, sheet, box, 'border', `1px solid ${field}`);
   assert.deepEqual(sheet.setting('border-color', value => value === field).map(rule => rule.selector),
     ['input', 'select', 'textarea', '.filter-trigger']);
   await expectStyle(assert, sheet, ['button', '.filter-trigger'], 'border-color', field);
@@ -449,8 +450,7 @@ test('one height for a control and one for a small control inside a line', async
 test('compact toolbar controls, inline Retry, aligned titles and grouped pagers', async () => {
   const sheet = await loadStylesheet();
   await expectStyle(assert, sheet, '.toolbar-meta > .inline-status', 'flex', '0 1 auto');
-  for (const control of ['.table-toolbar > button', '.toolbar-filters button:not(.info-trigger)', '.table-toolbar select',
-    '.table-toolbar input']) {
+  for (const control of ['.table-toolbar > button', '.toolbar-filters > button', '.table-toolbar select']) {
     await expectStyle(assert, sheet, control, 'height', 'var(--sd-control-height)');
   }
   // The History name suggestions lie over the page beneath their field.
@@ -472,10 +472,10 @@ test('compact toolbar controls, inline Retry, aligned titles and grouped pagers'
   await expectStyle(assert, sheet, '.table-toolbar > :where(label)', 'max-width', '100%');
   await expectStyle(assert, sheet, ['.table-toolbar select', '.table-toolbar > :where(label) > select'], 'min-width', '0');
   // The cap does not outrank a label's own limit: Bucket keeps 28rem on wide screens.
-  await expectStyle(assert, sheet, ['.table-toolbar > :where(label)', '.timeline-choice'], 'max-width', '28rem', { width: 1280 });
+  await expectStyle(assert, sheet, ['.table-toolbar > :where(label)', '.timeline-choice'], 'max-width', 'min(28rem, 100%)', { width: 1280 });
   // The calls of a package file can have long paths: their select gives way to the other controls.
   for (const [property, value] of [['flex', '0 99 auto'], ['min-width', '8rem'], ['max-width', 'min(24rem, 100%)']]) {
-    await expectStyle(assert, sheet, ['.table-toolbar > label', '.table-toolbar > :where(label)', '.table-toolbar > .file-call'], property, value);
+    await expectStyle(assert, sheet, ['.table-toolbar > label', '.table-toolbar > :where(label)', '.diagram-toolbar > .file-call'], property, value);
   }
   // Neither a failed refresh nor a note that recorded rows are missing is cut short.
   await expectStyle(assert, sheet, ['.inline-status', '.toolbar-meta > .inline-status', '.toolbar-meta > :is([data-file-status], [data-whole])'], 'white-space', 'normal');
@@ -483,6 +483,58 @@ test('compact toolbar controls, inline Retry, aligned titles and grouped pagers'
   await expectStyle(assert, sheet, '.chart-heading', 'flex-wrap', 'wrap');
   const controls = source('../../dashboard/templates/app/controls.html');
   assert.match(controls, /<div class="table-paging">\s*<label class="page-size">/);
+});
+
+test('buttons that belong together are one control, and the toolbars of the Tree tab have one order', async () => {
+  const sheet = await loadStylesheet(), narrow = { width: 740 };
+  const press = '.segments > button';
+  for (const [property, value] of [['border', '0'], ['background', 'none'], ['min-height', 'calc(var(--sd-control-height) - 6px)']]) {
+    await expectStyle(assert, sheet, ['button', press], property, value);
+  }
+  // As high as the other controls, in as many lines as it needs with large text.
+  for (const [property, value] of [['min-height', 'var(--sd-control-height)'], ['flex-wrap', 'wrap'], ['max-width', '100%']]) {
+    await expectStyle(assert, sheet, '.segments', property, value);
+  }
+  // A part that takes no press is paler without the ground of a lone button; the chosen one keeps its colour while it waits.
+  const off = ':is(button:disabled, button[aria-disabled="true"])';
+  for (const state of [':disabled', '[aria-disabled="true"]']) {
+    await expectStyle(assert, sheet, [`button${state}`, press, `.segments > ${off}`], 'background', 'none');
+    assert.match(await sheet.get([`button${state}`, press, `.segments > ${off}`], 'color'), /^color-mix\(/);
+    for (const property of ['background', 'color']) {
+      assert.match(await sheet.get([`button${state}`, press, `.segments > ${off}`, `${press}[aria-pressed="true"]`], property), /^var\(--sd-action/);
+    }
+  }
+  // The search button stands in its field, with one ring for the field.
+  await expectStyle(assert, sheet, ['input', ':is(.open-execution, .search-field) > :is(input, button)'], 'border', '0');
+  await expectStyle(assert, sheet, ':is(.open-execution, .search-field):has(> input:focus-visible)', 'outline', '2px solid var(--sd-action)');
+  // With a text that was not sent it is the main button: its own ground at rest, under the pointer and inside the ring.
+  const inside = ':is(.open-execution, .search-field) > ', main = ['button', '.button-primary', `${inside}button`];
+  await expectStyle(assert, sheet, main, 'background', 'var(--sd-action)');
+  await expectStyle(assert, sheet, [...main, 'button:hover:enabled:not([aria-disabled="true"])', '.button-primary:hover:enabled:not([aria-disabled="true"])'],
+    'background', 'var(--sd-action-hover)');
+  await expectStyle(assert, sheet, [':focus-visible', `${inside}button:focus-visible`, `${inside}.button-primary:focus-visible`], 'outline-color', 'var(--sd-surface)');
+  assert.ok(sheet.setting('background').filter(rule => rule.selector.startsWith(inside)).every(rule => rule.selector.includes(':not(.button-primary)')));
+  // The chosen part keeps its ground under the pointer too.
+  await expectStyle(assert, sheet, ['button:hover:enabled:not([aria-disabled="true"])', `${press}[aria-pressed="true"]`, `${press}[aria-pressed="true"]:hover`],
+    'background', 'var(--sd-action-soft)');
+  // Narrow: the view with Expand view and the tip, the tools, the calls of a package, what the toolbar says.
+  const part = name => [`.diagram-toolbar > *`, `.diagram-toolbar > ${name}`];
+  for (const [name, order] of [['.segments:first-child', '0'], ['.toolbar-ends', '0'], ['.button-quiet', '2'], ['.file-call', '3'], ['.toolbar-meta', '4']]) {
+    await expectStyle(assert, sheet, part(name), 'order', order, narrow);
+    assert.equal(await sheet.get(part(name), 'order', { width: 1280 }), undefined);
+  }
+  await expectStyle(assert, sheet, '.diagram-toolbar::after', 'flex-basis', '100%', narrow);
+  await expectStyle(assert, sheet, '.diagram-toolbar', 'reading-flow', 'flex-visual', narrow);
+  // No line stands before a tool that is not on view.
+  await expectStyle(assert, sheet, '.toolbar-rule:has(+ [hidden])', 'display', 'none');
+  const detail = source('../../dashboard/templates/app/execution.html');
+  const bars = [...detail.matchAll(/<div class="table-toolbar diagram-toolbar">([\s\S]*?)<div class="toolbar-ends">/g)].map(match => match[1]);
+  assert.equal(bars.length, 3);
+  for (const bar of bars) {
+    const names = [...bar.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1]);
+    assert.deepEqual(names.slice(0, 4), ['Recorded', 'Timeline', 'Package file', 'Collapse all'], 'the same controls at the same place');
+    assert.doesNotMatch(bar, /toolbar-rule"><\/span>\s/, 'the line stands right before its tool');
+  }
 });
 
 test('the page reserves its scrollbar gutter and disclosure styles follow expanded state', async () => {
@@ -788,7 +840,8 @@ test('summary counts sit flush in their cards and the filter checkbox label keep
 test('in forced colours what only a background or a shade says keeps a colour of its own', async () => {
   const sheet = await loadStylesheet(), forced = { media: '(forced-colors: active)' };
   // The rules that match each control: its own and the one for all controls that are chosen.
-  const chosen = [['.filter-presets [aria-pressed="true"]', 'button[aria-pressed="true"]'], ['.catalog-choice[aria-pressed="true"]', 'button[aria-pressed="true"]'],
+  const chosen = [['.filter-presets > [aria-pressed="true"]', 'button[aria-pressed="true"]'],
+    ['.segments > button[aria-pressed="true"]', '.segments > button', 'button[aria-pressed="true"]'], ['.catalog-choice[aria-pressed="true"]', 'button[aria-pressed="true"]'],
     ['.detail-tab-list button[aria-selected="true"]', 'button[aria-selected="true"]'], ['.suggestions [aria-selected="true"]', 'li[aria-selected="true"]'],
     ['.summary-card[aria-current="true"]'], ['[data-timeline-toggle][aria-expanded="true"]'], ['[data-history-chart-toggle][aria-expanded="true"]']];
   for (const control of chosen) {
@@ -813,11 +866,9 @@ test('in forced colours what only a background or a shade says keeps a colour of
   await expectStyle(assert, sheet, '.chart-frame [data-chart-status="4"]', 'stroke-width', '2', forced);
   await expectStyle(assert, sheet, '.chart-frame [data-chart-status="4"]', 'vector-effect', 'non-scaling-stroke', forced);
   await expectStyle(assert, sheet, '[data-chart-status="4"]::before', 'outline', '1px solid CanvasText', forced);
-  for (const state of ['pressed', 'selected', 'current', 'expanded']) {
-    const waiting = `[aria-${state}="true"][aria-disabled="true"]`;
-    await expectStyle(assert, sheet, `${waiting}:not(:focus-visible)`, 'outline', '1px dashed HighlightText', forced);
-    await expectStyle(assert, sheet, [':focus-visible', waiting], 'outline-style', 'dashed', forced);
-  }
+  const waiting = `:is(${['pressed', 'selected', 'current', 'expanded'].map(state => `[aria-${state}="true"]`).join(', ')}):is([aria-disabled="true"], :disabled)`;
+  await expectStyle(assert, sheet, `${waiting}:not(:focus-visible)`, 'outline', '1px dashed HighlightText', forced);
+  await expectStyle(assert, sheet, [':focus-visible', waiting], 'outline-style', 'dashed', forced);
   for (const part of ['span', 'strong']) {
     await expectStyle(assert, sheet, [`.summary-card[aria-disabled="true"]:not([aria-current="true"]) > ${part}`, `.summary-card > ${part}`], 'color', 'GrayText', forced);
   }
