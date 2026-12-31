@@ -17,8 +17,9 @@ export function drawIcon(document, className, ...shapes) {
 }
 
 // What both diagrams of the Tree tab have around them: a region that scrolls, by dragging as well, below the details of the
-// selected step, in a panel that can fill the browser window. `onFill` is called before the size of the region changes.
-export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }) {
+// selected step, in a panel that can fill the browser window. `onFill` is called before the size of the region changes;
+// `chosen` gives the node of the selected step, of an open container its head, or null.
+export function mountFrame({ panel, scroll, details, expand, chosen, onFill = () => {} }) {
   return mountParts((own, dispose) => {
     const document = panel.ownerDocument, window = document.defaultView;
     const listen = (node, event, handler) => {
@@ -28,7 +29,6 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
     own(mountPan(scroll));
     // What gives the rest of the page its focus and presses back, while the panel fills the window.
     let outside = null;
-    let described = null, chosen = null;   // the selected step and its node, of an open container its head
     // The region takes what the window has left below its top, so that both ends of it are on view on a page not scrolled.
     // A path too long for the strip above it scrolls there, by the keyboard as well.
     function fit() {
@@ -61,11 +61,16 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
         outside = null;
       }
       fit();
-      // The frame gets smaller, and the page is where it was: the selected step may stand outside of either, also while a
-      // control of the toolbar has the focus. A part of the diagram that has it, such as a button of a loop, goes first.
-      const focused = document.activeElement, inside = scroll.contains(focused) && !focused.contains(chosen);
-      if (!value) (inside ? focused : chosen)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
+    // Back to the page by the user's own hand. The frame gets smaller, and the page is where it was: the selected step may
+    // stand outside of either, also while a control of the toolbar has the focus. A part of the diagram that has it, such as
+    // a button of a loop, goes first.
+    function restore() {
+      fill(false);
+      const step = chosen(), focused = document.activeElement, inside = scroll.contains(focused) && !focused.contains(step);
+      (inside ? focused : step)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+    const toggleFill = () => { if (outside === null) fill(true); else restore(); };
     own(() => fill(false));
     // Something to drag: the diagram is larger than its region.
     function markPannable(drawn) {
@@ -111,8 +116,8 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
     // The details are on view only with a selected step (`node`, of an open container its head). When they appear the
     // diagram stays where it was as far as it can scroll, but does not leave beneath them a step that was on view.
     // Another step starts at the top of a strip that scrolls; a refresh leaves it where it is.
+    let described = null;
     function showDetails(node, step) {
-      chosen = node;
       if (described !== step) details.scrollTop = 0;
       described = step;
       if (!node) {
@@ -133,8 +138,8 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
     listen(document, 'keydown', event => {
       if (event.key !== 'Escape' || outside === null || event.defaultPrevented) return;
       event.preventDefault();
-      fill(false);
+      restore();
     });
-    return { fit, fill, toggleFill: () => fill(outside === null), markPannable, position, reveal, afterPress, showDetails, dispose };
+    return { fit, fill, toggleFill, markPannable, position, reveal, afterPress, showDetails, dispose };
   });
 }

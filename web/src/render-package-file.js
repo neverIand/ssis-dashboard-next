@@ -68,7 +68,7 @@ export function mountPackageFile(root, { metadata, actions }) {
     const panel = get('panel'), scroll = get('scroll'), canvas = get('diagram'), details = get('current'), status = get('status');
     const pick = get('open'), input = get('input'), collapse = get('collapse'), expand = get('expand'), callChoice = get('call');
     const display = createDisplay({ timeZone: metadata.display_timezone });
-    const frame = own(mountFrame({ panel, scroll, details, expand }));
+    const frame = own(mountFrame({ panel, scroll, details, expand, chosen: () => selected && current ? headOf(current) : null }));
     const element = (tag, className, text = '') => {
       const node = document.createElement(tag);
       if (className) node.className = className;

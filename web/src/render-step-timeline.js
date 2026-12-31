@@ -26,7 +26,7 @@ export function mountStepTimeline(root, { metadata, actions }) {
     const whole = get('whole'), fitStep = get('step'), closer = get('in'), wider = get('out');
     const display = createDisplay({ timeZone: metadata.display_timezone }), count = display.quantity;
     const reserveSpace = reserveLoadingSpace(scroll);
-    const frame = own(mountFrame({ panel, scroll, details, expand }));
+    const frame = own(mountFrame({ panel, scroll, details, expand, chosen: () => (selected && records.get(current)?.node) || null }));
     const element = (tag, className, ...children) => {
       const node = document.createElement(tag);
       if (className) node.className = className;
