@@ -261,11 +261,11 @@ test('a recorded row without a result never says Running, even while the executi
 
 test('Failed iterations only starts from the choices of the user, opens the way to each failure and gives the choices back', async t => {
   const run = await mount(t, async () => treePage(pair)), button = run.dom.get('tree-failed');
-  assert.equal(button.hidden, false);
+  assert.equal(button.parentElement.hidden, false);
   run.find('Loop').dispatchEvent(new Event('click'));
   assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop', 'Iteration 1', 'Iteration 2']);
   button.dispatchEvent(new Event('click'));
-  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.equal(button.checked, true);
   assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop', 'Iteration 2', 'Load']);
   button.dispatchEvent(new Event('click'));
   assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop', 'Iteration 1', 'Iteration 2']);
@@ -352,15 +352,15 @@ test('Failed iterations only is offered once a failed iteration is loaded, and s
   let rows = [loop[1]];
   const run = await mount(t, async () => treePage(rows));
   const button = run.dom.get('tree-failed');
-  assert.deepEqual([button.hidden, run.holds('Loop')], [true, '1 iteration']);
-  rows = [loop[1], loop[2]]; await run.refresh(); assert.equal(button.hidden, false);
+  assert.deepEqual([button.parentElement.hidden, run.holds('Loop')], [true, '1 iteration']);
+  rows = [loop[1], loop[2]]; await run.refresh(); assert.equal(button.parentElement.hidden, false);
   // Once on, it stays until it is off, whatever a refresh brings; a loop without a failure has nothing to open there.
   button.dispatchEvent(new Event('click')); rows = [loop[1]]; await run.refresh();
-  assert.deepEqual([button.hidden, run.names(), run.holds('Loop'), run.detail('Loop')],
+  assert.deepEqual([button.parentElement.hidden, run.names(), run.holds('Loop'), run.detail('Loop')],
     [false, ['Package', 'Loop'], null, '1 iteration · No row loaded']);
   assert.equal(run.find('Loop').getAttribute('aria-expanded'), null);
   button.focus(); button.dispatchEvent(new Event('click'));
-  assert.deepEqual([button.hidden, run.dom.document.activeElement === run.dom.get('tree-scroll')], [true, true]);
+  assert.deepEqual([button.parentElement.hidden, run.dom.document.activeElement === run.dom.get('tree-scroll')], [true, true]);
 });
 
 test('Collapse all closes the ways to failures too; Expand packages opens them again', async t => {
@@ -408,9 +408,9 @@ test('Failed iterations only can be switched off while the tab reads its tree ag
   only.dispatchEvent(new Event('click'));
   const go = async tab => { dom.window.location.hash = `#${tab}`; dom.window.dispatchEvent(new Event('hashchange')); await settle(); };
   await go('children'); hold = deferred(); await go('tree');
-  assert.deepEqual([run.rows().length, only.hidden, only.disabled], [0, false, false]);
-  only.dispatchEvent(new Event('click')); assert.deepEqual([only.getAttribute('aria-pressed'), only.hidden], ['false', true]);
-  only.dispatchEvent(new Event('click')); assert.equal(only.getAttribute('aria-pressed'), 'false', 'nothing to switch on yet');
+  assert.deepEqual([run.rows().length, only.parentElement.hidden, only.disabled], [0, false, false]);
+  only.dispatchEvent(new Event('click')); assert.deepEqual([only.checked, only.parentElement.hidden], [false, true]);
+  only.dispatchEvent(new Event('click')); assert.equal(only.checked, false, 'nothing to switch on yet');
   hold.resolve(); await settle(); assert.deepEqual(run.names(), ['Package', 'Prepare', 'Loop']);
 });
 
@@ -488,7 +488,7 @@ test('a read that finds no rows forgets the choices', async t => {
   const run = await mount(t, async () => treePage(rows));
   run.dom.get('tree-failed').dispatchEvent(new Event('click'));
   rows = []; await run.refresh(); rows = loop; await run.refresh();
-  assert.deepEqual([run.rows().length, run.dom.get('tree-failed').getAttribute('aria-pressed')], [3, 'false']);
+  assert.deepEqual([run.rows().length, run.dom.get('tree-failed').checked], [3, false]);
 });
 
 test('another execution starts without the choices of the last one', async t => {
@@ -499,7 +499,7 @@ test('another execution starts without the choices of the last one', async t => 
   dom.get('tree-failed').dispatchEvent(new Event('click')); assert.equal(treeRows(dom).length, 5);
   const [first] = treeRows(dom); first.focus(); first.dispatchEvent(new Event('focus'));
   tab.render({ ...state, page: treePage(loop) }, false, detailResponse('18').data);
-  assert.deepEqual([treeRows(dom).length, dom.get('tree-failed').getAttribute('aria-pressed')], [3, 'false']);
+  assert.deepEqual([treeRows(dom).length, dom.get('tree-failed').checked], [3, false]);
   // The row at the same place is another one: it has neither the focus nor the selection.
   assert.ok(dom.document.activeElement === dom.get('tree-scroll'));
   assert.deepEqual([treeRows(dom)[0].getAttribute('aria-selected'), dom.get('tree-current').hidden], ['false', true]);
@@ -880,7 +880,7 @@ test('Retry that goes in the expanded view leaves its focus to the diagram', asy
 
 test('a result without a known name takes no part of a failure, whatever its code', async t => {
   const run = await mount(t, async () => treePage([row('1', '\\Main'), row('2', '\\Main\\L[1]\\Run\\A', { ...childOf('A'), result: { code: 1, name: 'unknown' } })]), { results: [success] });
-  assert.deepEqual([run.dom.get('tree-failed').hidden, run.holds('L')], [true, '1 iteration · 1 package']);
+  assert.deepEqual([run.dom.get('tree-failed').parentElement.hidden, run.holds('L')], [true, '1 iteration · 1 package']);
   for (const label of ['L', 'Iteration 1']) run.find(label).dispatchEvent(new Event('click'));
   assert.deepEqual(run.figures('A.dtsx')[1], 'Unknown (1)');
   assert.deepEqual([boxesOf(run.dom)[1].dataset.result, linesOf(run.dom)[0].dataset.result, run.find('Run').getAttribute('data-calls')], ['unknown', 'unknown', 'unknown']);

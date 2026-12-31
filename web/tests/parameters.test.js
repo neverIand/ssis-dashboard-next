@@ -81,7 +81,7 @@ test('a scoped response rejects rows from another or unknown scope', () => {
 
 test('Parameters renders the scope presets before the table with All initially pressed', () => {
   const template = readFileSync(new URL('../../dashboard/templates/app/execution.html', import.meta.url), 'utf8');
-  const group = template.match(/<div[^>]+role="group" aria-label="Parameter scope">([\s\S]*?)<\/div>/);
+  const group = template.match(/<div[^>]+role="group" aria-label="Parameter scope">([\s\S]*?)<div class="toolbar-meta">/);
   assert.ok(group);
   assert.ok(group.index < template.indexOf('data-parameters-table'));
   assert.deepEqual([...group[1].matchAll(/data-parameters-scope-(\w+) aria-pressed="(true|false)">([^<]+)/g)]
@@ -565,7 +565,7 @@ test('a filtered response rejects rows outside its scopes or types', async () =>
 
 test('the Custom button opens the scope and type filter beside the scope presets', () => {
   const template = readFileSync(new URL('../../dashboard/templates/app/execution.html', import.meta.url), 'utf8');
-  const group = template.match(/<div[^>]+role="group" aria-label="Parameter scope">([\s\S]*?)<\/div>/);
+  const group = template.match(/<div[^>]+role="group" aria-label="Parameter scope">([\s\S]*?)<div class="toolbar-meta">/);
   assert.match(group[1], /data-parameters-custom aria-pressed="false" aria-haspopup="dialog" popovertarget="parameters-filter-picker">Custom…</);
   assert.match(template, /id="parameters-filter-picker"[^>]+data-parameters-filter-options role="dialog"[^>]+popover="auto"/);
   for (const node of ['scope-choices', 'type-choices', 'types-all', 'types-none', 'apply']) {

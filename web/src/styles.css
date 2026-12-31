@@ -255,9 +255,9 @@ body > header {
   font-size: var(--sd-font-s);
 }
 .theme-choice { width: auto; max-width: 6.5rem; font-size: var(--sd-font-xs); }
-/* One field with its button inside, at the right end: the form has the border, so the text ends where the button begins. */
-.open-execution {
-  display: flex; align-items: stretch; gap: 3px; width: var(--sd-open-execution-width); min-height: var(--sd-control-height); padding: 2px;
+/* One field with its button inside, at the right end: the box has the border, so the text ends where the button begins. */
+.open-execution, .search-field {
+  display: flex; align-items: stretch; gap: 3px; min-height: var(--sd-control-height); padding: 2px;
   border: 1px solid var(--sd-field-border); border-radius: var(--sd-radius-small); background: var(--sd-surface); font-size: var(--sd-font-xs);
   & > :is(input, button) { min-height: 0; border: 0; font-size: inherit; }
   & > input { flex: 1; min-width: 0; outline: 0; }
@@ -266,6 +266,8 @@ body > header {
   & > button:focus-visible { outline-offset: -2px; }
   &:has(> input:focus-visible) { outline: 2px solid var(--sd-action); outline-offset: 3px; }
 }
+.open-execution { width: var(--sd-open-execution-width); }
+.search-field { flex: 1; min-width: min(12rem, 100%); }
 
 main {
   display: grid;
@@ -453,18 +455,18 @@ main {
 
 /* ---- Toolbars and filters ---- */
 
-.section-actions, .toolbar-filters, .pagination, [data-history-presets] { display: flex; align-items: center; gap: 0.4rem; }
-.table-toolbar { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; min-width: 0; border-bottom: 1px solid var(--sd-border); }
+.section-actions, .toolbar-filters { display: flex; align-items: center; gap: 0.4rem; }
+.toolbar-filters { flex-wrap: wrap; }
+.table-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; min-width: 0; border-bottom: 1px solid var(--sd-border); }
 .table-toolbar > h2 { flex: 0 0 auto; }
 .table-toolbar label, .toolbar-filters label { display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; font-size: var(--sd-font-xs); }
 .table-toolbar select { width: auto; }
-.table-toolbar > label, .table-toolbar > button, .pagination { flex: 0 0 auto; }
+.table-toolbar > label, .table-toolbar > button { flex: 0 0 auto; }
 .toolbar-meta { display: flex; align-items: center; flex: 1 1 12rem; gap: 0.4rem; min-width: 5rem; overflow: hidden; }
 .toolbar-meta > .inline-status { flex: 0 1 auto; margin: 0; }
 /* What is said of a package file, that a refresh failed and that recorded rows are missing is read in full. */
 .toolbar-meta > :is([data-file-status], [data-whole]) { white-space: normal; overflow-wrap: anywhere; }
 /* An error stated in full in the toolbar gets its own full-width line instead of squeezing the controls. */
-.table-toolbar:has(> .toolbar-meta > .inline-status[data-error]) { flex-wrap: wrap; }
 .toolbar-meta:has(> .inline-status[data-error]) { order: 1; flex-basis: 100%; overflow: visible; }
 .inline-status[data-error] { white-space: normal; overflow-wrap: anywhere; color: var(--sd-error); user-select: text; }
 .toolbar-meta > .inline-notice { flex: 0 1 auto; max-width: 65%; }
@@ -483,9 +485,33 @@ main {
 .table-toolbar > :where(label) { max-width: 100%; }
 .table-toolbar > :where(label) > select { min-width: 0; }
 /* One line and smaller text inside table toolbars; the inline Retry stays smaller. */
-.table-toolbar > button, .toolbar-filters button:not(.info-trigger), .table-toolbar select, .table-toolbar input {
+.table-toolbar > button, .toolbar-filters > button, .table-toolbar select {
   height: var(--sd-control-height); padding-block: 0; font-size: var(--sd-font-xs);
 }
+/* Buttons that belong together, one control with parts: one of several, zoom, pages. Too wide for its place it takes more lines. */
+.segments {
+  display: inline-flex; flex-wrap: wrap; flex: 0 0 auto; gap: 2px; max-width: 100%; min-height: var(--sd-control-height); padding: 2px;
+  border: 1px solid var(--sd-control-border); border-radius: var(--sd-radius-small); background: var(--sd-surface);
+  & > button {
+    flex: 1 0 auto; height: auto; min-height: calc(var(--sd-control-height) - 6px); padding: 0 0.6rem; border: 0; border-radius: var(--sd-radius-chip);
+    background: transparent; font-size: var(--sd-font-xs);
+  }
+  & > .icon-button { width: 1.9rem; min-width: 1.9rem; padding: 0; }
+  & > :is(button:disabled, button[aria-disabled="true"]) { color: color-mix(in srgb, var(--sd-secondary) 50%, transparent); }
+  & > button[aria-pressed="true"] { background: var(--sd-action-soft); color: var(--sd-action); }
+  & > button:focus-visible { outline-offset: 1px; }
+}
+/* The toolbars of the Tree tab: which view, its tools, and at the right end the count, Expand view and the tip. */
+.diagram-toolbar {
+  & > .button-quiet { padding-inline: 0.5rem; }
+  & > .check-label { min-height: 0; margin: 0; }
+  & > .toolbar-meta { justify-content: flex-end; }
+  /* Long paths leave the other controls their room, so the calls of a package shrink first; the whole path is in the tooltip. */
+  & > .file-call { flex: 0 99 auto; min-width: 8rem; max-width: min(24rem, 100%); }
+}
+.toolbar-ends { display: flex; align-items: center; flex: none; margin-inline-start: auto; }
+/* A line before each group on view. */
+.toolbar-rule { flex: none; width: 1px; height: 1.3rem; background: var(--sd-border); &:has(+ [hidden]) { display: none; } }
 
 .filter-fields {
   margin: 0;
@@ -566,8 +592,10 @@ main {
 .exact-times > p { font-size: var(--sd-font-xs); color: var(--sd-secondary); }
 .history-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.2rem 1rem; margin: 0 0 0.8rem; }
 .filter-presets { gap: 0.3rem; }
-.filter-presets button { padding-inline: 0.5rem; }
-.filter-presets [aria-pressed="true"], [data-tree-failed][aria-pressed="true"],
+.filter-presets > button { padding-inline: 0.5rem; }
+/* What is chosen reads like the label of a list. */
+.filter-presets > span:first-child { color: var(--sd-secondary); font-size: var(--sd-font-xs); font-weight: 600; }
+.filter-presets > [aria-pressed="true"],
 [data-history-chart-toggle][aria-expanded="true"], [data-timeline-toggle][aria-expanded="true"] {
   background: var(--sd-action-soft); border-color: var(--sd-action); color: var(--sd-action);
 }
@@ -842,7 +870,6 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 .row-disclosure[open] > summary::before { content: '▾' / ''; }
 .row-disclosure > summary:hover { color: var(--sd-action); }
 [data-events-table] tr[data-severity="error"] :is(.event-preview, .event-body), [data-first-error-message] { font-family: var(--sd-font-mono); }
-.event-search { flex: 1; min-width: 7rem; }
 /* The step whose events are listed, chosen in Executables or the Tree tab. */
 .event-step {
   display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 0.25rem 0.6rem; border-bottom: 1px solid var(--sd-border);
@@ -1039,9 +1066,7 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 /* A replacement read clears the chart rows; keep the data-table row where it was. */
 .timeline-panel[data-loading]:not([hidden]) { display: flex; flex-direction: column; }
 .timeline-panel[data-loading] > details { margin-top: auto; }
-/* Interval reads like the label of the list beside it. */
-.timeline-panel .filter-presets > span { color: var(--sd-secondary); font-size: var(--sd-font-xs); font-weight: 600; }
-.timeline-choice { min-width: 5rem; max-width: 28rem; flex: 1 1 auto; }
+.timeline-choice { min-width: 5rem; max-width: min(28rem, 100%); flex: 1 1 auto; }
 .timeline-choice select { width: 100%; }
 .timeline-panel .toolbar-meta { flex: 0 1 12rem; }
 .timeline-scroll { max-height: 24rem; }
@@ -1070,6 +1095,21 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   main { padding: 1.3333rem 1.0667rem; }
   .scope-trigger { max-width: min(24rem, 70vw); }
   .summary-card { padding: 0.6rem; }
+  /* The view with Expand view and the tip, then its tools, then what needs a line of its own. The keyboard follows
+     that order where the browser can. */
+  .diagram-toolbar {
+    gap: 0.3rem; reading-flow: flex-visual;
+    &::after { content: ''; order: 1; flex-basis: 100%; }
+    & > * { order: 2; }
+    & > .segments:first-child { order: 0; & > button { padding-inline: 0.45rem; } }
+    & > .toolbar-ends { order: 0; }
+    & > .toolbar-rule { display: none; }
+    & > .button-quiet { padding-inline: 0.3rem; }
+    & > .segments > button:not(.icon-button) { padding-inline: 0.4rem; }
+    & > .segments > .icon-button { width: 1.7rem; min-width: 1.7rem; }
+    & > .file-call { order: 3; flex: 1 1 100%; max-width: 100%; & > select { flex: 1; } }
+    & > .toolbar-meta { order: 4; flex: 1 1 auto; }
+  }
 }
 
 /* Paging stays reachable on long pages; fit is measured by the shared table viewport owner.
@@ -1125,7 +1165,7 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   }
   /* Number above label in every card, so 4-5 digit counts never collide or wrap unevenly. */
   .summary-card { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
-  .table-toolbar, .toolbar-filters, .filter-bar { flex-wrap: wrap; }
+  .filter-bar { flex-wrap: wrap; }
   .toolbar-meta { flex-basis: 12rem; }
   /* Beside status or scope presets the page count wraps in its own space instead of being cut short. */
   .filter-presets + .toolbar-meta > .inline-status { white-space: normal; text-wrap: balance; }
@@ -1157,10 +1197,8 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
   main { padding: 1rem; }
   .header-content nav { gap: 0.5rem; }
   .detail-title { gap: 0.3rem; }
-  .table-toolbar > .toolbar-meta { flex-basis: 100%; }
+  .table-toolbar:not(.diagram-toolbar) > .toolbar-meta { flex-basis: 100%; }
   .toolbar-filters > label { max-width: 100%; }
-  [data-history-presets] { flex-wrap: wrap; }
-  .timeline-choice { max-width: 100%; }
   /* The table scrolls on phones anyway; give names room to wrap at separators. */
   [data-execution-table] .name-cell { min-width: 10rem; }
 }

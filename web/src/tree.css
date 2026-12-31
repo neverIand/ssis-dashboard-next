@@ -420,8 +420,6 @@
   .time-overview { grid-template-columns: var(--room, 0px); width: var(--room, 0px); }
   .time-lines { left: 0; }
 }
-/* Long paths leave the other controls of the toolbar their room, so this one shrinks first; the whole path is in the tooltip. */
-.table-toolbar > .file-call { flex: 0 99 auto; min-width: 8rem; max-width: min(24rem, 100%); }
 /* A package file in the Tree tab: render-package-file.js gives each step its place, and the lines of its level lie under it.
    A name is copied from the details of the selected step. */
 [data-file-diagram] { user-select: none; }
