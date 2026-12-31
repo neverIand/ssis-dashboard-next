@@ -233,13 +233,24 @@ export function mountStepTimeline(root, { metadata, actions }) {
     }
     // The iterations that are the bar of their loop.
     const partsOf = ({ holder }) => holder.passes.filter(pass => line.extents.has(pass));
-    // From the first bar on view in a row to its last, or null without a time.
-    function extentOf(row) {
-      if (!row) return null;
+    // The times of the bars in a row, none without a time.
+    function spansOf(row) {
       const parts = partsOf(row).map(pass => line.extents.get(pass));
       const bars = parts.length ? parts : line.bars.get(row.node).map(({ from, to }) => [from, to ?? from]);
-      return bars.length ? [Math.min(...bars.map(([from]) => from)), Math.max(...bars.map(([, to]) => to))]
-        : line.extents.get(row.node) ?? null;
+      return bars.length ? bars : [line.extents.get(row.node) ?? []].filter(({ length }) => length);
+    }
+    // From the first bar in a row to its last, or null without a time.
+    function extentOf(row) {
+      const bars = row ? spansOf(row) : [];
+      return bars.length ? [Math.min(...bars.map(([from]) => from)), Math.max(...bars.map(([, to]) => to))] : null;
+    }
+    // Where a row stands from the part on view, `from` to `to`, if none of its bars is in it: all of them, or the nearest
+    // one where they lie on both sides. Null if one is on view, or without a time.
+    function awayOf(row, from, to) {
+      const extent = extentOf(row), away = ([start, end]) => Math.max(start - to, from - end);
+      if (!extent || away(extent) > 0) return extent;
+      const nearest = spansOf(row).reduce((a, b) => away(b) < away(a) ? b : a);
+      return away(nearest) > 0 ? nearest : null;
     }
     function barsOf(row) {
       const { node, holder } = row, { passes } = holder, own = line.bars.get(node);
@@ -395,20 +406,19 @@ export function mountStepTimeline(root, { metadata, actions }) {
       }), ...marks.map(mark => at(element('div', 'time-line'), mark)));
       place(windowMark, from, Math.min(to, line.length));
       for (const row of shown) {
-        const extent = zoom === null ? null : extentOf(row);
-        const side = !extent ? null : extent[1] < from ? 'before' : extent[0] > to ? 'after' : null;
-        attribute(records.get(row.key).node, 'data-off', side);
+        const away = zoom === null ? null : awayOf(row, from, to);
+        attribute(records.get(row.key).node, 'data-off', away && (away[1] < from ? 'before' : 'after'));
       }
     }
-    // Brings a row on view, clear of the axis, and its bar where that stands outside of the part on view.
+    // Brings a row on view, clear of the axis, and a bar of it where none is in the part on view.
     function reveal(row) {
       const box = records.get(row.key).node.getBoundingClientRect(), covered = head.offsetHeight;
       const top = box.top - scroll.getBoundingClientRect().top - covered, below = top + box.height - scroll.clientHeight + covered;
       if (top < 0) scroll.scrollTop += top; else if (below > 0) scroll.scrollTop += Math.min(top, below);
-      const extent = extentOf(row);
-      if (zoom === null || !extent || (extent[1] >= left && extent[0] <= left + room / scale)) return;
-      const width = (extent[1] - extent[0]) * scale;
-      scroll.scrollLeft = extent[0] * scale - (width < room ? (room - width) / 2 : room / 10);
+      const away = zoom === null ? null : awayOf(row, left, left + room / scale);
+      if (!away) return;
+      const width = (away[1] - away[0]) * scale;
+      scroll.scrollLeft = away[0] * scale - (width < room ? (room - width) / 2 : room / 10);
       drawWindow();
     }
     // Zooming keeps the bar of the selected step where it is, as far as it is on view, else the middle.
