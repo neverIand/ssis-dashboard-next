@@ -410,11 +410,16 @@ export function mountStepTimeline(root, { metadata, actions }) {
         attribute(records.get(row.key).node, 'data-off', away && (away[1] < from ? 'before' : 'after'));
       }
     }
-    // Brings a row on view, clear of the axis, and a bar of it where none is in the part on view.
-    function reveal(row) {
+    // Brings a row on view, clear of the axis.
+    function revealRow(row) {
       const box = records.get(row.key).node.getBoundingClientRect(), covered = head.offsetHeight;
       const top = box.top - scroll.getBoundingClientRect().top - covered, below = top + box.height - scroll.clientHeight + covered;
       if (top < 0) scroll.scrollTop += top; else if (below > 0) scroll.scrollTop += Math.min(top, below);
+    }
+    const bringBack = () => { if (frame.comesBack(tree !== null, busy) && selected) revealRow(rowOf(current)); };
+    // And a bar of it where none is in the part on view.
+    function reveal(row) {
+      revealRow(row);
       const away = zoom === null ? null : awayOf(row, left, left + room / scale);
       if (!away) return;
       const width = (away[1] - away[0]) * scale;
@@ -456,7 +461,7 @@ export function mountStepTimeline(root, { metadata, actions }) {
         const all = resized;
         request = null;
         resized = false;
-        if (all) { frame.fit(); draw(); } else drawWindow();
+        if (all) { frame.fit(); draw(); bringBack(); } else drawWindow();
       });
     };
     own(() => { if (request !== null) window.cancelAnimationFrame(request); });
@@ -547,6 +552,7 @@ export function mountStepTimeline(root, { metadata, actions }) {
         showRecordedStatus({ notice, partial, status }, display, { hidden, busy, state, page, calls, view: 'timeline',
           extra: [lost && `${count(lost, 'row', 'rows')} without a usable path not shown, see Recorded`] });
         frame.fit();
+        bringBack();
       },
       dispose() {
         reserveSpace(false);

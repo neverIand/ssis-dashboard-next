@@ -1611,6 +1611,20 @@ test('a focused row that moves to a new box is brought back into the frame', asy
   assert.equal(run.scroll.scrollLeft, 0, 'nor one after the reader moved away');
 });
 
+test('the selected row is on view again when the tab comes back', async t => {
+  const rows = Array.from({ length: 20 }, (_, n) => row(String(n + 1), `\\Main\\Step ${n}`));
+  const run = await inFrame(t, rows, { clientHeight: 100 }), { window } = run.dom;
+  const go = async hash => { window.location.hash = hash; window.dispatchEvent(new Event('hashchange')); await settle(); };
+  run.find('Step 15').focus(); run.find('Step 15').dispatchEvent(new Event('focus'));
+  await go('#events'); run.scroll.scrollTop = 0; await go('#tree');
+  const { top, height } = run.find('Step 15').getBoundingClientRect(); assert.deepEqual([run.scroll.scrollTop > 0, top + height], [true, 100]);
+  run.scroll.scrollTop = 0; await run.refresh(); assert.equal(run.scroll.scrollTop, 0, 'a refresh moves nothing');
+  // The tab can be shown after its views are rendered: without a size nothing is brought back yet.
+  await go('#events'); Object.assign(run.scroll, { scrollTop: 0, clientHeight: 0 }); await go('#tree'); assert.equal(run.scroll.scrollTop, 0);
+  run.scroll.clientHeight = 100; run.resize(); assert.ok(run.scroll.scrollTop > 0);
+  run.scroll.scrollTop = 0; run.resize(); assert.equal(run.scroll.scrollTop, 0, 'only once');
+});
+
 test('a focused row pushed out of the frame within its box, or replaced by its parent, is followed', async t => {
   const at = second => ({ started_at: `2026-10-17T16:00:${second}.0000000Z`, ended_at: null, duration_seconds: null });
   const work = row('50', '\\Main\\Work', at('30')), earlier = Array.from({ length: 12 }, (_, n) => row(String(n + 1), `\\Main\\Step ${n}`, at('10')));

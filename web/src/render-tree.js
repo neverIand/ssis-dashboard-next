@@ -24,7 +24,7 @@ export function mountTree(root, { metadata, actions }) {
     const details = get('current'), collapse = get('collapse'), expand = get('expand');
     const display = createDisplay({ timeZone: metadata.display_timezone });
     const reserveSpace = reserveLoadingSpace(scroll);
-    const { fit, fill, toggleFill, position, reveal, afterPress, showDetails, ...region } = own(
+    const { fit, fill, toggleFill, comesBack, position, reveal, afterPress, showDetails, ...region } = own(
       mountFrame({ panel, scroll, details, expand, onFill: () => letGo(),
         chosen: () => (selected && records.get(current)?.node) || null }));
     const element = (tag, className) => {
@@ -581,6 +581,7 @@ export function mountTree(root, { metadata, actions }) {
           stale = false;
           fit();
           if (again) draw(); else markPannable();
+          bringBack();
         });
       });
       for (const node of [scroll, root, about.list]) observer.observe(node);
@@ -616,6 +617,7 @@ export function mountTree(root, { metadata, actions }) {
       scroll.removeAttribute('data-pannable');
       if (focused && execution !== null) toggle.focus({ preventScroll: true });
     }
+    const bringBack = () => { if (comesBack(tree !== null, busy) && selected) reveal(records.get(current).node); };
     // Offered once a failed iteration is loaded, and until it is off again.
     const offerFailed = () => hide(failedOnly.parentElement, !tree?.failedIterations && !before);
     listen(retry, 'click', () => { if (!busy) actions.retry(); });
@@ -686,6 +688,7 @@ export function mountTree(root, { metadata, actions }) {
         hide(expand, !tree);
         showRecordedStatus({ notice, partial, status }, display, { hidden, busy, state, page, calls, view: 'tree' });
         fit();
+        bringBack();
       },
       dispose() {
         reserveSpace(false);

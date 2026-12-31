@@ -272,6 +272,38 @@ test('of two files opened in a row the later one is shown, whichever is read fir
   assert.deepEqual([run.names(), run.get('scroll').getAttribute('aria-busy')], [['Second'], 'false']);
 });
 
+test('the selected step is on view again when the view comes back, also once its results have moved it', async t => {
+  const rows = [row('\\Prepare'), row('\\Loop[1]\\Load'), row('\\Loop[2]\\Load'), row('\\Finish')], run = await mount(t, { rows }), scroll = run.get('scroll');
+  await run.open(packageText(steps), 'Load.dtsx'); Object.assign(scroll, { clientWidth: 800, clientHeight: 100 });
+  const proto = Node.prototype, original = proto.getBoundingClientRect; t.after(() => { proto.getBoundingClientRect = original; });
+  proto.getBoundingClientRect = function () { const box = this.className === 'package-head' ? this.parentElement : this, top = box.className === 'package-step' ? Number.parseFloat(box.style.top) - scroll.scrollTop : 0; return { left: 0, top, height: 40, bottom: top + 40, width: 200 }; };
+  const finish = run.find('Finish'), end = () => run.find('Finish').getBoundingClientRect().top + 40; finish.focus(); finish.dispatchEvent(new Event('focus'));
+  press(run.get('to-recorded')); scroll.scrollTop = 0; press(run.dom.get('tree-to-file')); assert.equal(end(), 100);
+  scroll.scrollTop = 0; run.refresh(rows); assert.equal(scroll.scrollTop, 0, 'a refresh moves nothing');
+  // From another tab the steps show before what was recorded for them, here without the dial of the loop.
+  run.tab.render({ ...run.state, open: false }, false, run.data); scroll.scrollTop = 0; run.dom.get('tree-to-file').focus();
+  run.tab.render({ ...run.state, page: null }, true, run.data); const first = scroll.scrollTop; assert.equal(end(), 100);
+  run.refresh(rows); assert.equal(end(), 100); assert.ok(scroll.scrollTop > first, 'the dial has moved it');
+});
+
+test('in a tab that is shown after its views are rendered, the step comes back once the view has a size', async t => {
+  const rows = [row('\\Prepare'), row('\\Finish')], run = await mount(t, { rows }), scroll = run.get('scroll');
+  await run.open(packageText([{ name: 'Prepare', at: [0, 0] }, { name: 'Finish', at: [0, 300] }]), 'Load.dtsx'); Object.assign(scroll, { clientWidth: 800, clientHeight: 0 });
+  const proto = Node.prototype, original = proto.getBoundingClientRect; t.after(() => { proto.getBoundingClientRect = original; });
+  proto.getBoundingClientRect = function () { return { left: 0, top: this.className === 'package-step' ? 324 - scroll.scrollTop : 0, height: 40, width: 200 }; };
+  run.find('Finish').focus(); run.find('Finish').dispatchEvent(new Event('focus')); scroll.scrollTop = 0;
+  run.tab.render({ ...run.state, open: false }, false, run.data); run.refresh(rows); assert.equal(scroll.scrollTop, 0);
+  scroll.clientHeight = 100; run.resizeText('14px'); assert.equal(scroll.scrollTop, 264);
+  scroll.scrollTop = 0; run.resizeText('14px'); assert.equal(scroll.scrollTop, 0, 'only once');
+  // Nothing has a size either while the tab is not shown, so the steps are measured again with it.
+  const sizes = ['offsetHeight', 'offsetWidth'].map(name => [name, Object.getOwnPropertyDescriptor(proto, name)]), high = () => run.find('Finish').style.height, was = high();
+  run.tab.render({ ...run.state, open: false }, false, run.data); Object.assign(scroll, { clientWidth: 0, clientHeight: 0 });
+  for (const [name] of sizes) Object.defineProperty(proto, name, { configurable: true, get: () => 0 });
+  run.refresh(rows); assert.notEqual(high(), was);
+  for (const [name, own] of sizes) Object.defineProperty(proto, name, own);
+  Object.assign(scroll, { clientWidth: 800, clientHeight: 100 }); run.resizeText('14px'); assert.deepEqual([high(), scroll.scrollTop], [was, 264]);
+});
+
 test('the view fills the window, gives it back when it goes, and leaves nothing on the page', async t => {
   const run = await mount(t);
   await run.open(packageText(steps));
