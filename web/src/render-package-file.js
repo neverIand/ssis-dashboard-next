@@ -390,7 +390,7 @@ export function mountPackageFile(root, { metadata, actions }) {
     // heights, as the names take one line or several at the width that each step will have. One pass reads each kind.
     function draw() {
       if (panel.hidden) return;
-      textSize = sizeOfText();
+      textSize = scroll.clientWidth ? sizeOfText() : '';   // a tab that is not shown yet measures nothing: once more then
       for (const step of shown) records.get(step).node.style.width = 'min-content';
       const names = new Map(), owners = [model.root, ...shown.filter(step => open.has(step))];
       for (const owner of owners) {

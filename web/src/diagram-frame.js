@@ -22,8 +22,8 @@ export function drawIcon(document, className, ...shapes) {
 export function mountFrame({ panel, scroll, details, expand, chosen, onFill = () => {} }) {
   return mountParts((own, dispose) => {
     const document = panel.ownerDocument, window = document.defaultView;
-    const listen = (node, event, handler) => {
-      node.addEventListener(event, handler);
+    const listen = (node, event, handler, options) => {
+      node.addEventListener(event, handler, options);
       own(() => node.removeEventListener(event, handler));
     };
     own(mountPan(scroll));
@@ -72,8 +72,12 @@ export function mountFrame({ panel, scroll, details, expand, chosen, onFill = ()
     }
     // Whether another view or tab was in its place and the diagram, drawn anew, stands at its start: the view then brings
     // its selected step on view. Asked at each render, and true until a read is over, as what it brings moves the steps. A tab
-    // is shown after its views are rendered, so each asks again once it has a size.
+    // is shown after its views are rendered, so each asks again once it has a size. Whoever moves or uses the diagram
+    // meanwhile has seen it: it stays where they put it.
     let away = false;
+    for (const name of ['wheel', 'mousedown', 'touchstart', 'keydown']) {
+      listen(scroll, name, () => { if (!panel.hidden) away = false; }, { passive: true });
+    }
     function comesBack(drawn, busy) {
       if (panel.hidden) away = true;
       if (!away || !drawn || !scroll.clientHeight) return false;

@@ -295,6 +295,13 @@ test('in a tab that is shown after its views are rendered, the step comes back o
   run.tab.render({ ...run.state, open: false }, false, run.data); run.refresh(rows); assert.equal(scroll.scrollTop, 0);
   scroll.clientHeight = 100; run.resizeText('14px'); assert.equal(scroll.scrollTop, 264);
   scroll.scrollTop = 0; run.resizeText('14px'); assert.equal(scroll.scrollTop, 0, 'only once');
+  // Nothing has a size either while the tab is not shown, so the steps are measured again with it.
+  const sizes = ['offsetHeight', 'offsetWidth'].map(name => [name, Object.getOwnPropertyDescriptor(proto, name)]), high = () => run.find('Finish').style.height, was = high();
+  run.tab.render({ ...run.state, open: false }, false, run.data); Object.assign(scroll, { clientWidth: 0, clientHeight: 0 });
+  for (const [name] of sizes) Object.defineProperty(proto, name, { configurable: true, get: () => 0 });
+  run.refresh(rows); assert.notEqual(high(), was);
+  for (const [name, own] of sizes) Object.defineProperty(proto, name, own);
+  Object.assign(scroll, { clientWidth: 800, clientHeight: 100 }); run.resizeText('14px'); assert.deepEqual([high(), scroll.scrollTop], [was, 264]);
 });
 
 test('the view fills the window, gives it back when it goes, and leaves nothing on the page', async t => {

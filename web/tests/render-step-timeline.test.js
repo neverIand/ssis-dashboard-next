@@ -299,6 +299,14 @@ test('a view that comes back shows the selected row again until its read is over
   // The tab can be shown after its views are rendered: without a size nothing is brought back yet.
   await run.render({ open: false }); scroll.clientHeight = 0; await run.render({ open: true }); assert.equal(scroll.scrollTop, 0);
   scroll.clientHeight = 200; run.resize(); assert.equal(scroll.scrollTop, place()); scroll.scrollTop = 0; run.resize(); assert.equal(scroll.scrollTop, 0);
+  // Whoever moves or uses the diagram while the read is under way keeps it where it is, however the read ends.
+  for (const [by, end] of [['wheel', {}], ['mousedown', { error: Object.assign(new Error('Busy'), { status: 503 }) }], ['touchstart', {}], ['keydown', {}]]) {
+    await run.render({ open: false, error: null }); scroll.scrollTop = 0; await run.render({ open: true }, true); assert.equal(scroll.scrollTop, place(), by);
+    scroll.dispatchEvent(new Event(by)); scroll.scrollTop = 0; run.resize(); assert.equal(scroll.scrollTop, 0, by);
+    await run.render(end); assert.equal(scroll.scrollTop, 0, by);
+  }
+  // What was used before the view went does not count.
+  await run.render({ open: false, error: null }); scroll.dispatchEvent(new Event('wheel')); await run.render({ open: true }); assert.equal(scroll.scrollTop, place());
 });
 
 test('a refresh during a press moves the selection, and Escape goes to the row that is selected by then', async t => {
