@@ -247,6 +247,19 @@ test('the arrow and the way to a loop go by its iterations, not by the longer ti
   assert.ok(run.get('scroll').scrollLeft < 15 / 100 * run.span());
 });
 
+test('between two iterations or two rows of a step the arrow points to the nearer one, and selecting the row goes there', async t => {
+  const twice = [[0, 5], [90, 95]].map(([from, to]) => row('\\Package\\Twice', from, to));
+  const run = await mount(t, [row('\\Package\\Loop[1]\\Load', 0, 5), row('\\Package\\Loop[2]\\Load', 88, 95), ...twice,
+    row('\\Package\\Early', 40, 50), row('\\Package\\Late', 50, 60), row('\\Package', 0, 100)]);
+  const side = label => run.find(label).getAttribute('data-off'), left = () => Math.round(run.get('scroll').scrollLeft / run.span() * 100);
+  for (const [label, away, starts] of [['Early', 'before', false], ['Late', 'after', true]]) for (const name of ['Loop', 'Twice']) {
+    run.select(label); press(run.get('step'));
+    assert.deepEqual([side('Loop'), side('Twice'), side(label)], [away, away, null], label);
+    run.select(name); assert.equal(side(name), null, name);
+    assert.equal(left() > 50, starts, 'the nearer one');
+  }
+});
+
 test('the strip of the whole execution moves the part on view', async t => {
   const run = await mount(t), strip = run.one(run.get('diagram'), 'time-strip');
   strip.setPointerCapture = () => {};

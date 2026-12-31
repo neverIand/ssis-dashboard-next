@@ -104,17 +104,23 @@ test('a document type within a script is text like any other', () => {
   assert.equal(readPackage(packageText(one({ data }))).count, 1);
 });
 
-test('2,000 steps, 50 levels and 10,000 constraints are read, more are refused', () => {
+test('2,000 steps, 50 levels and 50,000 constraints are read, more are refused', () => {
   const many = count => Array.from({ length: count }, (_, index) => ({ name: `S${index}` }));
   assert.equal(readPackage(packageText(many(2000))).count, 2000);
   refuses(() => readPackage(packageText(many(2001))), /more than 2,000 steps/);
   const deep = levels => { let steps = [{ name: 'Last' }]; for (let level = 1; level < levels; level += 1) steps = [{ name: `L${level}`, steps }]; return steps; };
   assert.equal(readPackage(packageText(deep(50))).count, 50);
   refuses(() => readPackage(packageText(deep(51))), /more than 50 levels/);
-  const all = many(100), dense = more => packageText([...all, ...all.map((_, index) => ({ name: `T${index}`, after: all.map(({ name }) => name) })),
+  const all = many(250), dense = more => packageText([...all, ...many(200).map((_, index) => ({ name: `T${index}`, after: all.map(({ name }) => name) })),
     ...more ? [{ name: 'Last', after: ['S0'] }] : []]);
-  assert.equal(readPackage(dense(false)).count, 200);
-  refuses(() => readPackage(dense(true)), /more than 10,000 constraints/);
+  assert.equal(readPackage(dense(false)).count, 450);
+  refuses(() => readPackage(dense(true)), /more than 50,000 constraints/);
+});
+
+test('names that the constraints would repeat to more than 10 million characters are refused', () => {
+  const long = length => [{ name: 'x'.repeat(length) }, ...Array.from({ length: 1000 }, (_, index) => ({ name: `S${index}`, after: ['x'.repeat(length)] }))];
+  assert.equal(readPackage(packageText(long(10000), { layout: false })).root.constraints.length, 1000);
+  refuses(() => readPackage(packageText(long(10001), { layout: false })), /names of the steps are too long/);
 });
 
 test('a file is UTF-8, or UTF-16 by its byte order mark, and at most 20 MB', async () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { placeNames, placeSteps, route, stepWidth } from '../src/package-layout.js';
+import { placeNames, placeSteps, route, router, stepWidth } from '../src/package-layout.js';
 
 const head = 42;
 // Steps as the reader gives them: [name, x, y, width, height, steps].
@@ -109,6 +109,24 @@ const crossed = (points, box) => points.slice(1).some(([x, y], index) => {
   return overlap({ left: Math.min(x, fromX), top: Math.min(y, fromY), width: Math.abs(x - fromX), height: Math.abs(y - fromY) }, box);
 });
 const around = ([x, y], [width, height]) => ({ left: x - width / 2 + 1, top: y - height / 2 + 1, width: width - 2, height: height - 2 });
+
+test('a step that two parts of a line meet counts once', () => {
+  // The first way turns behind the wide step, the one around it passes behind it once: no better, so the first stays.
+  const from = box(20, 340), to = box(360, 20), wide = box(20, 40, 300), low = box(300, 360, 300, 100);
+  assert.deepEqual(route(from, to, [from, to, low, wide]).points, [[180, 361], [270, 361], [270, 41], [360, 41]]);
+});
+
+test('a line finds what stands in its way in a drawing of any size', () => {
+  const from = box(0, 0), to = box(0, 90000), other = box(0, 45000), wall = box(-300, 200, 1000, 80000);
+  const xs = others => route(from, to, [from, to, ...others]).points.map(([x]) => x);
+  assert.deepEqual(xs([]), [80, 80]);
+  assert.ok(xs([other]).some(x => x < 0 || x > 160), 'a small step far down');
+  assert.ok(xs([wall]).some(x => x < -300 || x > 700), 'a container over most of the height');
+  assert.deepEqual(xs([box(400, 45000), box(-400, 45000)]), [80, 80], 'steps at its sides');
+  // One function for all lines between the same steps gives what one for each line does.
+  const steps = [from, to, other, wall, box(900, 100), box(900, 60000)], way = router(steps);
+  for (const a of steps) for (const b of steps) if (a !== b) assert.deepEqual(way(a, b), route(a, b, steps));
+});
 
 test('a line goes around the steps between its two, and its name keeps clear of them and of its head', () => {
   const name = [50, 18];
