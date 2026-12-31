@@ -146,7 +146,7 @@ class APIHTTPTests(unittest.TestCase):
         with self.assertLogs(self.app.logger, level='INFO') as logged:
             response = self.client.get('/readyz')
         self.assert_response(response, 'ReadinessResponse')
-        self.connect.assert_called_once_with(self.app.config['CONNECTION_STRING']['main'], timeout=2)
+        self.connect.assert_called_once_with(self.app.config['CONNECTION_STRING']['main'], timeout=2, autocommit=False)
         self.assertEqual(self.connection.timeout, 2)
         self.cursor.execute.assert_called_once()
         self.assertIn('WHERE 1 = 0', self.cursor.execute.call_args.args[0])

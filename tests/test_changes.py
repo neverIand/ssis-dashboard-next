@@ -9,8 +9,9 @@ reloads); after each poll it must equal the visible executions. The native test 
 import random
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
-from dashboard.changes import ACTIVE_STATUSES, ChangeState, Limits, tracked_xml
+from dashboard.changes import ACTIVE_STATUSES, ChangeState, Limits, read_poll, tracked_xml
 
 T0 = datetime(2026, 11, 7, 12, tzinfo=timezone.utc)
 TERMINAL = (3, 4, 6, 7, 9)
@@ -326,6 +327,14 @@ class ChangeStateScenarios(unittest.TestCase):
                          {'source': 0, 'execution_id': 6, 'status': None, 'end_time': None}], [], 1)
         self.assertEqual(seed_parameters(Limits(), {9: 1.0, 3: 2.0}), (256, 256, '<t><i>3</i><i>9</i></t>'))
         self.assertEqual(poll_parameters(state, Limits(), [4, 5]), (5, 200, '<t><i>4</i><i>5</i></t>'))
+        self.assertEqual(poll_parameters(state, Limits(), []), (5, 200, None))
+
+    def test_a_poll_reads_without_a_transaction_and_returns_what_it_asked_for(self):
+        with patch('dashboard.changes.catalog_query') as query:
+            query.return_value.return_value = [{'source': 2}]
+            self.assertEqual(read_poll('config', self.state, self.limits), ([{'source': 2}], [2, 5]))
+        query.assert_called_once_with('config', autocommit=True)
+        query.return_value.assert_called_once_with('detector-poll.sql', (6, 3, '<t><i>2</i><i>5</i></t>'))
 
     def test_tracked_xml_accepts_only_bigint_ids_and_limits_validate(self):
         self.assertEqual(tracked_xml([1, 22]), '<t><i>1</i><i>22</i></t>')

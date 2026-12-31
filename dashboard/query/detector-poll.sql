@@ -13,7 +13,8 @@ DECLARE @after bigint = CONVERT(bigint, ?),
 -- Source 3: operations in that window whose execution is still being created: SSISDB commits the
 -- operation (type 200, status 1) first and adds the execution in a later transaction.
 -- Source 1: tracked IDs at or below the mark: active executions and unresolved IDs, capped by the
--- caller, as XML in one bound parameter.
+-- caller, as XML in one bound parameter; NULL when there is none. text() reads a long list faster
+-- than '.' does.
 -- Each listed ID is one keyed lookup (TOP (1) per ID), so the work stays proportional to the lists, not
 -- to the catalog, whatever plan is chosen.
 SELECT v.source, v.execution_id, v.status, v.end_time
@@ -38,8 +39,9 @@ WHERE v.execution_id IS NOT NULL
 UNION ALL
 SELECT CONVERT(tinyint, 1), x.execution_id, x.status, x.end_time
 FROM (
-    SELECT DISTINCT ids.i.value('.', 'bigint') AS execution_id
+    SELECT DISTINCT ids.i.value('(./text())[1]', 'bigint') AS execution_id
     FROM @tracked.nodes('/t/i') AS ids(i)
+    WHERE @tracked IS NOT NULL
 ) AS t
 CROSS APPLY (
     SELECT TOP (1) e.execution_id, e.status, e.end_time

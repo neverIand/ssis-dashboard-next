@@ -263,8 +263,8 @@ def seed_parameters(limits, carry=()):
 
 
 def poll_parameters(state, limits, requested):
-    """Bindings of detector-poll.sql, shared with the native SQL test."""
-    return (state.high, limits.new_rows, tracked_xml(requested))
+    """Bindings of detector-poll.sql, shared with the native SQL test. Without an ID to track, NULL spares the server the list."""
+    return (state.high, limits.new_rows, tracked_xml(requested) if requested else None)
 
 
 def read_seed(config, limits, carry=()):
@@ -275,5 +275,5 @@ def read_seed(config, limits, carry=()):
 def read_poll(config, state, limits):
     """One bounded poll query. Returns (rows, requested IDs)."""
     requested = state.tracked()
-    rows = catalog_query(config)('detector-poll.sql', poll_parameters(state, limits, requested))
+    rows = catalog_query(config, autocommit=True)('detector-poll.sql', poll_parameters(state, limits, requested))
     return rows, requested

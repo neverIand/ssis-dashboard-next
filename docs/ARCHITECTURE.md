@@ -86,7 +86,7 @@ The detector and the stream are separate, and the stream carries notifications o
 
 ### Detector
 
-One thread per application polls SSISDB, whatever the number of open pages. It follows the highest operation ID, the active executions and the gaps between IDs, since an ID can commit late. What it finds goes into a bounded log of events with increasing positions; a subscriber whose position cannot be replayed is told to resync.
+One thread per application polls SSISDB, whatever the number of open pages. It follows the highest operation ID, the active executions and the gaps between IDs, since an ID can commit late and SSISDB commits an operation before its execution. What it finds goes into a bounded log of events with increasing positions; a subscriber whose position cannot be replayed is told to resync.
 
 It can miss changes outside what it follows: an ID that commits after its gap was last read, or late below the first seed's lookback; an ended execution that changes again or is deleted; one reported as `removed` that becomes visible again, for example when a permission returns; a state that begins and ends between two polls. A slow calibration refresh corrects what falls on the page shown.
 
