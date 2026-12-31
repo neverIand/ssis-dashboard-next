@@ -64,11 +64,21 @@ export function mountFrame({ panel, scroll, details, expand, chosen, onFill = ()
     }
     // Back to the page by the user's own hand. The frame gets smaller, and the page is where it was: the selected step may
     // stand outside of either, also while a control of the toolbar has the focus. A part of the diagram that has it, such as
-    // a button of a loop, goes first.
+    // a button of a loop, comes last, so that it is on view where both do not fit.
     function restore() {
       fill(false);
       const step = chosen(), focused = document.activeElement, inside = scroll.contains(focused) && !focused.contains(step);
-      (inside ? focused : step)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      for (const node of [step, inside ? focused : null]) node?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+    // Whether another view or tab was in its place and the diagram, drawn anew, stands at its start: the view then brings
+    // its selected step on view. Asked at each render, and true until a read is over, as what it brings moves the steps. A tab
+    // is shown after its views are rendered, so each asks again once it has a size.
+    let away = false;
+    function comesBack(drawn, busy) {
+      if (panel.hidden) away = true;
+      if (!away || !drawn || !scroll.clientHeight) return false;
+      away = busy;
+      return true;
     }
     const toggleFill = () => { if (outside === null) fill(true); else restore(); };
     own(() => fill(false));
@@ -140,6 +150,6 @@ export function mountFrame({ panel, scroll, details, expand, chosen, onFill = ()
       event.preventDefault();
       restore();
     });
-    return { fit, fill, toggleFill, markPannable, position, reveal, afterPress, showDetails, dispose };
+    return { fit, fill, toggleFill, comesBack, markPannable, position, reveal, afterPress, showDetails, dispose };
   });
 }

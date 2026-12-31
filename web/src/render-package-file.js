@@ -93,7 +93,7 @@ export function mountPackageFile(root, { metadata, actions }) {
     let model = null, fileName = '', open = new Set(), shown = [], current = null, selected = false;
     let problem = '', crowded = 0, rough = false;   // why the last file could not be shown; how many conditions are covered, or may be
     let incoming = '', drawn = null;   // the name of the file that is being read; the last layout, with what it was made from
-    let reading = 0, hidden = true, disposed = false, textSize = '';   // that the diagram was drawn for
+    let reading = 0, hidden = true, reads = false, disposed = false, textSize = '';   // that the diagram was drawn for
 
     const fields = Object.fromEntries(['Step', 'Type', 'Result', 'Started', 'Ended', 'Duration', 'Runs after', 'Path'].map(label => {
       const group = element('div'), value = element('dd');
@@ -280,6 +280,7 @@ export function mountPackageFile(root, { metadata, actions }) {
     // Of an open container its head, as the whole may be larger than the frame.
     const headOf = step => open.has(step) ? records.get(step).head : records.get(step).node;
     const reveal = step => frame.reveal(headOf(step));
+    const bringBack = () => { if (frame.comesBack(true, reads) && selected) reveal(current); };
 
     function createRecord(step) {
       const node = element('div', 'package-step'), head = element('div', 'package-head');
@@ -582,6 +583,7 @@ export function mountPackageFile(root, { metadata, actions }) {
           request = null;
           frame.fit();
           if (shown.length && textSize !== sizeOfText()) draw(); else frame.markPannable(shown.length > 0);
+          bringBack();
         });
       });
       for (const node of [scroll, root, list]) observer.observe(node);
@@ -595,7 +597,7 @@ export function mountPackageFile(root, { metadata, actions }) {
       render(state, busy, execution) {
         const shows = !panel.hidden && hidden;
         hidden = panel.hidden;
-        if (hidden) frame.fill(false);
+        if (hidden) { frame.fill(false); frame.comesBack(false); }
         // A refusal counts when it is new, as the tab that was left has emptied the rest already.
         const refused = (error, kept, last) => error && !kept && error !== last && !transient(error);
         const gone = !execution || (state.error && !state.page && data.page) || (state.callsError && !state.calls && data.calls)
@@ -625,6 +627,8 @@ export function mountPackageFile(root, { metadata, actions }) {
         if (model?.count && fresh) paint();
         if (gone) describe(selected ? current : null);   // also during a press
         if (model) show();
+        reads = busy;
+        bringBack();
       },
       dispose() {
         disposed = true;

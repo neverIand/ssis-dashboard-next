@@ -274,9 +274,31 @@ test('leaving the expanded view brings the selected row back on view, also after
   if (run.find('Loop').getAttribute('aria-expanded') !== 'true') run.toggle('Loop');
   run.select('Loop'); run.key('ArrowRight'); const back = run.dom.document.activeElement;
   assert.equal(back.getAttribute('aria-label'), 'Previous iteration'); watch('button', back); watch('row', run.find('Loop'));
-  press(expand); escape(); assert.deepEqual(moved.splice(0), [['button', 'nearest', 'nearest']]);
+  press(expand); escape(); assert.deepEqual(moved.splice(0), [['row', 'nearest', 'nearest'], ['button', 'nearest', 'nearest']], 'the button last');
   // What leaves the view by itself moves nothing.
   step.focus(); press(expand); press(run.get('to-recorded')); assert.deepEqual([run.get('panel').getAttribute('data-expanded'), moved], [null, []]);
+});
+
+test('a view that comes back shows the selected row again until its read is over, and leaves the time on view', async t => {
+  const steps = count => rowsOf().concat(Array.from({ length: count }, (_, n) => row(`\\Package\\Step ${n}`, 60 + n, 61 + n)));
+  const run = await mount(t, steps(30)), scroll = run.get('scroll'), proto = Node.prototype, original = proto.getBoundingClientRect;
+  scroll.clientHeight = 200; t.after(() => { proto.getBoundingClientRect = original; });
+  proto.getBoundingClientRect = function () { const at = this.className === 'time-row' ? run.list().indexOf(this) * 26 - scroll.scrollTop : 0; return { left: 0, top: at, height: 26, bottom: at + 26, width: 800 }; };
+  const place = () => run.list().findIndex(node => node.getAttribute('aria-selected') === 'true') * 26 + 26 - 200;
+  run.select('Step 25'); press(run.get('step')); const seen = place(); assert.ok(seen > 0); assert.equal(scroll.scrollTop, seen);
+  scroll.scrollLeft = 40; scroll.dispatchEvent(new Event('scroll')); run.frame();
+  const back = () => { scroll.scrollTop = 0; press(run.dom.get('tree-to-time')); };
+  press(run.get('to-recorded')); back(); assert.deepEqual([scroll.scrollTop, scroll.scrollLeft], [seen, 40]);
+  // Moved by the user, a refresh leaves it.
+  scroll.scrollTop = 0; await run.render({}, true); await run.render({ page: executablePage(steps(31), { sort: 'statistics_id', limit: 200 }) }); assert.equal(scroll.scrollTop, 0);
+  // From another tab the old rows show at first, and those of the read may push the row away.
+  await run.render({ open: false }); scroll.scrollTop = 0; await run.render({ open: true }, true); assert.equal(scroll.scrollTop, place());
+  const more = [row('\\Package\\Between', 20, 21), row('\\Package\\Between 2', 21, 22)];
+  await run.render({ page: executablePage([...steps(31), ...more], { sort: 'statistics_id', limit: 200 }) }); assert.equal(place(), seen + 52); assert.equal(scroll.scrollTop, seen + 52);
+  scroll.scrollTop = 0; await run.render({}, true); await run.render({}); assert.equal(scroll.scrollTop, 0, 'only once');
+  // The tab can be shown after its views are rendered: without a size nothing is brought back yet.
+  await run.render({ open: false }); scroll.clientHeight = 0; await run.render({ open: true }); assert.equal(scroll.scrollTop, 0);
+  scroll.clientHeight = 200; run.resize(); assert.equal(scroll.scrollTop, place()); scroll.scrollTop = 0; run.resize(); assert.equal(scroll.scrollTop, 0);
 });
 
 test('a refresh during a press moves the selection, and Escape goes to the row that is selected by then', async t => {
