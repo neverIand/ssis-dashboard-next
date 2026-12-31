@@ -28,6 +28,7 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
     own(mountPan(scroll));
     // What gives the rest of the page its focus and presses back, while the panel fills the window.
     let outside = null;
+    let described = null, chosen = null;   // the selected step and its node, of an open container its head
     // The region takes what the window has left below its top, so that both ends of it are on view on a page not scrolled.
     // A path too long for the strip above it scrolls there, by the keyboard as well.
     function fit() {
@@ -60,12 +61,10 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
         outside = null;
       }
       fit();
-      // The frame gets smaller, and the page is where it was: the step with the focus may stand outside of either. Of an
-      // open container in a package file its head counts, as elsewhere.
-      const focused = document.activeElement, first = focused?.children[0];
-      if (!value && scroll.contains(focused)) {
-        (first?.className === 'package-head' ? first : focused).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-      }
+      // The frame gets smaller, and the page is where it was: the selected step may stand outside of either, also while a
+      // control of the toolbar has the focus. A part of the diagram that has it, such as a button of a loop, goes first.
+      const focused = document.activeElement, inside = scroll.contains(focused) && !focused.contains(chosen);
+      if (!value) (inside ? focused : chosen)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
     own(() => fill(false));
     // Something to drag: the diagram is larger than its region.
@@ -112,8 +111,8 @@ export function mountFrame({ panel, scroll, details, expand, onFill = () => {} }
     // The details are on view only with a selected step (`node`, of an open container its head). When they appear the
     // diagram stays where it was as far as it can scroll, but does not leave beneath them a step that was on view.
     // Another step starts at the top of a strip that scrolls; a refresh leaves it where it is.
-    let described = null;
     function showDetails(node, step) {
+      chosen = node;
       if (described !== step) details.scrollTop = 0;
       described = step;
       if (!node) {

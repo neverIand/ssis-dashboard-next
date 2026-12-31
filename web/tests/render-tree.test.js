@@ -840,11 +840,13 @@ test('Expand view fills the window and shuts off the rest of the page until Rest
   press(); assert.deepEqual([expanded(), inert(), Boolean(panel.inert)], [[true, 'Restore view'], rest.size, false]);
   await run.refresh(); assert.deepEqual(expanded(), [true, 'Restore view'], 'a refresh keeps it');
   press(); assert.deepEqual([expanded(), inert(), already.inert], [[false, 'Expand view'], 1, true]);
-  already.inert = false; run.rows()[0].focus();
-  // Back in the page, the step with the focus is brought on view; nothing moves when the view expands or the focus is elsewhere.
-  const moved = []; for (const node of [run.rows()[0], button]) node.scrollIntoView = options => moved.push([node === button, options.block]);
+  already.inert = false; run.rows()[0].focus(); button.focus(); press(); press();   // nothing is selected, so nothing moves
+  run.rows()[0].focus(); run.rows()[0].dispatchEvent(new Event('focus'));
+  // Back in the page, the selected step is brought on view, wherever the focus is; nothing moves when the view expands.
+  const moved = []; for (const node of [run.rows()[0], button, dom.get('tree-scroll')]) node.scrollIntoView = options => moved.push([node !== run.rows()[0], options.block]);
   press(); assert.deepEqual(moved, []); press(); assert.deepEqual(moved.splice(0), [[false, 'nearest']]);
-  button.focus(); press(); press(); assert.deepEqual(moved, []); run.rows()[0].focus();
+  button.focus(); press(); assert.deepEqual(moved, []); press(); assert.deepEqual(moved.splice(0), [[false, 'nearest']]);
+  dom.get('tree-scroll').focus(); press(); press(); assert.deepEqual(moved.splice(0), [[false, 'nearest']]); run.rows()[0].focus();
   const escape = () => { const event = new Event('keydown', { cancelable: true }); Object.defineProperty(event, 'key', { value: 'Escape' }); dom.document.dispatchEvent(event); return event.defaultPrevented; };
   assert.equal(escape(), false); press(); assert.deepEqual([escape(), expanded(), inert()], [true, [false, 'Expand view'], 0]);
   press(); dom.window.location.hash = '#children'; dom.window.dispatchEvent(new Event('hashchange')); await settle();
