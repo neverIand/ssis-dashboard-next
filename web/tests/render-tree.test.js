@@ -1669,19 +1669,31 @@ test('a package that started without a confirmed end is a box of its own that ne
   assert.equal(run.dom.get('tree-status').textContent, '1 row');
 });
 
+test('back in the tab the page waits for the package starts too, as they make the diagram longer', async t => {
+  let gate = null, most = 1000;
+  const run = await mount(t, async () => treePage([loop[0]]), { base: () => runningDetailResponse('17'), starts: async () => { await gate?.promise; return [child('5', { execution_path: '\\Package\\Run\\Child' })]; } }), { window } = run.dom;
+  const go = async key => { run.dom.get(`${key}-toggle`).dispatchEvent(new Event('click')); await settle(); };
+  window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
+  window.scrollY = 130; await go('executables'); most = window.scrollY = 0; gate = Promise.withResolvers(); await go('tree');
+  assert.deepEqual([run.names().includes('Package'), window.scrollY], [true, 0], 'the rows alone are too short');
+  most = 1000; gate.resolve(); await settle(); assert.equal(window.scrollY, 130);
+});
+
 test('a package that has only started keeps the choice when the tab comes back, unless the user makes another one', async t => {
   const start = child('5', { execution_path: '\\Package\\Run\\Child' });
-  let gate = null, there = true;
-  const run = await mount(t, async () => treePage([loop[0]]), { base: () => runningDetailResponse('17'), starts: async () => { await gate?.promise; return there ? [start] : []; } }), { window } = run.dom;
+  let gate = null, there = true, failure = null;
+  const run = await mount(t, async () => treePage([loop[0]]), { base: () => runningDetailResponse('17'), starts: async () => { await gate?.promise; if (failure) throw failure; return there ? [start] : []; } }), { window } = run.dom;
   const go = async hash => { window.location.hash = hash; window.dispatchEvent(new Event('hashchange')); await settle(); };
   const chosen = () => run.name(run.rows().find(node => node.getAttribute('aria-selected') === 'true')), select = label => { run.find(label).focus(); run.find(label).dispatchEvent(new Event('focus')); };
   for (const [other, expected] of [[null, 'Child.dtsx'], ['Prepare', 'Prepare']]) {
-    select('Child.dtsx'); await go('#events'); gate = Promise.withResolvers(); await go('#tree');
+    select('Child.dtsx'); await go('#executables'); gate = Promise.withResolvers(); await go('#tree');
     assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [false, 'Package'], 'the rows come first');
     if (other) select(other);
     gate.resolve(); gate = null; await settle(); assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [true, expected]);
   }
-  // One that is not there once the read is over is given up.
+  // One that is not there once the read is over is given up, also where the starts could not be read.
+  select('Child.dtsx'); await go('#executables'); failure = new ApiError('timeout'); await go('#tree'); assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [false, 'Package']);
+  failure = null; await run.refresh(); assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [true, 'Package']);
   select('Child.dtsx'); there = false; await run.refresh(); assert.equal(chosen(), 'Package'); there = true; await run.refresh(); assert.equal(chosen(), 'Package');
 });
 

@@ -693,6 +693,8 @@ export function mountTree(root, { metadata, actions }) {
         if (!tree) hide(collapse, true);
         hide(expand, !tree);
         showRecordedStatus({ notice, partial, status }, display, { hidden, busy, state, page, calls, view: 'tree' });
+        // A read that is over without the row of the choice has given it up, also one that failed.
+        if (!busy && !hidden) wanted = null;
         fit();
         bringBack();
       },

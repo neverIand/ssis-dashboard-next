@@ -317,6 +317,28 @@ test('the page stays where it is when one view takes the place of another', asyn
   for (const button of [run.get('to-recorded'), run.dom.get('tree-to-time')]) { window.scrollY = 131; press(button); assert.equal(window.scrollY, 131); }
 });
 
+test('the page goes back to its place once a view that is still loading has its diagram, unless the user moves it or leaves the tab', async t => {
+  for (const [what, expected] of [['', 131], ['scrolls', 0], ['switches', 131], ['leaves', 0]]) {
+    const gate = Promise.withResolvers(), run = await mount(t, rowsOf(), { loadTime: () => gate.promise }), { window } = run.dom;
+    const panel = run.get('panel');
+    let most = 1000, hidden = panel.hidden;
+    window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
+    // The loading message is short, and the browser takes the page to the top.
+    Object.defineProperty(panel, 'hidden', { get: () => hidden, set(value) { hidden = value; window.scrollY = Math.min(window.scrollY, most); } });
+    press(run.get('to-recorded')); window.scrollY = 131;
+    most = 0; press(run.dom.get('tree-to-time')); assert.equal(window.scrollY, 0);
+    if (what === 'scrolls') for (const y of [40, 0]) { window.scrollY = y; window.dispatchEvent(new Event('scroll')); }
+    if (what === 'switches') { most = 1000; press(run.get('to-recorded')); assert.equal(window.scrollY, 131, 'which is long enough again'); most = 0; press(run.dom.get('tree-to-time')); }
+    if (what === 'leaves') await run.render({ open: false });
+    window.dispatchEvent(new Event('scroll'));   // the browser reports its own move as well
+    most = 1000; gate.resolve(view); await settle(); assert.equal(window.scrollY, expected, what);
+    // Back in the tab, a place from before is no longer meant.
+    await run.render({ open: true }); press(run.get('to-recorded')); assert.equal(window.scrollY, expected, `${what}, then another view`);
+    // A refresh leaves the page where it is.
+    window.scrollY = 10; await run.render({ open: true }); assert.equal(window.scrollY, 10);
+  }
+});
+
 test('a package that has only started keeps the choice when the view comes back, unless the user makes another one', async t => {
   const calls = childPage([child('9', { execution_path: '\\Package\\Run\\Child', started_at: at(40) })]), running = { ended_at: null, status: { code: 2, name: 'running' } };
   const run = await mount(t, [row('\\Package\\Prepare', 0, 10)], { calls, execution: running }), chosen = () => run.names()[run.list().findIndex(node => node.getAttribute('aria-selected') === 'true')];
@@ -327,7 +349,10 @@ test('a package that has only started keeps the choice when the view comes back,
     if (other) run.select(other);
     await run.render({ calls }, false, detail); assert.equal(chosen(), expected);
   }
-  // One that is not there once the read is over is given up.
+  // One that is not there once the read is over is given up, also where the starts could not be read.
+  run.select(label); await run.render({ open: false }, false, detail); await run.render({ open: true, calls: null }, true, detail);
+  await run.render({ callsError: new ApiError('timeout') }, false, detail); const first = chosen(); assert.notEqual(first, label);
+  await run.render({ callsError: null }, true, detail); await run.render({ calls }, false, detail); assert.deepEqual([chosen(), run.names().includes(label)], [first, true]);
   run.select(label); await run.render({ calls: childPage([]) }, false, detail); const next = chosen(); await run.render({ calls }, false, detail); assert.equal(chosen(), next);
 });
 

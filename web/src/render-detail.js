@@ -15,6 +15,7 @@ import { dotStatus, inlineStatus, modified, pollingButton } from './ui.js';
 import { readHistoryReturn } from './history-navigation.js';
 import { readRefreshPause, saveRefreshPause } from './refresh-pause.js';
 import { mountParts, requireNodes } from './mount-parts.js';
+import { mountPagePlace } from './page-place.js';
 
 // Each table, the tabs and the loader are parts of the screen: a part whose markup is missing throws after
 // disposing what was mounted before it.
@@ -52,10 +53,10 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
     const restorePosition = value => {
       if (window.scrollX !== value.x || window.scrollY !== value.y) window.scrollTo(value.x, value.y);
     };
-    // Where the page was when each tab was left: a short one in between takes it to the top. Back in a tab, `place` holds until
-    // its read is over, as the page is short until then, or the user has moved the page from where it was `left`.
-    const places = new Map();
-    let shownTab = null, place = null, left = null;
+    // Where the page was when each tab was left: a short one in between takes it to the top. Back in a tab, that place is held
+    // until its read is over, as the page is short until then.
+    const places = new Map(), page = own(mountPagePlace(window));
+    let shownTab = null;
     let autoPaused = readRefreshPause(window);
     let rendered = null;
     const tabView = own(mountDetailTabs(root, { metadata, select: target => { void loader.selectTab(target); } }));
@@ -183,6 +184,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       initialTab: readDetailFragment(window.location.hash, metadata) ?? {},
       visible: document.visibilityState !== 'hidden', publish(state) {
       const currentPosition = rendered !== null ? position() : null;
+      let place = currentPosition && page.held();
       const focused = document.activeElement;
       const protectedFocus = content.contains(focused) || Object.values(breadcrumb).includes(focused);
       content.setAttribute('aria-busy', String(state.busy));
@@ -291,17 +293,13 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       if (content.hidden && protectedFocus) main.focus({ preventScroll: true });
       if (currentPosition) restorePosition(currentPosition);
       if (currentPosition && shownTab !== state.activeTab) {
-        if (shownTab !== null) places.set(shownTab, currentPosition);
+        if (shownTab !== null) places.set(shownTab, place ?? currentPosition);
         place = places.get(state.activeTab) ?? null;
-      } else if (place && currentPosition.y !== left) place = null;
-      shownTab = state.activeTab;
-      // A link that leads to a tab decides for itself.
-      if (tabView.reveal()) place = null;
-      if (place) {
-        restorePosition(place);
-        left = window.scrollY;
-        if (state[shownTab].phase !== 'loading') place = null;
       }
+      shownTab = state.activeTab;
+      // A link that leads to a tab decides for itself. The package starts of the tree are read after its section is ready.
+      page.hold(tabView.reveal() ? null : place);
+      if (!state.busy && state[shownTab]?.phase !== 'loading') page.hold(null);
     } }));
     const load = () => { void loader.load(); };
     const togglePolling = () => {

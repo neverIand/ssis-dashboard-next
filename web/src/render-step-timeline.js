@@ -557,6 +557,8 @@ export function mountStepTimeline(root, { metadata, actions }) {
         const lost = page && tree?.unplaced.length;
         showRecordedStatus({ notice, partial, status }, display, { hidden, busy, state, page, calls, view: 'timeline',
           extra: [lost && `${count(lost, 'row', 'rows')} without a usable path not shown, see Recorded`] });
+        // A read that is over without the row of the choice has given it up, also one that failed.
+        if (!busy && !hidden) wanted = null;
         frame.fit();
         bringBack();
       },

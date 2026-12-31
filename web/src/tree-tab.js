@@ -1,4 +1,5 @@
 import { mountParts, requireNodes } from './mount-parts.js';
+import { mountPagePlace } from './page-place.js';
 import { statusText } from './ui.js';
 
 const common = ['panel', 'status', 'diagram', 'current', 'scroll', 'collapse', 'expand', 'source'];
@@ -20,7 +21,7 @@ export function mountTreeTab(root, { metadata, actions, load = () => import('./r
     };
     const recorded = find('tree', recordedNodes), timed = find('time', timeNodes), file = find('file', fileNodes);
     const all = [recorded, timed, file];
-    const { toggle } = recorded;
+    const { toggle } = recorded, { defaultView: window } = root.ownerDocument, page = own(mountPagePlace(window));
     let source = recorded, disposed = false, last = null;
     const listen = (node, handler) => {
       node.addEventListener('click', handler);
@@ -56,7 +57,9 @@ export function mountTreeTab(root, { metadata, actions, load = () => import('./r
           if (disposed) return;
           phase = 'failed';
         }
+        const place = page.held();
         render(...last);
+        page.hold(place);
       }
       return own;
     }
@@ -78,18 +81,20 @@ export function mountTreeTab(root, { metadata, actions, load = () => import('./r
         if (view.view) view.view.render(state, busy, execution);
         else if (!panel.hidden) view.wait();
       }
+      if (closed) page.hold(null);
       // Focus in a panel that is now hidden goes to the tab, as in the other sections.
       if (inside && execution !== null && closed) toggle.focus({ preventScroll: true });
     }
     // Each view has the three buttons in its own toolbar, so the focus goes to the like of the one pressed.
+    // The page stays where it is, though it is short until the next view has drawn its diagram, or has loaded at all. Where a
+    // view stays too short for it, the place waits for the view after that, unless the user scrolls.
     function show(next) {
       if (last === null) return;
-      const window = root.ownerDocument.defaultView, { scrollX, scrollY } = window;
+      const place = page.held() ?? { x: window.scrollX, y: window.scrollY };
       source = next;
       render(...last);
       next.source.focus({ preventScroll: true });
-      // The page is short for as long as the next view has not drawn its diagram.
-      if (window.scrollX !== scrollX || window.scrollY !== scrollY) window.scrollTo(scrollX, scrollY);
+      page.hold(place);
     }
     listen(toggle, () => actions.toggle());
     for (const nodes of all) for (const [key, next] of [['to-recorded', recorded], ['to-time', timed], ['to-file', file]]) {
