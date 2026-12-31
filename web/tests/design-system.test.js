@@ -388,7 +388,8 @@ const source = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 test('the outline of a field keeps 3:1 on the page and on a panel, and that of other buttons stays light', async () => {
   const sheet = await loadStylesheet(), field = 'var(--sd-field-border)';
   for (const own of ['input', 'select', 'textarea', ['input', '.history-scope input'], ['select', '.history-scope select'],
-    ['select', '.theme-choice'], ['input', '.search-field']]) await expectStyle(assert, sheet, own, 'border-color', field);
+    ['select', '.theme-choice']]) await expectStyle(assert, sheet, own, 'border-color', field);
+  for (const box of ['.open-execution', '.search-field']) await expectStyle(assert, sheet, box, 'border', `1px solid ${field}`);
   assert.deepEqual(sheet.setting('border-color', value => value === field).map(rule => rule.selector),
     ['input', 'select', 'textarea', '.filter-trigger']);
   await expectStyle(assert, sheet, ['button', '.filter-trigger'], 'border-color', field);
@@ -506,6 +507,16 @@ test('buttons that belong together are one control, and the toolbars of the Tree
   // The search button stands in its field, with one ring for the field.
   await expectStyle(assert, sheet, ['input', ':is(.open-execution, .search-field) > :is(input, button)'], 'border', '0');
   await expectStyle(assert, sheet, ':is(.open-execution, .search-field):has(> input:focus-visible)', 'outline', '2px solid var(--sd-action)');
+  // With a text that was not sent it is the main button: its own ground at rest, under the pointer and inside the ring.
+  const inside = ':is(.open-execution, .search-field) > ', main = ['button', '.button-primary', `${inside}button`];
+  await expectStyle(assert, sheet, main, 'background', 'var(--sd-action)');
+  await expectStyle(assert, sheet, [...main, 'button:hover:enabled:not([aria-disabled="true"])', '.button-primary:hover:enabled:not([aria-disabled="true"])'],
+    'background', 'var(--sd-action-hover)');
+  await expectStyle(assert, sheet, [':focus-visible', `${inside}button:focus-visible`, `${inside}.button-primary:focus-visible`], 'outline-color', 'var(--sd-surface)');
+  assert.ok(sheet.setting('background').filter(rule => rule.selector.startsWith(inside)).every(rule => rule.selector.includes(':not(.button-primary)')));
+  // The chosen part keeps its ground under the pointer too.
+  await expectStyle(assert, sheet, ['button:hover:enabled:not([aria-disabled="true"])', `${press}[aria-pressed="true"]`, `${press}[aria-pressed="true"]:hover`],
+    'background', 'var(--sd-action-soft)');
   // Narrow: the view with Expand view and the tip, the tools, the calls of a package, what the toolbar says.
   const part = name => [`.diagram-toolbar > *`, `.diagram-toolbar > ${name}`];
   for (const [name, order] of [['.segments:first-child', '0'], ['.toolbar-ends', '0'], ['.button-quiet', '2'], ['.file-call', '3'], ['.toolbar-meta', '4']]) {
@@ -855,11 +866,9 @@ test('in forced colours what only a background or a shade says keeps a colour of
   await expectStyle(assert, sheet, '.chart-frame [data-chart-status="4"]', 'stroke-width', '2', forced);
   await expectStyle(assert, sheet, '.chart-frame [data-chart-status="4"]', 'vector-effect', 'non-scaling-stroke', forced);
   await expectStyle(assert, sheet, '[data-chart-status="4"]::before', 'outline', '1px solid CanvasText', forced);
-  for (const state of ['pressed', 'selected', 'current', 'expanded']) {
-    const waiting = `[aria-${state}="true"][aria-disabled="true"]`;
-    await expectStyle(assert, sheet, `${waiting}:not(:focus-visible)`, 'outline', '1px dashed HighlightText', forced);
-    await expectStyle(assert, sheet, [':focus-visible', waiting], 'outline-style', 'dashed', forced);
-  }
+  const waiting = `:is(${['pressed', 'selected', 'current', 'expanded'].map(state => `[aria-${state}="true"]`).join(', ')}):is([aria-disabled="true"], :disabled)`;
+  await expectStyle(assert, sheet, `${waiting}:not(:focus-visible)`, 'outline', '1px dashed HighlightText', forced);
+  await expectStyle(assert, sheet, [':focus-visible', waiting], 'outline-style', 'dashed', forced);
   for (const part of ['span', 'strong']) {
     await expectStyle(assert, sheet, [`.summary-card[aria-disabled="true"]:not([aria-current="true"]) > ${part}`, `.summary-card > ${part}`], 'color', 'GrayText', forced);
   }

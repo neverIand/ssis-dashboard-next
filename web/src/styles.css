@@ -261,9 +261,11 @@ body > header {
   border: 1px solid var(--sd-field-border); border-radius: var(--sd-radius-small); background: var(--sd-surface); font-size: var(--sd-font-xs);
   & > :is(input, button) { min-height: 0; border: 0; font-size: inherit; }
   & > input { flex: 1; min-width: 0; outline: 0; }
-  & > button { flex: none; padding: 0 0.7rem; background: var(--sd-subtle); }
-  & > button:hover:enabled { background: var(--sd-border); }
+  & > button { flex: none; padding: 0 0.7rem; }
+  & > button:not(.button-primary) { background: var(--sd-subtle); }
+  & > button:not(.button-primary):hover:enabled { background: var(--sd-border); }
   & > button:focus-visible { outline-offset: -2px; }
+  & > .button-primary:focus-visible { outline-color: var(--sd-surface); }
   &:has(> input:focus-visible) { outline: 2px solid var(--sd-action); outline-offset: 3px; }
 }
 .open-execution { width: var(--sd-open-execution-width); }
@@ -498,7 +500,7 @@ main {
   }
   & > .icon-button { width: 1.9rem; min-width: 1.9rem; padding: 0; }
   & > :is(button:disabled, button[aria-disabled="true"]) { color: color-mix(in srgb, var(--sd-secondary) 50%, transparent); }
-  & > button[aria-pressed="true"] { background: var(--sd-action-soft); color: var(--sd-action); }
+  & > button[aria-pressed="true"], & > button[aria-pressed="true"]:hover { background: var(--sd-action-soft); color: var(--sd-action); }
   & > button:focus-visible { outline-offset: 1px; }
 }
 /* The toolbars of the Tree tab: which view, its tools, and at the right end the count, Expand view and the tip. */
@@ -1218,8 +1220,8 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
     color: HighlightText; outline-color: CanvasText; forced-color-adjust: none;
   }
   /* What waits for a read keeps its choice, and a dashed line says that it takes no press: the one of the focus, or one inside. */
-  :is([aria-pressed="true"], [aria-selected="true"], [aria-current="true"], [aria-expanded="true"])[aria-disabled="true"] { outline-style: dashed; }
-  :is([aria-pressed="true"], [aria-selected="true"], [aria-current="true"], [aria-expanded="true"])[aria-disabled="true"]:not(:focus-visible) {
+  :is([aria-pressed="true"], [aria-selected="true"], [aria-current="true"], [aria-expanded="true"]):is([aria-disabled="true"], :disabled) { outline-style: dashed; }
+  :is([aria-pressed="true"], [aria-selected="true"], [aria-current="true"], [aria-expanded="true"]):is([aria-disabled="true"], :disabled):not(:focus-visible) {
     outline: 1px dashed HighlightText; outline-offset: -4px;
   }
   /* The parts of a card have colours of their own. */
