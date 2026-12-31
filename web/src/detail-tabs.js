@@ -18,16 +18,17 @@ export function mountDetailTabs(root, { metadata, select }) {
   const initial = readDetailFragment(window.location.hash, metadata);
   if (window.scrollX === 0 && window.scrollY === 0 && canFollow(initial)) remember(initial, false);
   function reveal() {
-    if (!pendingReveal || !current) return;
+    if (!pendingReveal || !current) return false;
     const { target, focus, x, y, origin } = pendingReveal;
     pendingReveal = null;
     const button = tabs.find(tab => tab.key === target.tab).button;
     if (current.activeTab !== target.tab || (target.tab === 'events'
         && current.events.query.kind !== (target.kind ?? 'all')) || window.scrollX !== x || window.scrollY !== y
-        || (document.activeElement !== origin && document.activeElement !== button)) return;
+        || (document.activeElement !== origin && document.activeElement !== button)) return false;
     if (focus) button.focus({ preventScroll: true });
     // Reveal once without animation, including when reduced motion is requested.
     button.scrollIntoView?.({ behavior: 'instant', block: 'start', inline: 'nearest' });
+    return true;
   }
   function follow(target, { focus = false } = {}) {
     cancelReveal();

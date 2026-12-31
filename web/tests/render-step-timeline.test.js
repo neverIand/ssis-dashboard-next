@@ -309,6 +309,28 @@ test('a view that comes back shows the selected row again until its read is over
   await run.render({ open: false, error: null }); scroll.dispatchEvent(new Event('wheel')); await run.render({ open: true }); assert.equal(scroll.scrollTop, place());
 });
 
+test('the page stays where it is when one view takes the place of another', async t => {
+  const run = await mount(t), { window } = run.dom, panel = run.get('panel');
+  let hidden = panel.hidden;
+  // While a view goes the page is short, and the browser takes it to the top.
+  Object.defineProperty(panel, 'hidden', { get: () => hidden, set(value) { hidden = value; window.scrollY = 0; } });
+  for (const button of [run.get('to-recorded'), run.dom.get('tree-to-time')]) { window.scrollY = 131; press(button); assert.equal(window.scrollY, 131); }
+});
+
+test('a package that has only started keeps the choice when the view comes back, unless the user makes another one', async t => {
+  const calls = childPage([child('9', { execution_path: '\\Package\\Run\\Child', started_at: at(40) })]), running = { ended_at: null, status: { code: 2, name: 'running' } };
+  const run = await mount(t, [row('\\Package\\Prepare', 0, 10)], { calls, execution: running }), chosen = () => run.names()[run.list().findIndex(node => node.getAttribute('aria-selected') === 'true')];
+  const label = run.names().at(-1), detail = { ...run.data, ...running }; assert.match(label, /Child/);
+  for (const [other, expected] of [[null, label], ['Prepare', 'Prepare']]) {
+    run.select(label); await run.render({ open: false }, false, detail); await run.render({ open: true, calls: null }, true, detail);
+    assert.equal(run.names().includes(label), false); assert.notEqual(chosen(), label);
+    if (other) run.select(other);
+    await run.render({ calls }, false, detail); assert.equal(chosen(), expected);
+  }
+  // One that is not there once the read is over is given up.
+  run.select(label); await run.render({ calls: childPage([]) }, false, detail); const next = chosen(); await run.render({ calls }, false, detail); assert.equal(chosen(), next);
+});
+
 test('a refresh during a press moves the selection, and Escape goes to the row that is selected by then', async t => {
   const run = await mount(t), moved = [], label = run.names().at(-1);
   run.select(label); press(run.get('expand')); run.get('step').focus();

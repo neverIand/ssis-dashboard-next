@@ -52,6 +52,10 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
     const restorePosition = value => {
       if (window.scrollX !== value.x || window.scrollY !== value.y) window.scrollTo(value.x, value.y);
     };
+    // Where the page was when each tab was left: a short one in between takes it to the top. Back in a tab, `place` holds until
+    // its read is over, as the page is short until then, or the user has moved the page from where it was `left`.
+    const places = new Map();
+    let shownTab = null, place = null, left = null;
     let autoPaused = readRefreshPause(window);
     let rendered = null;
     const tabView = own(mountDetailTabs(root, { metadata, select: target => { void loader.selectTab(target); } }));
@@ -286,7 +290,18 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       tabView.render(state);
       if (content.hidden && protectedFocus) main.focus({ preventScroll: true });
       if (currentPosition) restorePosition(currentPosition);
-      tabView.reveal();
+      if (currentPosition && shownTab !== state.activeTab) {
+        if (shownTab !== null) places.set(shownTab, currentPosition);
+        place = places.get(state.activeTab) ?? null;
+      } else if (place && currentPosition.y !== left) place = null;
+      shownTab = state.activeTab;
+      // A link that leads to a tab decides for itself.
+      if (tabView.reveal()) place = null;
+      if (place) {
+        restorePosition(place);
+        left = window.scrollY;
+        if (state[shownTab].phase !== 'loading') place = null;
+      }
     } }));
     const load = () => { void loader.load(); };
     const togglePolling = () => {

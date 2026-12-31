@@ -80,6 +80,7 @@ export function mountStepTimeline(root, { metadata, actions }) {
     let view = untouched(), zoom = null, left = 0;
     let shown = [], tree = null, line = null, page = null, calls = null, execution = null, busy = true;
     let current = null, trail = [], selected = false;   // the row that takes the focus, and those around it, nearest first
+    let wanted = null;   // what both were before a read that has not brought the row again yet
     let room = 1, scale = 1, drawn = 0;   // px for the time on view, px a second, and how far it was scrolled when drawn
     let settled = false, complete = false;   // read after the execution had ended, and nothing left out
     const records = new Map();
@@ -103,6 +104,7 @@ export function mountStepTimeline(root, { metadata, actions }) {
     function turn(row, index) {
       const { passes, index: old } = row.turn;
       if (index < 0 || index >= passes.length) return;
+      wanted = null;
       const from = passes[old].key, to = passes[index].key;
       const like = key => key === from || key?.startsWith(`${from}\\`) ? to + key.slice(from.length) : key;
       view.chosen.set(row.key, index === passes.length - 1 ? null : passes[index].key);
@@ -143,7 +145,7 @@ export function mountStepTimeline(root, { metadata, actions }) {
     }
     function forget() {
       selected = false;
-      current = null;
+      current = wanted = null;
       trail = [];
       view = untouched();
       zoom = null;
@@ -193,7 +195,7 @@ export function mountStepTimeline(root, { metadata, actions }) {
       node.dataset.timeRow = '';
       node.setAttribute('role', 'row');
       node.addEventListener('keydown', event => keyDown(event, record));
-      node.addEventListener('focus', () => { selected = true; setCurrent(record.row.key, true); });
+      node.addEventListener('focus', () => { selected = true; wanted = null; setCurrent(record.row.key, true); });
       // The pointer opens a row by its arrow, an iteration by its part of the bar; assistive technology may click the row.
       node.addEventListener('click', event => {
         const pass = event.target.dataset?.pass;
@@ -337,7 +339,11 @@ export function mountStepTimeline(root, { metadata, actions }) {
         const pass = row.turn?.passes[row.turn.index], choice = view.chosen.get(row.key);
         if (row.expanded && pass && choice !== pass.key && choice !== null) view.chosen.set(row.key, pass.failed ? pass.key : null);
       }
-      const keys = new Set(shown.map(row => row.key)), kept = [current, ...trail].find(key => keys.has(key)) ?? shown[0]?.key ?? null;
+      // A called package that has recorded no step yet is known from its start alone, which is read after the rows: until then
+      // the choice is kept for it, unless the user makes another one.
+      const keys = new Set(shown.map(row => row.key)), want = wanted ?? [current, ...trail];
+      const kept = want.find(key => keys.has(key)) ?? shown[0]?.key ?? null;
+      wanted = selected && busy && calls === null && kept !== want[0] ? want : null;
       for (const [key, record] of records) if (!keys.has(key)) { record.node.remove(); records.delete(key); }
       let anchor = list.firstChild;
       for (const row of shown) {

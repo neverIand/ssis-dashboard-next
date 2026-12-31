@@ -1669,6 +1669,22 @@ test('a package that started without a confirmed end is a box of its own that ne
   assert.equal(run.dom.get('tree-status').textContent, '1 row');
 });
 
+test('a package that has only started keeps the choice when the tab comes back, unless the user makes another one', async t => {
+  const start = child('5', { execution_path: '\\Package\\Run\\Child' });
+  let gate = null, there = true;
+  const run = await mount(t, async () => treePage([loop[0]]), { base: () => runningDetailResponse('17'), starts: async () => { await gate?.promise; return there ? [start] : []; } }), { window } = run.dom;
+  const go = async hash => { window.location.hash = hash; window.dispatchEvent(new Event('hashchange')); await settle(); };
+  const chosen = () => run.name(run.rows().find(node => node.getAttribute('aria-selected') === 'true')), select = label => { run.find(label).focus(); run.find(label).dispatchEvent(new Event('focus')); };
+  for (const [other, expected] of [[null, 'Child.dtsx'], ['Prepare', 'Prepare']]) {
+    select('Child.dtsx'); await go('#events'); gate = Promise.withResolvers(); await go('#tree');
+    assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [false, 'Package'], 'the rows come first');
+    if (other) select(other);
+    gate.resolve(); gate = null; await settle(); assert.deepEqual([run.names().includes('Child.dtsx'), chosen()], [true, expected]);
+  }
+  // One that is not there once the read is over is given up.
+  select('Child.dtsx'); there = false; await run.refresh(); assert.equal(chosen(), 'Package'); there = true; await run.refresh(); assert.equal(chosen(), 'Package');
+});
+
 test('a recording state gives no colour of a result; the executable that follows shows its own', async t => {
   const at = { execution_path: '\\Package\\Run\\Child' }, done = { ended_at: wireTime, duration_seconds: 0, state: 'complete' };
   let rows = [loop[0]], start = child('5', at);

@@ -84,9 +84,12 @@ export function mountTreeTab(root, { metadata, actions, load = () => import('./r
     // Each view has the three buttons in its own toolbar, so the focus goes to the like of the one pressed.
     function show(next) {
       if (last === null) return;
+      const window = root.ownerDocument.defaultView, { scrollX, scrollY } = window;
       source = next;
       render(...last);
       next.source.focus({ preventScroll: true });
+      // The page is short for as long as the next view has not drawn its diagram.
+      if (window.scrollX !== scrollX || window.scrollY !== scrollY) window.scrollTo(scrollX, scrollY);
     }
     listen(toggle, () => actions.toggle());
     for (const nodes of all) for (const [key, next] of [['to-recorded', recorded], ['to-time', timed], ['to-file', file]]) {

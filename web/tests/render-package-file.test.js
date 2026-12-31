@@ -552,7 +552,8 @@ test('a file without steps is compared with the execution as well', async t => {
 // A step and the package itself, of a call that `step` makes.
 const called = (step, changes = {}, own = changes) => [row('', { package_path: '\\Package', ...own }, `\\Master\\${step}\\Load`),
   row('\\Prepare', changes, `\\Master\\${step}\\Load`)];
-const optionsOf = run => run.get('call').children.map(option => option.textContent);
+// Without the number before each, which only one test needs.
+const optionsOf = run => run.get('call').children.map(option => option.textContent.replace(/^\d+ of \d+ · /, ''));
 
 test('a call failed by its own result, not by that of a step in it', async t => {
   const run = await mount(t, { rows: [...called('First', { result: failure }, {}), ...called('Second', {}, { result: failure })] });
@@ -843,7 +844,7 @@ test('of several calls of one package the first failed one is on view, and the u
   await run.open(packageText(steps));
   const choice = run.get('call');
   assert.deepEqual([choice.parentElement.hidden, choice.children.map(option => option.textContent)],
-    [false, ['…\\First', '…\\Second · failed', '…\\Third']]);
+    [false, ['1 of 3 · …\\First', '2 of 3 · …\\Second · failed', '3 of 3 · …\\Third']], 'numbered, as a closed list shows only the start');
   assert.deepEqual([choice.value, run.says('Prepare')], ['\\Master\\Second\\Load', ['0 ms', 'Failure']]);
   choice.value = '\\Master\\Third\\Load'; choice.dispatchEvent(new Event('change'));
   assert.deepEqual([run.says('Prepare'), run.get('status').textContent], [['0 ms', 'Success'], 'Load.dtsx · 5 steps · Success, 0 ms']);
