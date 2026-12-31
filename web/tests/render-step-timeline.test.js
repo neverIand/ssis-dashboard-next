@@ -260,6 +260,36 @@ test('between two iterations or two rows of a step the arrow points to the neare
   }
 });
 
+test('leaving the expanded view brings the selected row back on view, also after Fit step and from a button in a row', async t => {
+  const run = await mount(t), moved = [], expand = run.get('expand'), step = run.get('step');
+  const escape = () => { const event = new Event('keydown', { cancelable: true }); Object.defineProperty(event, 'key', { value: 'Escape' }); run.dom.document.dispatchEvent(event); };
+  const watch = (name, node) => { node.scrollIntoView = options => moved.push([name, options.block, options.inline]); };
+  const label = run.names().at(-1);
+  run.select(label); watch('row', run.find(label)); watch('control', step);
+  press(expand); step.focus(); press(step); assert.deepEqual(moved, []);
+  escape(); assert.deepEqual(moved.splice(0), [['row', 'nearest', 'nearest']]);
+  assert.ok(run.dom.document.activeElement === step, 'the focus stays');
+  press(expand); run.select(label); escape(); assert.deepEqual(moved.splice(0), [['row', 'nearest', 'nearest']]);
+  // A button of a loop that has the focus is what the user is at.
+  if (run.find('Loop').getAttribute('aria-expanded') !== 'true') run.toggle('Loop');
+  run.select('Loop'); run.key('ArrowRight'); const back = run.dom.document.activeElement;
+  assert.equal(back.getAttribute('aria-label'), 'Previous iteration'); watch('button', back); watch('row', run.find('Loop'));
+  press(expand); escape(); assert.deepEqual(moved.splice(0), [['button', 'nearest', 'nearest']]);
+  // What leaves the view by itself moves nothing.
+  step.focus(); press(expand); press(run.get('to-recorded')); assert.deepEqual([run.get('panel').getAttribute('data-expanded'), moved], [null, []]);
+});
+
+test('a refresh during a press moves the selection, and Escape goes to the row that is selected by then', async t => {
+  const run = await mount(t), moved = [], label = run.names().at(-1);
+  run.select(label); press(run.get('expand')); run.get('step').focus();
+  const down = new Event('mousedown'); Object.defineProperty(down, 'button', { value: 0 }); run.get('scroll').dispatchEvent(down);
+  await run.render({ page: executablePage([row('\\Package', 0, 100), row('\\Package\\Prepare', 0, 5)], { sort: 'statistics_id', limit: 200 }) });
+  const now = run.list().find(node => node.getAttribute('aria-selected') === 'true'); assert.notEqual(run.names()[run.list().indexOf(now)], label);
+  now.scrollIntoView = () => moved.push('row');
+  const event = new Event('keydown', { cancelable: true }); Object.defineProperty(event, 'key', { value: 'Escape' }); run.dom.document.dispatchEvent(event);
+  assert.deepEqual(moved, ['row']);
+});
+
 test('the strip of the whole execution moves the part on view', async t => {
   const run = await mount(t), strip = run.one(run.get('diagram'), 'time-strip');
   strip.setPointerCapture = () => {};

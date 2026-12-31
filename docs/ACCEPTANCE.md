@@ -19,7 +19,7 @@ No browser procedure closes the SQL/WSGI/network distinction; the [workload prot
 
 ## Next run in the real environment
 
-Start with the [0.8.4 checks](#real-environment-chrome-on-084-30-december-2026) and the [0.8.3 browser checks](#real-environment-browser-checks-29-and-30-december-2026). Earlier runs include the [28 December browser results](#real-environment-browser-run-28-december-2026), [29 December package files](#real-environment-package-files-29-december-2026) and [SQL and dial checks](#real-environment-sql-and-loop-dial-29-december-2026) for 0.8.2. The [10 December](#real-environment-browser-run-10-december-2026) and [11 December](#real-environment-follow-up-11-december-2026) runs used 0.6.8. Repeat passed cases only where a change of build, data, identity or browser warrants it. Use the [evidence template](#evidence-template) and keep names and error text out of the record.
+Start with the [0.8.5 checks](#real-environment-chrome-on-085-31-december-2026), the [0.8.4 checks](#real-environment-chrome-on-084-30-december-2026) and the [0.8.3 browser checks](#real-environment-browser-checks-29-and-30-december-2026). Earlier runs include the [28 December browser results](#real-environment-browser-run-28-december-2026), [29 December package files](#real-environment-package-files-29-december-2026) and [SQL and dial checks](#real-environment-sql-and-loop-dial-29-december-2026) for 0.8.2. The [10 December](#real-environment-browser-run-10-december-2026) and [11 December](#real-environment-follow-up-11-december-2026) runs used 0.6.8. Repeat passed cases only where a change of build, data, identity or browser warrants it. Use the [evidence template](#evidence-template) and keep names and error text out of the record.
 
 The 10–11 December environment included Windows 11 Enterprise 25H2, Chrome and Edge 158, CPython 3.14.10, ODBC Driver 17, an administrator connection to SQL Server 2016 (`13.0.6500.1`, compatibility level 130), and 135 executions with recorded steps since 1 January 2026. The user planned to move that server to SQL Server 2022 at level 160 (11 December). The 29 December script still reported the same engine build and compatibility level.
 
@@ -269,6 +269,15 @@ python -B tools/stream_latency.py --config path/to/dashboard.cfg [--days N]
 ## Recorded results
 
 Each record keeps its date, candidate, key figures, limits and evidence path. Timings are local observations, not targets, unless a record says otherwise.
+
+### Real environment: Chrome on 0.8.5, 31 December 2026
+
+Chrome on the VDI showed 0.8.5 alpha on the loopback server. The Tree toolbar offered Recorded, Timeline and Package file in that order. Executables and Events both placed Search inside the field and the page controls at the right.
+
+- **Timeline, success.** The 175-row execution showed the entry package at 21 min 26 s, matching Recorded. Fit step showed a 79 ms task with matching start and end times. Moving the whole-execution strip near the end put left arrows on earlier rows. Selecting a 47 ms row brought its bar back into view. Fit all restored the full span.
+- **Loop.** The inner loop took 19 min 04 s. Selecting its penultimate segment showed iteration 19 of 20 with three steps of 63 ms, 47 ms and one minute. The next arrow showed only the 63 ms step at 20 and replaced the previous wait details with the loop details. Selecting that step and returning to Timeline via Recorded kept its selection. Show messages opened five events for iteration 20.
+- **Timeline, failure.** On the 325-row execution, Collapse all left the entry package and its immediate steps visible. Fit step on the 3.5 s failed call showed the preceding call and a dashed span for the error branch. Show errors opened the correct path with eight errors, matching the earlier SQL count.
+- **Visibility issue, reproduced twice.** In expanded Timeline with the packages collapsed, select the failed call near the bottom and press Escape, once after Fit step and once directly from the row. The inline view kept the selection, details and time range but showed the first rows again. Scrolling the page to the bottom still left the selected row below the visible part of the timeline. The shared frame brings a focused element into view on exit. The timeline also needs to account for the selected row when focus is on a toolbar control. Fixed after this check. If the row is lost again when Escape is pressed directly from it, note which element has the focus and the `scrollTop` of the diagram.
 
 ### Real environment: Chrome on 0.8.4, 30 December 2026
 

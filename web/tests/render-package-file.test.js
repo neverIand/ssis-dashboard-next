@@ -278,9 +278,11 @@ test('the view fills the window, gives it back when it goes, and leaves nothing 
   press(run.get('expand'));
   assert.deepEqual([run.get('panel').getAttribute('data-expanded'), run.get('expand').getAttribute('aria-label'), run.dom.get('tree-panel').inert], ['', 'Restore view', true]);
   // Of an open container its head is brought back on view, as the whole may be larger than the frame.
-  const moved = [], loop = run.find('Loop'); loop.focus();
+  const moved = [], loop = run.find('Loop'); loop.focus(); loop.dispatchEvent(new Event('focus'));
   for (const [name, node] of [['whole', loop], ['head', loop.children[0]]]) node.scrollIntoView = () => moved.push(name);
   press(run.get('expand')); assert.deepEqual(moved, ['head']); press(run.get('expand')); assert.deepEqual(moved, ['head']);
+  run.get('collapse').focus(); press(run.get('expand')); assert.deepEqual(moved, ['head', 'head'], 'also with the focus on a control');
+  press(run.get('expand'));
   press(run.get('to-recorded'));
   assert.deepEqual([run.get('panel').getAttribute('data-expanded'), run.dom.get('tree-panel').inert], [null, false]);
   press(run.dom.get('tree-to-file')); assert.equal(run.boxes().length, 5);

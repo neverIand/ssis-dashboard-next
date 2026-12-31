@@ -25,7 +25,8 @@ export function mountTree(root, { metadata, actions }) {
     const display = createDisplay({ timeZone: metadata.display_timezone });
     const reserveSpace = reserveLoadingSpace(scroll);
     const { fit, fill, toggleFill, position, reveal, afterPress, showDetails, ...region } = own(
-      mountFrame({ panel, scroll, details, expand, onFill: () => letGo() }));
+      mountFrame({ panel, scroll, details, expand, onFill: () => letGo(),
+        chosen: () => (selected && records.get(current)?.node) || null }));
     const element = (tag, className) => {
       const node = document.createElement(tag);
       if (className) node.className = className;
