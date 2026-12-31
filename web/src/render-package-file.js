@@ -5,7 +5,7 @@ import { mountStepEventsButton } from './step-events.js';
 import { mountDial } from './iteration-dial.js';
 import { mountParts } from './mount-parts.js';
 import { PackageFileError, readPackageFile } from './package-file.js';
-import { mostWidth, placeNames, placeSteps, route } from './package-layout.js';
+import { mostWidth, placeNames, placeSteps, router } from './package-layout.js';
 import { callFailed, failedIn, packageCalls, resultsOf, strangers, unmatched } from './package-results.js';
 import { typeOf } from './package-types.js';
 import { createMark, resultKey, resultText } from './result-mark.js';
@@ -451,10 +451,10 @@ export function mountPackageFile(root, { metadata, actions }) {
     // The lines of all containers on view, one owner after the other.
     function linesOf(owners, at, names) {
       return owners.flatMap(owner => {
-        const boxes = owner.steps.map(step => at.get(step)), frames = [];
+        const way = router(owner.steps.map(step => at.get(step))), frames = [];
         for (let around = owner; at.has(around); around = around.parent) frames.push(at.get(around));
         return owner.constraints.map(constraint =>
-          ({ ...route(at.get(constraint.from), at.get(constraint.to), boxes), owner, constraint, frames, name: names.get(constraint) }));
+          ({ ...way(at.get(constraint.from), at.get(constraint.to)), owner, constraint, frames, name: names.get(constraint) }));
       });
     }
     function drawLines(owners, lines, places) {

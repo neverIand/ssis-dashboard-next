@@ -83,11 +83,49 @@ export function placeSteps(root, open, heights, { margin = 0, names = new Map(),
 
 // The way from one box to another: down from the axis of the first, by default its middle, where the second lies below, else
 // out at its side; and around what stands between them, where it can. `points` are its corners, `end` the direction of its
-// head.
-export function route(from, to, others = []) {
-  let way = fewest(ways(from, to), from, to, others);
-  if (way.behind.length) way = fewest([way, ...around(from, to, way.behind)], from, to, others);
-  return { points: way.points, end: way.end };
+// head. The function that comes back finds the way between any two boxes among the same `boxes`.
+export function router(boxes) {
+  const across = bands(boxes, 'top', 'height'), down = bands(boxes, 'left', 'width');
+  return (from, to) => {
+    // The boxes that a way passes behind, up to `most` of them.
+    function behind(points, most) {
+      const found = [];
+      for (let index = 1; index < points.length; index += 1) {
+        const [x, y] = points[index], [fromX, fromY] = points[index - 1];
+        const left = Math.min(fromX, x), last = Math.max(fromX, x), top = Math.min(fromY, y), lowest = Math.max(fromY, y);
+        for (const box of left === last ? down(x) : across(y)) {
+          if (last > box.left && left < box.left + box.width && lowest > box.top && top < box.top + box.height
+            && box !== from && box !== to && !found.includes(box) && found.push(box) === most) return found;
+        }
+      }
+      return found;
+    }
+    // Of several ways the one that passes behind the fewest boxes, with those boxes.
+    function fewest(all, best = null) {
+      for (const { points, end } of all) {
+        if (best && !best.behind.length) break;
+        const found = behind(points, best?.behind.length);
+        if (!best || found.length < best.behind.length) best = { points, end, behind: found };
+      }
+      return best;
+    }
+    let way = fewest(ways(from, to));
+    if (way.behind.length) way = fewest(around(from, to, way.behind), way);
+    return { points: way.points, end: way.end };
+  };
+}
+export const route = (from, to, others = []) => router(others)(from, to);
+// Finds the boxes at one height, or at one distance from the left, among those of the band there: with many lines most of the
+// work is to see what each of them meets, and most boxes stand far from it. No box is in more than `most` bands.
+function bands(boxes, start, length, most = 200) {
+  const first = Math.min(...boxes.map(box => box[start])), end = Math.max(...boxes.map(box => box[start] + box[length]));
+  const size = Math.max(40, (end - first) / most), found = new Map(), band = at => Math.floor((at - first) / size);
+  for (const box of boxes) {
+    for (let index = band(box[start]); index <= band(box[start] + box[length]); index += 1) {
+      if (found.has(index)) found.get(index).push(box); else found.set(index, [box]);
+    }
+  }
+  return at => found.get(band(at)) ?? [];
 }
 const isBelow = (from, to) => to.top - from.top - from.height >= turn + arrow;
 const middle = box => box.left + (box.axis ?? box.width / 2);
@@ -123,30 +161,6 @@ function around(from, to, between) {
   const over = Math.min(...all.map(({ top }) => top)) - lane, under = Math.max(...all.map(bottom)) + lane;
   return [{ points: [[x, from.top], [x, over], [end, over], [end, to.top]], end: 'down' },
     { points: [[x, bottom(from)], [x, under], [end, under], [end, bottom(to)]], end: 'up' }];
-}
-
-// Of several ways the one that passes behind the fewest boxes, with those boxes.
-function fewest(all, from, to, boxes) {
-  let best = null;
-  for (const { points, end } of all) {
-    const xs = points.map(([x]) => x), ys = points.map(([, y]) => y), behind = [];
-    const left = Math.min(...xs), last = Math.max(...xs), top = Math.min(...ys), lowest = Math.max(...ys);
-    for (const box of boxes) {
-      // Most stand far from the line: with 2,000 steps this is the bulk of the work.
-      if (last <= box.left || left >= box.left + box.width || lowest <= box.top || top >= box.top + box.height) continue;
-      if (box !== from && box !== to && crosses(points, box) && behind.push(box) === best?.behind.length) break;
-    }
-    if (!best || behind.length < best.behind.length) best = { points, end, behind };
-    if (!behind.length) break;
-  }
-  return best;
-}
-function crosses(points, { left, top, width, height }) {
-  return points.some(([x, y], index) => {
-    const [fromX, fromY] = points[index - 1] ?? [x, y];
-    return Math.max(fromX, x) > left && Math.min(fromX, x) < left + width
-      && Math.max(fromY, y) > top && Math.min(fromY, y) < top + height;
-  });
 }
 
 // Where the names of the lines stand, by their centres; each line is a way with the size of its `name`, if it has one, and the

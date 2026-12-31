@@ -1,7 +1,7 @@
 // Reads one package file (.dtsx) that the user opened: its steps, the constraints between them and where the designer drew
 // them. Nothing else in the file is kept, and nothing of it leaves the page.
 const dts = 'www.microsoft.com/SqlServer/Dts';
-const mostBytes = 20 * 1024 * 1024, mostSteps = 2000, mostLevels = 50, mostConstraints = 10000, farthest = 1e6;
+const mostBytes = 20 * 1024 * 1024, mostSteps = 2000, mostLevels = 50, mostConstraints = 50000, farthest = 1e6;
 // For steps without a position in the file, in px, and how many of them stand side by side.
 const placedWidth = 220, placedHeight = 43, columnGap = 40, rowGap = 47, mostColumns = 8;
 
