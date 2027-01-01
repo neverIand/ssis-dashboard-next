@@ -596,6 +596,8 @@ test('the page goes back to where a tab was left once the tab is long enough, un
   // A tab that stays too short gives up with its read: nothing jumps when it grows later.
   window.scrollY = 130; await open('executables'); shorten(0); await open('children'); shorten(1000);
   dom.get('detail-refresh').dispatchEvent(new Event('click')); await settleThreeTurns(); assert.equal(window.scrollY, 0);
+  // And so it is left where it is then, whatever it was before.
+  await open('executables'); await open('children'); assert.equal(window.scrollY, 0);
   // A link to a category of events shows the tab from its start.
   await open('events'); window.scrollY = 500; await open('children'); window.scrollY = 20; dom.get('events-toggle').scrollIntoView = () => { window.scrollY = 300; };
   click(dom.field('errors')); await settleThreeTurns(); assert.equal(window.scrollY, 300);
@@ -606,6 +608,33 @@ test('the page goes back to where a tab was left once the tab is long enough, un
   dom.get('events-toggle').scrollIntoView = () => { window.scrollY = Math.min(300, most); };
   gate = Promise.withResolvers(); click(dom.field('errors')); assert.equal(window.scrollY, 56); most = 1000;
   gate.resolve(); gate = null; await settleThreeTurns(); assert.equal(window.scrollY, 56, 'not where the tab was left');
+});
+
+test('a tab that gets the focus from a key keeps the page where it is, whatever the kind of events', async t => {
+  const dom = detailDOM(), { window } = dom, seen = [];
+  let gate = null, most = 1000;
+  window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
+  const view = mountDetail(dom.root, { metadata: eventMetadata(), executionId: '17', appBase: '/ops/app/', api: { async get(resource) {
+    await gate?.promise;
+    return resource.endsWith('/events') ? eventPage([]) : resource.endsWith('/executables') ? observations('17') : detailResponse('17');
+  } } });
+  t.after(view.dispose); await settleThreeTurns();
+  const tab = key => dom.get(`${key}-toggle`), open = async key => { click(tab(key)); await settleThreeTurns(); };
+  tab('events').scrollIntoView = ({ block }) => seen.push(block);
+  for (const kind of ['all', 'errors']) {
+    click(dom.field(kind)); await settleThreeTurns(); window.scrollY = 500; await open('executables'); window.scrollY = 0; seen.length = 0;
+    const key = async (from, name) => {
+      tab(from).dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: name })); await settleThreeTurns();
+    };
+    await key('executables', 'ArrowLeft');
+    assert.ok(dom.document.activeElement === tab('events')); assert.deepEqual([window.scrollY, seen], [0, ['nearest']], kind);
+    await key('events', 'Home'); assert.deepEqual(seen, ['nearest', 'nearest'], 'also the tab that is open already');
+    window.scrollY = 20; await open('executables'); window.scrollY = 0; await open('events'); assert.equal(window.scrollY, 20, 'a click goes back');
+    // The same key while the tab is still loading, where nothing has to scroll.
+    window.scrollY = 500; await open('executables'); window.scrollY = 0; most = 0; gate = Promise.withResolvers(); await open('events');
+    if (kind === 'all') await key('events', 'Home');
+    most = 1000; gate.resolve(); gate = null; await settleThreeTurns(); assert.equal(window.scrollY, kind === 'all' ? 0 : 500);
+  }
 });
 
 const settleThreeTurns = async () => { for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setImmediate(resolve)); };

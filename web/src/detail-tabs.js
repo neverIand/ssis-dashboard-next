@@ -1,7 +1,8 @@
 import { requireNodes } from './mount-parts.js';
 import { detailTabs, detailFragment, readDetailFragment, defaultDetailTab, tabAllowed } from './detail-navigation.js';
 
-export function mountDetailTabs(root, { metadata, select }) {
+// `revealed` is told when a tab was brought on view for a link or a key, which decides where the page is.
+export function mountDetailTabs(root, { metadata, select, revealed }) {
   const document = root.ownerDocument;
   const window = document.defaultView;
   const tabs = detailTabs.map(([key, label]) => ({ key, label,
@@ -12,15 +13,15 @@ export function mountDetailTabs(root, { metadata, select }) {
   const cancelReveal = () => { pendingReveal = null; };
   const canFollow = target => target && tabAllowed(target.tab, metadata)
     && (target.tab !== 'events' || metadata.event_kinds.includes(target.kind ?? 'all'));
-  const remember = (target, focus) => {
-    pendingReveal = { target, focus, x: window.scrollX, y: window.scrollY, origin: document.activeElement };
+  const remember = (target, focus, block = 'start') => {
+    pendingReveal = { target, focus, block, x: window.scrollX, y: window.scrollY, origin: document.activeElement };
   };
   const initial = readDetailFragment(window.location.hash, metadata);
   if (window.scrollX === 0 && window.scrollY === 0 && canFollow(initial)) remember(initial, false);
   // `from` is where the page was before it was rendered, as a shorter one moves it as well.
   function reveal(from = { x: window.scrollX, y: window.scrollY }) {
     if (!pendingReveal || !current) return false;
-    const { target, focus, x, y, origin } = pendingReveal;
+    const { target, focus, block, x, y, origin } = pendingReveal;
     pendingReveal = null;
     const button = tabs.find(tab => tab.key === target.tab).button;
     if (current.activeTab !== target.tab || (target.tab === 'events'
@@ -28,7 +29,8 @@ export function mountDetailTabs(root, { metadata, select }) {
         || (document.activeElement !== origin && document.activeElement !== button)) return false;
     if (focus) button.focus({ preventScroll: true });
     // Reveal once without animation, including when reduced motion is requested.
-    button.scrollIntoView?.({ behavior: 'instant', block: 'start', inline: 'nearest' });
+    button.scrollIntoView?.({ behavior: 'instant', block, inline: 'nearest' });
+    revealed();
     return true;
   }
   function follow(target, { focus = false } = {}) {
@@ -50,10 +52,11 @@ export function mountDetailTabs(root, { metadata, select }) {
     if (event.key === 'End') target = available.at(-1);
     if (!target) return;
     event.preventDefault();
-    cancelReveal();
     target.button.focus({ preventScroll: true });
-    target.button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    // The focus is on the tab, so that stays on view and the page does not go back to where the tab was left.
+    remember({ tab: target.key, kind: current?.events.query.kind }, false, 'nearest');
     select({ tab: target.key });
+    reveal();
   };
   const changed = () => {
     const requested = readDetailFragment(window.location.hash, metadata);

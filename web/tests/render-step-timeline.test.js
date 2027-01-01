@@ -341,6 +341,31 @@ test('the page goes back to its place once a view that is still loading has its 
   }
 });
 
+test('a view that fits in the window leaves the place of the page to the view after it, unless the user scrolls', async t => {
+  const run = await mount(t), { window } = run.dom, recorded = run.dom.get('tree-panel');
+  let most = 1000, { hidden } = recorded;
+  window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
+  Object.defineProperty(recorded, 'hidden', { get: () => hidden, set(value) { hidden = value; window.scrollY = Math.min(window.scrollY, most); } });
+  const scrolled = (...ways) => { for (const y of ways) { window.scrollY = y; window.dispatchEvent(new Event('scroll')); } };
+  const there = end => { window.scrollY = 131; most = end; press(run.get('to-recorded')); scrolled(window.scrollY); };
+  const back = () => { most = 1000; press(run.dom.get('tree-to-time')); return window.scrollY; };
+  for (const end of [0, 56]) {
+    there(end); assert.equal(window.scrollY, end);
+    // Until then nothing moves it, also when a refresh makes this view longer.
+    most = 1000; await run.render({}, true); await run.render({}); assert.equal(window.scrollY, end);
+    assert.equal(back(), 131);
+  }
+  // Nor does a view that is still loading lose it, when the page moves as far as that one goes.
+  const gate = Promise.withResolvers(), other = await mount(t, rowsOf(), { loadFile: () => gate.promise }), { window: page } = other.dom;
+  let room = 1000, away = true;
+  page.scrollTo = (x, y) => { page.scrollY = Math.min(y, room); };
+  Object.defineProperty(other.dom.get('file-panel'), 'hidden', { get: () => away, set(value) { away = value; page.scrollY = Math.min(page.scrollY, room); } });
+  page.scrollY = 131; room = 0; press(other.get('to-file')); room = 56; gate.reject(new TypeError('gone')); await settle(); page.dispatchEvent(new Event('scroll'));
+  assert.equal(page.scrollY, 56); room = 1000; press(other.dom.get('file-to-time')); assert.equal(page.scrollY, 131);
+  there(56); scrolled(20); assert.equal(back(), 20, 'the user has chosen another place');
+  there(56); scrolled(20, 56); assert.equal(back(), 56, 'also one that is the same again');
+});
+
 test('a view that has loaded after the user went on to another one does not move the page', async t => {
   const gate = Promise.withResolvers(), run = await mount(t, rowsOf(), { loadFile: () => gate.promise }), { window } = run.dom;
   let most = 1000;
@@ -349,6 +374,17 @@ test('a view that has loaded after the user went on to another one does not move
   window.scrollY = 131; most = 0; press(run.get('to-file')); assert.equal(window.scrollY, 0);
   most = 56; press(run.dom.get('file-to-time')); assert.equal(window.scrollY, 56, 'as far as this one goes');
   // The user opens a group, which makes the page longer.
+  most = 1000; gate.reject(new TypeError('gone')); await settle(); assert.equal(window.scrollY, 56);
+  press(run.get('to-recorded')); assert.equal(window.scrollY, 131, 'but the next change of the view still does');
+});
+
+test('a view that loads while it is hidden does not move the page of the one on screen during a read', async t => {
+  const gate = Promise.withResolvers(), run = await mount(t, rowsOf(), { loadFile: () => gate.promise }), { window } = run.dom;
+  let most = 0;
+  window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
+  Object.defineProperty(run.dom.get('file-panel'), 'hidden', { get: () => run.hidden ?? true, set(value) { run.hidden = value; window.scrollY = Math.min(window.scrollY, most); } });
+  window.scrollY = 131; press(run.get('to-file')); await run.render({}, true); assert.equal(window.scrollY, 0);
+  most = 56; press(run.dom.get('file-to-time')); assert.equal(window.scrollY, 56);
   most = 1000; gate.reject(new TypeError('gone')); await settle(); assert.equal(window.scrollY, 56);
 });
 
