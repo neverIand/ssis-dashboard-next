@@ -1,8 +1,9 @@
 """The execution cohort predicate is written once per SQL statement; its copies must stay identical.
 
-The list fence, the ID page (twice), the ordered page, the calculated sort, the summary and the timeline
-each filter the same created-time cohort (decision D1/Q1 of the 9 and 10 November reviews). The summary
-counts every status, so only its status line is absent.
+The list fence, the ID page (twice), the ordered page, the calculated sort, the summary, the timeline and the
+packages (twice) each filter the same created-time cohort (decision D1/Q1 of the 9 and 10 November reviews). The
+summary and the packages count every status, so only their status line is absent. The recent runs of the packages read
+beyond the cohort and apply the names to what they read.
 """
 
 from importlib.resources import files
@@ -13,7 +14,9 @@ from dashboard.db import load_query
 
 
 FILES = ('api-executions-fence.sql', 'api-executions-page.sql', 'api-executions-ordered-page.sql',
-         'api-executions-sort.sql', 'api-metrics-summary.sql', 'api-metrics-timeline.sql')
+         'api-executions-sort.sql', 'api-metrics-summary.sql', 'api-metrics-timeline.sql', 'api-metrics-packages.sql')
+ALL_STATUSES = ('api-metrics-summary.sql', 'api-metrics-packages.sql')
+RECENT = 'api-metrics-packages-recent.sql'
 PREDICATE = '''WHERE e.created_time >= @from AND e.created_time < @to
 AND (@folder IS NULL OR e.folder_name = @folder)
 AND (@project IS NULL OR e.project_name = @project)
@@ -31,6 +34,7 @@ SEEKS = {
     'api-executions-sort.sql': [['AND e.execution_id <= @upper']],
     'api-metrics-summary.sql': [[]],
     'api-metrics-timeline.sql': [[]],
+    'api-metrics-packages.sql': [[], []],
 }
 DECLARATIONS = '''@from datetimeoffset(7) = CONVERT(datetimeoffset(7), ?),
 @to datetimeoffset(7) = CONVERT(datetimeoffset(7), ?),
@@ -107,18 +111,28 @@ def where_clauses(sql):
 
 
 class CohortPredicateTests(unittest.TestCase):
-    def test_seven_predicates_in_six_files_are_identical(self):
+    def test_nine_predicates_in_seven_files_are_identical(self):
         found = 0
         for name in FILES:
             with self.subTest(name=name):
                 clauses = list(where_clauses(load_query(name)))
-                status = [] if name == 'api-metrics-summary.sql' else [STATUS]
+                status = [] if name in ALL_STATUSES else [STATUS]
                 self.assertEqual(clauses, [' '.join([*PREDICATE.split('\n'), *status, *seek]) for seek in SEEKS[name]])
                 found += len(clauses)
-        self.assertEqual(found, 7)
+        self.assertEqual(found, 9)
+
+    def test_recent_runs_take_the_whole_cohort_and_apply_the_same_names(self):
+        text = ' '.join(without_comments(load_query(RECENT)).split())
+        names = ' '.join(PREDICATE.split('\n')[1:])[len('AND '):].replace('e.', 'r.')
+        # Once for the packages, once for the rows that the caller names.
+        self.assertEqual((text.count(f'FROM #runs AS r WHERE {names} GROUP BY'),
+                          text.count(f'ON r.execution_id = t.last_id WHERE {names} GROUP BY')), (1, 1))
+        whole = 'FROM catalog.executions AS e WHERE e.created_time >= @from AND e.created_time < @to AND e.execution_id < @floor'
+        newest = 'FROM catalog.executions AS e WHERE e.created_time < @to '
+        self.assertEqual((text.count(whole), text.count(newest), text.count('catalog.')), (2, 3, 5))
 
     def test_cohort_parameters_are_declared_with_one_type_each(self):
-        for name in FILES:
+        for name in (*FILES, RECENT):
             with self.subTest(name=name):
                 text = lines(load_query(name))
                 self.assertEqual(text.count(DECLARATIONS), 1)
@@ -128,7 +142,7 @@ class CohortPredicateTests(unittest.TestCase):
 
     def test_no_other_resource_filters_the_execution_cohort(self):
         others = [path.name for path in files('dashboard').joinpath('query').iterdir()
-                  if path.name.endswith('.sql') and path.name not in FILES
+                  if path.name.endswith('.sql') and path.name not in (*FILES, RECENT)
                   and '@folder_pattern' in path.read_text(encoding='utf-8-sig')]
         self.assertEqual(others, [])
 

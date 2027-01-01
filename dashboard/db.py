@@ -46,13 +46,14 @@ def _close_resources(cursor, connection, *, operation_failed):
     return first_error is not None
 
 
-def execute_query(query_file, parameters=(), *, connection_string, one_row=False,
+def execute_query(query_file, parameters=(), *, connection_string, one_row=False, result_sets=False,
                   login_timeout, query_timeout, on_complete=None, typed_timestamps=False,
                   declared_parameters=False, autocommit=False):
     """Execute bound SQL and return legacy dictionaries, closing owned resources.
 
     Keep pyodbc's existing transaction defaults. An empty single-row result is
     {}, an empty multi-row result is [], and ODBC-returned values stay typed.
+    result_sets returns every result of a batch, a list of rows for each.
     Each call owns its connection and cursor; no Flask context is required.
     An optional observer receives safe metadata after cleanup, never row values.
     typed_timestamps opts new API queries into exact datetimeoffset conversion;
@@ -69,6 +70,8 @@ def execute_query(query_file, parameters=(), *, connection_string, one_row=False
         raise ValueError('declared_parameters must be a Boolean.')
     if type(autocommit) is not bool:
         raise ValueError('autocommit must be a Boolean.')
+    if type(result_sets) is not bool or (result_sets and one_row):
+        raise ValueError('result_sets must be a Boolean, and excludes one_row.')
     query = load_query(query_file)
     parameters = tuple(parameters)
     if declared_parameters:
@@ -103,14 +106,18 @@ def execute_query(query_file, parameters=(), *, connection_string, one_row=False
             result = {} if row is None else dict(zip([column[0] for column in cursor.description], row))
             row_count = int(row is not None)
         else:
-            rows = cursor.fetchall()
-            stage = 'map'
-            if rows:
-                columns = [column[0] for column in cursor.description]
-                result = [dict(zip(columns, row)) for row in rows]
-            else:
-                result = []
-            row_count = len(result)
+            results = []
+            while True:
+                rows = cursor.fetchall()
+                stage = 'map'
+                columns = [column[0] for column in cursor.description] if rows else ()
+                results.append([dict(zip(columns, row)) for row in rows])
+                stage = 'fetch'
+                # An error later in the batch is raised here, not hidden behind the results before it.
+                if not result_sets or not cursor.nextset():
+                    break
+            result = results if result_sets else results[0]
+            row_count = sum(map(len, results))
         outcome = 'ok'
         return result
     except BaseException as error:
@@ -147,11 +154,12 @@ def execute_query(query_file, parameters=(), *, connection_string, one_row=False
 def catalog_query(config, *, declared_parameters=True, autocommit=False):
     """Bind API reads to the configured connection, timeouts, typed timestamps and query observer.
 
-    The returned query(resource, parameters=(), *, one_row=False) passes everything else to execute_query.
+    The returned query(resource, parameters=(), *, one_row=False, result_sets=False) passes everything else to
+    execute_query.
     """
-    def query(resource, parameters=(), *, one_row=False):
+    def query(resource, parameters=(), *, one_row=False, result_sets=False):
         return execute_query(resource, parameters, connection_string=config['CONNECTION_STRING']['main'],
-                             one_row=one_row, login_timeout=config['DB_LOGIN_TIMEOUT_SECONDS'],
+                             one_row=one_row, result_sets=result_sets, login_timeout=config['DB_LOGIN_TIMEOUT_SECONDS'],
                              query_timeout=config['DB_QUERY_TIMEOUT_SECONDS'], typed_timestamps=True,
                              declared_parameters=declared_parameters, autocommit=autocommit, on_complete=record_query)
     return query

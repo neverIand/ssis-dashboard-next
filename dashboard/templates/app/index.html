@@ -1,6 +1,15 @@
 {% extends "app/base.html" %}
-{% from "app/controls.html" import icon, tip %}
+{% from "app/controls.html" import icon, tip, pager %}
 {% block screen %}overview{% endblock %}
+{# The address names the view, so the page comes with the right one on it; overview-screen.js changes it from there. #}
+{% set packages = request.args.get('view') == 'packages' %}
+{% macro views(shown) -%}
+<div class="segments" role="group" aria-label="View">
+                    {%- for value, label in [('executions', 'Executions'), ('packages', 'Packages')] %}
+                    <button type="button" data-overview-view="{{ value }}" aria-pressed="{{ 'true' if value == shown else 'false' }}">{{ label }}</button>
+                    {%- endfor %}
+                </div>
+{%- endmacro %}
 {% block content %}
         <section class="overview-selection" aria-labelledby="filters-heading">
             <h2 id="filters-heading" class="visually-hidden">Execution filters</h2>
@@ -41,7 +50,7 @@
                         <button class="button-quiet" type="button" data-reset-filters disabled>Reset</button>
                         <div class="filter-meta">
                             <span class="inline-notice" data-filter-notice role="status"></span>
-                            {% call tip('cohort-tip', 'About summary counts', 'Counts include every status in the selected period.') %}<span data-summary-other-note hidden></span><span data-cohort-tip-window></span>{% endcall %}
+                            {% call tip('cohort-tip', 'About summary counts', '') %}<span data-view="executions"{% if packages %} hidden{% endif %}>Counts include every status in the selected period.<span data-summary-other-note hidden></span></span><span data-view="packages"{% if not packages %} hidden{% endif %}>Packages by the status of their last run in the selected period. No run: packages with an earlier run among the newest executions (up to 20,000), but none in the period.</span><span data-cohort-tip-window></span>{% endcall %}
                         </div>
                     </div>
                 </fieldset>
@@ -120,7 +129,7 @@
             </form>
         </section>
 
-        <section class="panel" aria-label="Execution summary" data-summary>
+        <section class="panel" aria-label="Execution summary" data-summary data-view="executions"{% if packages %} hidden{% endif %}>
             <div class="summary-grid">
                 {% for key, label in [('total', 'Total'), ('running', 'Running'), ('succeeded', 'Succeeded'), ('failed', 'Failed'), ('other', 'Other')] %}
                 <a class="summary-card" data-status-card="{{ key }}" data-selection-link aria-disabled="true"{% if key == 'other' %} hidden{% elif key == 'failed' %} title="Failed or ended unexpectedly"{% endif %}>
@@ -129,9 +138,10 @@
                 {% endfor %}
             </div>
         </section>
-        <section class="executions panel" aria-labelledby="executions-heading">
+        <section class="executions panel" aria-labelledby="executions-heading" data-view="executions"{% if packages %} hidden{% endif %}>
             <div class="table-toolbar" data-executions-toolbar>
-                <h2 id="executions-heading">Executions</h2>
+                <h2 id="executions-heading" class="visually-hidden">Executions</h2>
+                {{ views('executions') }}
                 <div class="toolbar-meta"><span class="inline-notice" data-order-notice role="status"></span><span class="inline-notice" data-page-notice role="status"></span><p class="inline-status" data-executions-status role="status"></p><button type="button" class="button-quiet" data-list-retry hidden>Retry</button></div>
                 <button type="button" data-timeline-toggle disabled aria-expanded="false" aria-controls="creation-timeline">Timeline</button>
                 <div class="table-paging">
@@ -176,6 +186,34 @@
                         {% endfor %}
                     </tr></thead>
                     <tbody><tr><td class="empty-state" colspan="9">No data loaded.</td></tr></tbody>
+                </table>
+            </div>
+        </section>
+        <section class="panel" aria-label="Package summary" data-packages-summary data-view="packages"{% if not packages %} hidden{% endif %}>
+            <div class="summary-grid">
+                {% for key, label in [('total', 'Packages'), ('running', 'Running'), ('succeeded', 'Succeeded'), ('failed', 'Failed'), ('other', 'Other'), ('none', 'No run')] %}
+                <a class="summary-card" data-package-card="{{ key }}" data-selection-link data-own-status aria-disabled="true"{% if key == 'other' %} hidden{% elif key == 'failed' %} title="Last run failed or ended unexpectedly"{% elif key == 'none' %} title="An earlier run, but none in the selected period"{% endif %}>
+                    <strong data-package-count="{{ key }}" data-empty="true"><span class="visually-hidden">Not loaded</span></strong><span{% if key != 'total' %} class="metric-{{ 'other' if key == 'none' else key }}"{% endif %}>{{ label }}</span>
+                </a>
+                {% endfor %}
+            </div>
+        </section>
+        <section class="executions panel" aria-labelledby="packages-heading" data-view="packages"{% if not packages %} hidden{% endif %}>
+            <div class="table-toolbar" data-packages-toolbar>
+                <h2 id="packages-heading" class="visually-hidden">Packages</h2>
+                {{ views('packages') }}
+                <div class="toolbar-meta"><span class="inline-notice" data-packages-notice role="status"></span><p class="inline-status" data-packages-status role="status"></p><button type="button" class="button-quiet" data-packages-retry hidden>Retry</button></div>
+                {{ pager('packages', 'Package') }}
+            </div>
+            <div class="table-scroll" data-packages-scroll data-loading role="region" aria-labelledby="packages-heading" tabindex="0">
+                <table data-packages-table data-execution-table>
+                    <caption class="visually-hidden">Packages, sortable by column header</caption>
+                    <thead><tr>
+                        {% for key, label in [('package_name', 'Package'), (none, 'Error'), ('last_run', 'Last run'), ('duration_seconds', 'Duration'), (none, 'Latest runs'), ('run_count', 'Runs'), ('failed_count', 'Failed'), ('status', 'Status')] %}
+                        <th scope="col"{% if key in ('run_count', 'failed_count') %} class="number-cell count-cell"{% elif key == 'duration_seconds' %} class="number-cell"{% elif label == 'Error' %} class="error-cell"{% endif %}>{% if key %}<button type="button" data-packages-header-{{ key }} disabled>{{ label }}</button>{% elif label == 'Error' %}Error{% else %}<span class="info-label">{{ label }} {% call tip('latest-runs-tip', 'About latest runs', 'Up to ten, newest at the right, also from before the selected period. Red: failed or ended unexpectedly. Outline: running. Grey: another status.') %}{% endcall %}</span>{% endif %}</th>
+                        {% endfor %}
+                    </tr></thead>
+                    <tbody><tr><td class="empty-state" colspan="8">No data loaded.</td></tr></tbody>
                 </table>
             </div>
         </section>

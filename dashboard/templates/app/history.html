@@ -5,7 +5,10 @@
 {% block content %}
 <section aria-labelledby="history-heading">
     <div class="page-heading">
-        <h1 id="history-heading">History</h1>
+        <div>
+            <nav class="detail-breadcrumb" aria-label="History context"{% if not request.args.get('overview') %} hidden{% endif %}><a href="{{ app_config.app_base }}" data-history-overview><span aria-hidden="true">← </span>Overview</a></nav>
+            <h1 id="history-heading">History</h1>
+        </div>
         <div class="section-actions">
             <p class="resource-status refresh-status" data-history-poll-status role="status"></p>
             <button type="button" class="icon-button" data-history-refresh disabled aria-label="Refresh" title="Refresh">{{ icon('refresh') }}</button>

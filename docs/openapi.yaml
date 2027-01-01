@@ -1,12 +1,12 @@
-# C1-C7b, G02 and F2: sixteen GET operations and prior-success history estimates; P5.3: the optional development stream.
+# C1-C7b, G02, F2 and PV1: nineteen GET operations and prior-success history estimates; P5.3: the optional development stream.
 openapi: 3.1.1
 jsonSchemaDialect: https://spec.openapis.org/oas/3.1/dialect/base
 info:
   title: ssis-dashboard read-only API
   version: 1.0.0-draft.1
-  description: Stage C DRAFT. Sixteen GET operations are implemented (C1-C7b, the G02 server label and the F2 package
-    list), with prior-success history estimates. API_CONTRACT.md defines local access, semantic validation, cursor
-    and cross-field rules. A seventeenth, GET /api/v1/changes (P5.3), is served only by the development entry point
+  description: Stage C DRAFT. Nineteen GET operations are implemented (C1-C7b, the G02 server label, the F2 package
+    list and the three reads of the packages view, PV1), with prior-success history estimates. API_CONTRACT.md defines
+    local access, semantic validation, cursor and cross-field rules. A twentieth, GET /api/v1/changes (P5.3), is served only by the development entry point
     with LIVE_UPDATES_ENABLED (x-delivery development); no production/shared authentication or production stream is
     claimed.
   license: {name: Apache-2.0, identifier: Apache-2.0}
@@ -171,6 +171,115 @@ paths:
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/DatabaseUnavailable'}
         '504': {$ref: '#/components/responses/DatabaseTimeout'}
+  /api/v1/metrics/packages:
+    get:
+      operationId: listPackageRuns
+      summary: The packages that ran in the created-time cohort, one row each
+      description: One row for each folder, project and package name, with its last run, its
+        runs and its failed runs in the period. status selects rows by the status of the last run; the counts cover every
+        package. run=none pages the packages that have a run before the period but none in it, among the newest 20,000
+        executions before its end, and then no_run_count and recent are given. Pages are numbered, without a cursor.
+      x-implementation-status: implemented
+      x-milestone: PV1
+      parameters:
+      - {$ref: '#/components/parameters/Folder'}
+      - {$ref: '#/components/parameters/Project'}
+      - {$ref: '#/components/parameters/Package'}
+      - {$ref: '#/components/parameters/FolderPattern'}
+      - {$ref: '#/components/parameters/ProjectPattern'}
+      - {$ref: '#/components/parameters/From'}
+      - {$ref: '#/components/parameters/To'}
+      - {$ref: '#/components/parameters/Status'}
+      - {$ref: '#/components/parameters/PackageRun'}
+      - {$ref: '#/components/parameters/Limit'}
+      - {$ref: '#/components/parameters/PackagePage'}
+      - {$ref: '#/components/parameters/PackageRunSort'}
+      - {$ref: '#/components/parameters/AscendingDirection'}
+      responses:
+        '200':
+          description: Successful documented resource; empty visible collections remain successful.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Change-Cursor: {$ref: '#/components/headers/ChangeCursor'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PackageRunsResponse'}
+              examples:
+                synthetic: {$ref: '#/components/examples/PackageRunsResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+        '504': {$ref: '#/components/responses/DatabaseTimeout'}
+  /api/v1/metrics/packages/recent:
+    get:
+      operationId: getPackageRecentRuns
+      summary: Latest runs and typical duration for the rows of a page
+      description: Completes a page of /metrics/packages by what needs runs from before
+        the period. It reads the newest 20,000 executions created before the end of the period (the newest 20,000 IDs
+        for an account with rights on single executions), and always the whole period. An execution that is not among them, or no longer visible, has no entry.
+      x-implementation-status: implemented
+      x-milestone: PV1
+      parameters:
+      - {$ref: '#/components/parameters/Folder'}
+      - {$ref: '#/components/parameters/Project'}
+      - {$ref: '#/components/parameters/Package'}
+      - {$ref: '#/components/parameters/FolderPattern'}
+      - {$ref: '#/components/parameters/ProjectPattern'}
+      - {$ref: '#/components/parameters/From'}
+      - {$ref: '#/components/parameters/To'}
+      - {$ref: '#/components/parameters/PackageLastRuns'}
+      responses:
+        '200':
+          description: Successful documented resource; empty visible collections remain successful.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Change-Cursor: {$ref: '#/components/headers/ChangeCursor'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PackageRecentResponse'}
+              examples:
+                synthetic: {$ref: '#/components/examples/PackageRecentResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+        '504': {$ref: '#/components/responses/DatabaseTimeout'}
+  /api/v1/metrics/packages/errors:
+    get:
+      operationId: getPackageFirstErrors
+      summary: The first error of each of a few failed executions
+      description: Disabled by default; deny before SQL. The first OnError event of message
+        type 120 by event ID, its message cut at 1,300 UTF-16 units; a longer one starts at its
+        words failed with the following error, where it has them. error is NULL where none is recorded; an execution
+        that is not visible has no entry. The time follows the length of the logs, so at most 20 to a request.
+      x-implementation-status: implemented
+      x-milestone: PV1
+      parameters:
+      - {$ref: '#/components/parameters/PackageFailedRuns'}
+      responses:
+        '200':
+          description: Successful documented resource; empty visible collections remain successful.
+          headers:
+            X-Request-ID: {$ref: '#/components/headers/RequestId'}
+            Cache-Control: {$ref: '#/components/headers/NoStore'}
+            X-Change-Cursor: {$ref: '#/components/headers/ChangeCursor'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PackageErrorsResponse'}
+              examples:
+                synthetic: {$ref: '#/components/examples/PackageErrorsResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '405': {$ref: '#/components/responses/MethodNotAllowed'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/DatabaseUnavailable'}
+        '504': {$ref: '#/components/responses/DatabaseTimeout'}
+      x-local-capability: events
   /api/v1/metrics/timeline:
     get:
       operationId: getTimeline
@@ -1379,6 +1488,89 @@ components:
           maxItems: 65536
       description: Known codes have zero-filled entries; include each observed unknown code separately. total equals
         the sum of counts.
+    PackageLastRun:
+      type: object
+      additionalProperties: false
+      required: [execution_id, status, created_at, started_at, ended_at, duration_seconds, elapsed_seconds]
+      properties:
+        execution_id: {$ref: '#/components/schemas/Id'}
+        status: {$ref: '#/components/schemas/ExecutionStatus'}
+        created_at: {$ref: '#/components/schemas/UtcTimestamp'}
+        started_at:
+          anyOf:
+          - {$ref: '#/components/schemas/UtcTimestamp'}
+          - {type: 'null'}
+        ended_at:
+          anyOf:
+          - {$ref: '#/components/schemas/UtcTimestamp'}
+          - {type: 'null'}
+        duration_seconds: {type: [number, 'null'], minimum: 0}
+        elapsed_seconds: {type: [number, 'null'], minimum: 0}
+    PackageRuns:
+      type: object
+      description: One package. Its last run is the one with the highest ID in the period, or before the period with run=none.
+        last_failed_run is NULL without a failed run in the period, and when that run is gone by the time it is looked up.
+      additionalProperties: false
+      required: [folder_name, project_name, package_name, last_run, run_count, failed_count, last_failed_run]
+      properties:
+        folder_name: {$ref: '#/components/schemas/Name128'}
+        project_name: {$ref: '#/components/schemas/Name128'}
+        package_name: {$ref: '#/components/schemas/PackageName'}
+        last_run: {$ref: '#/components/schemas/PackageLastRun'}
+        run_count: {type: integer, minimum: 0, maximum: 9007199254740991}
+        failed_count: {type: integer, minimum: 0, maximum: 9007199254740991}
+        last_failed_run:
+          anyOf:
+          - type: object
+            additionalProperties: false
+            required: [execution_id, created_at]
+            properties:
+              execution_id: {$ref: '#/components/schemas/Id'}
+              created_at: {$ref: '#/components/schemas/UtcTimestamp'}
+          - {type: 'null'}
+    PackageRecent:
+      type: object
+      description: The latest runs of one package up to the end of the period, oldest first, and the History estimate for
+        its last run, from the executions that were read.
+      additionalProperties: false
+      required: [execution_id, latest_runs, estimate]
+      properties:
+        execution_id: {$ref: '#/components/schemas/Id'}
+        latest_runs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [execution_id, status]
+            properties:
+              execution_id: {$ref: '#/components/schemas/Id'}
+              status: {$ref: '#/components/schemas/ExecutionStatus'}
+          minItems: 1
+          maxItems: 10
+        estimate:
+          anyOf:
+          - {$ref: '#/components/schemas/Estimate'}
+          - {type: 'null'}
+    PackageError:
+      type: object
+      additionalProperties: false
+      required: [event_id, message_time, source_name, subcomponent_name, message, truncated]
+      properties:
+        event_id: {$ref: '#/components/schemas/Id'}
+        message_time: {$ref: '#/components/schemas/UtcTimestamp'}
+        source_name:
+          anyOf:
+          - {type: string, maxLength: 4000, x-sql-max-utf16-units: 4000}
+          - {type: 'null'}
+        subcomponent_name:
+          anyOf:
+          - {type: string, maxLength: 4000, x-sql-max-utf16-units: 4000}
+          - {type: 'null'}
+        message:
+          anyOf:
+          - {type: string, maxLength: 1300, x-sql-max-utf16-units: 1300}
+          - {type: 'null'}
+        truncated: {type: boolean}
     TimelineBucket:
       type: object
       additionalProperties: false
@@ -1887,6 +2079,100 @@ components:
       properties:
         data: {$ref: '#/components/schemas/Summary'}
         meta: {$ref: '#/components/schemas/SummaryMeta'}
+    PackageRunsResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          description: The counts are packages by the status of their last run in the period, as in Summary. no_run_count and
+            recent, in the order of packages, are NULL with run=period; ask /metrics/packages/recent for them.
+          additionalProperties: false
+          required: [total, by_status, packages, no_run_count, recent]
+          properties:
+            total: {type: integer, minimum: 0, maximum: 9007199254740991}
+            by_status:
+              type: array
+              items: {$ref: '#/components/schemas/StatusCount'}
+              maxItems: 65536
+            packages:
+              type: array
+              items: {$ref: '#/components/schemas/PackageRuns'}
+              maxItems: 200
+            no_run_count: {type: [integer, 'null'], minimum: 0, maximum: 9007199254740991}
+            recent:
+              anyOf:
+              - type: array
+                items: {$ref: '#/components/schemas/PackageRecent'}
+                maxItems: 200
+              - {type: 'null'}
+        meta:
+          type: object
+          additionalProperties: false
+          required: [request_id, generated_at, from, to, status_scope, run, limit, page, sort, direction, has_more, consistency]
+          properties:
+            request_id: {$ref: '#/components/schemas/RequestId'}
+            generated_at: {$ref: '#/components/schemas/UtcTimestamp'}
+            from: {$ref: '#/components/schemas/UtcTimestamp'}
+            to: {$ref: '#/components/schemas/UtcTimestamp'}
+            status_scope: {type: string, const: all}
+            run:
+              type: string
+              enum: [period, none]
+            limit: {type: integer, minimum: 1, maximum: 200}
+            page: {type: integer, minimum: 1, maximum: 1000000}
+            sort: {type: string, maxLength: 40}
+            direction:
+              type: string
+              enum: [asc, desc]
+            has_more: {type: boolean}
+            consistency: {type: string, const: live}
+    PackageRecentResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required: [no_run_count, recent]
+          properties:
+            no_run_count: {type: integer, minimum: 0, maximum: 9007199254740991}
+            recent:
+              type: array
+              items: {$ref: '#/components/schemas/PackageRecent'}
+              maxItems: 200
+        meta:
+          type: object
+          additionalProperties: false
+          required: [request_id, generated_at, from, to, execution_limit, consistency]
+          properties:
+            request_id: {$ref: '#/components/schemas/RequestId'}
+            generated_at: {$ref: '#/components/schemas/UtcTimestamp'}
+            from: {$ref: '#/components/schemas/UtcTimestamp'}
+            to: {$ref: '#/components/schemas/UtcTimestamp'}
+            execution_limit: {type: integer, const: 20000}
+            consistency: {type: string, const: live}
+    PackageErrorsResponse:
+      type: object
+      additionalProperties: false
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [execution_id, error]
+            properties:
+              execution_id: {$ref: '#/components/schemas/Id'}
+              error:
+                anyOf:
+                - {$ref: '#/components/schemas/PackageError'}
+                - {type: 'null'}
+          maxItems: 20
+        meta: {$ref: '#/components/schemas/ResponseMeta'}
     TimelineResponse:
       type: object
       additionalProperties: false
@@ -2098,6 +2384,64 @@ components:
       required: false
       description: Exact package name, combined with any folder/project selector; no package pattern is offered.
       schema: {$ref: '#/components/schemas/PackageName'}
+    PackageRun:
+      name: run
+      in: query
+      required: false
+      description: Packages that ran in the period, or those with an earlier run only.
+      schema:
+        type: string
+        enum: [period, none]
+        default: period
+    PackagePage:
+      name: page
+      in: query
+      required: false
+      description: Page number. The rows are live, so a package can move between two reads.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000000
+        default: 1
+    PackageRunSort:
+      name: sort
+      in: query
+      required: false
+      description: Global sort key. status orders by the need for a look, failed and ended unexpectedly first, then the
+        others, running, succeeded; last_run by execution ID; package_name then by folder and project, in the same
+        direction. Ties follow by the last run, newest first, in either direction.
+      schema:
+        type: string
+        enum: [status, package_name, last_run, duration_seconds, run_count, failed_count]
+        default: status
+    PackageLastRuns:
+      name: executions
+      in: query
+      required: false
+      description: The last_run IDs of the rows, comma-separated, without duplicates or spaces. Of several runs of one
+        package the newest is answered, and none outside the names of the scope. Without it only
+        no_run_count is given.
+      schema:
+        type: array
+        items: {$ref: '#/components/schemas/Id'}
+        minItems: 1
+        maxItems: 200
+        uniqueItems: true
+      style: form
+      explode: false
+    PackageFailedRuns:
+      name: executions
+      in: query
+      required: true
+      description: IDs of failed executions, comma-separated, without duplicates or spaces.
+      schema:
+        type: array
+        items: {$ref: '#/components/schemas/Id'}
+        minItems: 1
+        maxItems: 20
+        uniqueItems: true
+      style: form
+      explode: false
     FolderPattern:
       name: folder_pattern
       in: query
@@ -2638,6 +2982,69 @@ components:
           - {code: 9, name: completed, count: 0}
         meta: {request_id: 0123456789abcdef0123456789abcdef, generated_at: '2026-10-15T11:00:00.1234567Z', from: '2026-10-14T11:00:00.0000000Z',
           to: '2026-10-15T11:00:00.0000000Z', status_scope: all}
+    PackageRunsResponse:
+      summary: Synthetic target response; not live output
+      value:
+        data:
+          total: 2
+          by_status:
+          - {code: 1, name: created, count: 0}
+          - {code: 2, name: running, count: 0}
+          - {code: 3, name: cancelled, count: 0}
+          - {code: 4, name: failed, count: 1}
+          - {code: 5, name: pending, count: 0}
+          - {code: 6, name: halted, count: 0}
+          - {code: 7, name: succeeded, count: 1}
+          - {code: 8, name: stopping, count: 0}
+          - {code: 9, name: completed, count: 0}
+          packages:
+          - folder_name: Sample % folder
+            project_name: Sample project
+            package_name: Probe.dtsx
+            last_run: {execution_id: '9007199254740993', status: {code: 4, name: failed}, created_at: '2026-10-15T10:59:00.0000000Z',
+              started_at: '2026-10-15T10:59:30.1234567Z', ended_at: '2026-10-15T10:59:50.1234567Z', duration_seconds: 20, elapsed_seconds: 20}
+            run_count: 2
+            failed_count: 1
+            last_failed_run: {execution_id: '9007199254740993', created_at: '2026-10-15T10:59:00.0000000Z'}
+          - folder_name: Sample % folder
+            project_name: Sample project
+            package_name: Load.dtsx
+            last_run: {execution_id: '9007199254740990', status: {code: 7, name: succeeded}, created_at: '2026-10-15T09:59:00.0000000Z',
+              started_at: '2026-10-15T09:59:30.0000000Z', ended_at: '2026-10-15T10:00:30.0000000Z', duration_seconds: 60, elapsed_seconds: 60}
+            run_count: 1
+            failed_count: 0
+            last_failed_run: null
+          no_run_count: null
+          recent: null
+        meta: {request_id: 0123456789abcdef0123456789abcdef, generated_at: '2026-10-15T11:00:00.1234567Z', from: '2026-10-14T11:00:00.0000000Z',
+          to: '2026-10-15T11:00:00.0000000Z',
+          status_scope: all, run: period, limit: 50, page: 1, sort: status, direction: asc, has_more: false, consistency: live}
+    PackageRecentResponse:
+      summary: Synthetic target response; not live output
+      value:
+        data:
+          no_run_count: 3
+          recent:
+          - execution_id: '9007199254740993'
+            latest_runs:
+            - {execution_id: '9007199254740980', status: {code: 7, name: succeeded}}
+            - {execution_id: '9007199254740993', status: {code: 4, name: failed}}
+            estimate: {method: mean_last_5_successful, sample_count: 1, duration_seconds: 40.5, ended_at: '2026-10-15T11:00:10.6234567Z'}
+          - execution_id: '9007199254740990'
+            latest_runs:
+            - {execution_id: '9007199254740990', status: {code: 7, name: succeeded}}
+            estimate: null
+        meta: {request_id: 0123456789abcdef0123456789abcdef, generated_at: '2026-10-15T11:00:00.1234567Z', from: '2026-10-14T11:00:00.0000000Z',
+          to: '2026-10-15T11:00:00.0000000Z',
+          execution_limit: 20000, consistency: live}
+    PackageErrorsResponse:
+      summary: Synthetic target response; not live output
+      value:
+        data:
+        - execution_id: '9007199254740993'
+          error: {event_id: '9007199254740994', message_time: '2026-10-15T10:59:50.0000000Z', source_name: Load rows, subcomponent_name: 'OLE DB Destination [96]',
+            message: 'Load rows:Error: The insert failed.', truncated: false}
+        meta: {request_id: 0123456789abcdef0123456789abcdef, generated_at: '2026-10-15T11:00:00.1234567Z'}
     TimelineResponse:
       summary: Synthetic target response; not live output
       value:

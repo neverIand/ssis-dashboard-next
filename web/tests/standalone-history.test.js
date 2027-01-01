@@ -40,6 +40,31 @@ test('history URL round trips exact literal names and explicit LIKE scope withou
   }
 });
 
+const names = { match: 'exact', folder: 'Folder', project: 'Project', package: 'Main.dtsx' };
+test('a History opened from the packages keeps the way back to that list through every address, and leaves it out of its reads', async t => {
+  const list = '?view=packages&folder=Folder&created=7d', from = value => `?${new URLSearchParams({ ...names, overview: value })}`;
+  const selection = parseHistorySelection(from(list), metadata);
+  assert.equal(selection.overview, list);
+  assert.deepEqual(parseHistorySelection(historySearch(selection, metadata), metadata), selection);
+  const through = new URL(historyExecutionHref('5', selection, navigation), navigation.origin);
+  assert.equal(readHistoryReturn(through.search, navigation).selection.overview, list);
+  // What is no address of the packages is left out, and the History still opens.
+  for (const value of ['https://evil.invalid', '//evil.invalid', '?view=evil', '?folder=', '?', '?folder=Folder']) {
+    assert.equal('overview' in parseHistorySelection(from(value), metadata), false, value);
+  }
+  assert.throws(() => parseHistorySelection(`${from(list)}&overview=%3F`, metadata), TypeError);
+  const dom = screenDOM(t, from(list)), screen = mountHistoryScreen(dom.root), back = dom.extra.get('[data-history-overview]');
+  t.after(screen.dispose);
+  await settle();
+  assert.deepEqual([back.parentElement.hidden, back.getAttribute('href')], [false, `/ops/app/${list}`]);
+  assert.equal(dom.history().length, 1);
+  assert.ok(!dom.history()[0].includes('overview'));
+  const plain = screenDOM(t, `?${new URLSearchParams(names)}`), other = mountHistoryScreen(plain.root);
+  t.after(other.dispose);
+  await settle();
+  assert.equal(plain.extra.get('[data-history-overview]').parentElement.hidden, true);
+});
+
 test('history URLs reject duplicate/unknown inputs, malformed encoding, wide text and arbitrary return URLs', () => {
   for (const search of ['?match=other', '?folder=x&folder=y', '?cursor=secret', '?from=x', '?limit=0x32',
     '?limit=201', '?status=1,1', '?package=%FF', '?folder=%', '?folder=' + '界'.repeat(513)]) {

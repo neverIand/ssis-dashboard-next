@@ -41,9 +41,12 @@ export const historyPage = (data = [historyRow()], meta = {}) => ({...envelope(d
   has_more:false,next_cursor:null,consistency:'live',...meta}});
 export const estimate = (changes = {}) => ({method:'mean_last_5_successful',sample_count:5,duration_seconds:0.00000002,ended_at:wireTime,...changes});
 
-// The Exact-mode suggestion panels and clear (×) buttons of the standalone History form, for screen doubles built on `Node`.
+// The Exact-mode suggestion panels and clear (×) buttons of the standalone History form and the way back to the Overview above
+// it, for screen doubles built on `Node`.
 export function suggestionNodes(Node, document, extra) {
-  const panels = {};
+  const panels = {}, back = new Node(document, 'a');
+  new Node(document, 'nav').append(back);
+  extra.set('[data-history-overview]', back);
   for (const key of ['folder', 'project', 'package']) {
     const panel = new Node(document, 'div'), list = new Node(document, 'ul');
     const status = new Node(document, 'p'), more = new Node(document, 'button');

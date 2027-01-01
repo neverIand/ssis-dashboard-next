@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { catalogName, createSelectionSession, defaultSelection, parseSelection,
+import { catalogName, changeSelection, createSelectionSession, defaultSelection, parseSelection,
   SelectionError, selectionParams, selectionSearch, timestampTicks, validateSelection } from '../src/selection.js';
 import { metadata } from './fixtures.js';
 
@@ -93,6 +93,45 @@ test('custom and server-returned bounds retain seven digits and never pass throu
   const maximum = validateSelection({ ...value, from: '2026-01-01T00:00:00Z', to: '2026-02-01T00:00:00Z' }, settings);
   assert.equal(maximum.to, '2026-02-01T00:00:00Z');
   assert.equal(parseSelection('?to=2026-10-17T00%3A00%3A00Z', settings).from, null);
+});
+
+test('the view of the packages and their No run list have addresses, each with an order of its own that it leaves out', () => {
+  for (const [search, view, run, sort, direction] of [['', null, null, 'execution_id', 'desc'], ['?view=packages', 'packages', null, 'status', 'asc'],
+    ['?view=packages&run=none', 'packages', 'none', 'last_run', 'desc'],
+    ['?view=packages&sort=failed_count&direction=desc', 'packages', null, 'failed_count', 'desc']]) {
+    const value = parseSelection(search, settings);
+    assert.deepEqual([value.view, value.run, value.sort, value.direction], [view, run, sort, direction], search);
+    assert.equal(selectionSearch(value, settings), search);
+    assert.equal('view' in selectionParams(value) || 'run' in selectionParams(value), false);
+  }
+  for (const search of ['?view=executions', '?view=Packages', '?view=packages&view=packages', '?run=none', '?view=packages&run=period',
+    '?view=packages&run=none&status=7', '?view=packages&sort=execution_id', '?sort=last_run']) {
+    assert.throws(() => parseSelection(search, settings), SelectionError, search);
+  }
+});
+
+test('a change takes with it what would not hold: a project, the No run list, an order', () => {
+  const change = (search, changes) => selectionSearch(changeSelection(parseSelection(search, settings), changes), settings);
+  const scoped = '?folder=First&project=Shared&status=7&sort=created_at';
+  assert.equal(change(scoped, { view: 'packages' }), '?view=packages&folder=First&project=Shared&status=7');
+  assert.equal(change('?view=packages&run=none&sort=package_name', { view: null }), '');
+  assert.equal(change('?view=packages&status=7&sort=run_count&direction=desc', { run: 'none', status: [] }), '?view=packages&run=none');
+  assert.equal(change('?view=packages&run=none', { status: [7] }), '?view=packages&status=7');
+  assert.equal(change('?view=packages&run=none', { status: [] }), '?view=packages&run=none');
+  assert.equal(change('?view=packages&sort=run_count&direction=desc', { status: [7] }), '?view=packages&status=7&sort=run_count&direction=desc');
+  assert.equal(change('?view=packages', { view: null, folder: 'A', project: 'B', package: 'C.dtsx', status: [7] }),
+    '?folder=A&project=B&package=C.dtsx&status=7');
+  assert.equal(change('?folder=First&project=Shared', { folder: 'Second' }), '?folder=Second');
+  assert.equal(change('?folder=First&project=Shared', { folder: 'First' }), '?folder=First&project=Shared');
+});
+
+test('a draft that is reverted is the applied selection again, view and order included', () => {
+  const session = createSelectionSession(settings), search = '?view=packages&run=none';
+  session.restore(search);
+  session.update({ status: [7] });
+  assert.equal(session.draft.run, null);
+  session.revert();
+  assert.equal(selectionSearch(session.apply(), settings), search);
 });
 
 test('draft changes leave applied filters intact and a folder change clears the old project', () => {

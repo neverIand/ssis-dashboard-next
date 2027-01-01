@@ -5,6 +5,7 @@ import { mountOverviewScreen } from '../src/overview-screen.js';
 import { filtersDOM } from './filters-dom.js';
 import { deferred, envelope, jsonResponse as fixtureResponse, trackStorageWrites, wireTime } from './fixtures.js';
 import { Node, overviewDOM } from './overview-dom.js';
+import { packagePage, packageRecent, packageRow, recentOf } from './packages-fixture.js';
 import { overviewPage, timelineFrom, timelineMetadata, timelinePage, timelineSummary, timelineTo } from './timeline-fixture.js';
 import { streamEnvironment } from './stream-environment.js';
 
@@ -34,14 +35,16 @@ function screenDOM(search = '') {
   } });
   const order = ['limit'].map(key => filters.root.querySelector(`[data-order="${key}"]`));
   root.querySelector = selector => extra.get(selector) ?? find(selector) ?? filters.root.querySelector(selector);
-  root.querySelectorAll = selector => selector === '[data-order]' ? order : filters.root.querySelectorAll(selector);
+  const both = root.querySelectorAll;
+  root.querySelectorAll = selector => selector === '[data-order]' ? order
+    : ['[data-view]', '[data-overview-view]'].includes(selector) ? both(selector) : filters.root.querySelectorAll(selector);
   return { root, window, list, filters, order, header: key => filters.root.querySelector(`[data-sort="${key}"]`),
     statuses: () => filters.get('#status').children };
 }
 
 // `position`: the X-Change-Cursor of the list, counts and timeline (live updates), or a function of the resource;
 // `hold`: a promise the first list waits for.
-function serve(t, { paged = false, meta = metadata, position = null, hold = null } = {}) {
+function serve(t, { paged = false, meta = metadata, position = null, hold = null, holdRecent = null } = {}) {
   const calls = [];
   let resource;
   const jsonResponse = payload => {
@@ -69,10 +72,20 @@ function serve(t, { paged = false, meta = metadata, position = null, hold = null
         has_more: hasMore, next_cursor: hasMore ? `next-${params.sort}` : null }));
     }
     if (resource === 'metrics/summary') return jsonResponse(timelineSummary(bounds));
+    if (resource === 'metrics/packages') return jsonResponse(packagePage([packageRow('5')], { ...bounds, sort: params.sort, direction: params.direction,
+      limit: Number(params.limit), page: Number(params.page) }, { by_status: meta.execution_statuses.map(item => ({ ...item, count: Number(item.code === 7) })) }));
+    if (resource === 'metrics/packages/recent' && holdRecent) { await holdRecent.promise; resource = 'metrics/packages/recent'; }
+    if (resource === 'metrics/packages/recent') return jsonResponse(packageRecent([recentOf(packageRow('5'))], 3, bounds));
     return jsonResponse(timelinePage(undefined, bounds));
   });
-  return { calls, lists: () => calls.filter(call => call.resource === 'executions') };
+  return { calls, lists: () => calls.filter(call => call.resource === 'executions'), packages: () => calls.filter(call => call.resource === 'metrics/packages') };
 }
+// The view's own button, in the toolbar that is on the page.
+const switchTo = (dom, view) => {
+  const button = dom.list.switches.find(node => node.dataset.overviewView === view && node.closest('[data-view]').dataset.view !== view);
+  button.focus(); button.dispatchEvent(new Event('click'));
+};
+const shownViews = dom => [...new Set(dom.list.sections.filter(section => !section.hidden).map(section => section.dataset.view))];
 
 async function mounted(t, search, state = null, options) {
   const dom = screenDOM(search), api = serve(t, options);
@@ -395,4 +408,104 @@ test('with live updates on, a mount that fails leaves no stream or lock behind',
   await settle();
   assert.equal(dom.root.dataset.startup, 'error');
   assert.equal(live.sources.length + live.held.size, 0);
+});
+
+test('the switch shows one view at a time and only that one reads; the address, Back and the focus follow', async t => {
+  const { dom, api } = await mounted(t, '?folder=Folder&sort=created_at');
+  await settle();
+  assert.deepEqual([shownViews(dom), api.packages().length], [['executions'], 0]);
+  switchTo(dom, 'packages'); await settle();
+  assert.equal(dom.window.location.search, '?view=packages&folder=Folder');
+  assert.deepEqual([shownViews(dom), api.lists().length, api.packages().length], [['packages'], 1, 1]);
+  const focused = dom.list.document.activeElement;
+  assert.deepEqual([focused.dataset.overviewView, focused.closest('[data-view]').dataset.view], ['packages', 'packages']);
+  assert.equal(dom.list.packagesBody.children.length, 1);
+  dom.list.get('overview-refresh').dispatchEvent(new Event('click')); await settle();
+  assert.deepEqual([api.lists().length, api.packages().length], [1, 2], 'Refresh is the one of the view on the page');
+  dom.filters.restore('?folder=Folder&sort=created_at'); await settle();
+  assert.deepEqual([shownViews(dom), api.lists().length, api.packages().length], [['executions'], 2, 2]);
+});
+
+test('an address of the packages opens on them; one that is refused reads nothing in either view', async t => {
+  const open = async search => {
+    const dom = screenDOM(search), api = serve(t);
+    for (const section of dom.list.sections) section.hidden = section.dataset.view !== 'packages';   // as served
+    const screen = mountOverviewScreen(dom.root);
+    t.after(screen.dispose);
+    await settle();
+    return { dom, api };
+  };
+  const packages = await open('?view=packages');
+  assert.deepEqual([shownViews(packages.dom), packages.api.lists().length, packages.api.packages().length], [['packages'], 0, 1]);
+  const refused = await open('?view=packages&sort=execution_id');
+  assert.deepEqual([shownViews(refused.dom), refused.api.lists().length, refused.api.packages().length], [['packages'], 0, 0]);
+  assert.equal(refused.dom.list.packagesBody.textContent, 'No data loaded.');
+});
+
+test('a pause holds for both views', async t => {
+  const { dom } = await mounted(t);
+  await settle();
+  const toggle = dom.list.get('poll-toggle');
+  toggle.dispatchEvent(new Event('click'));
+  switchTo(dom, 'packages'); await settle();
+  assert.deepEqual([dom.list.get('poll-status').textContent, toggle.getAttribute('aria-label')], ['Paused', 'Resume auto refresh']);
+  assert.equal(dom.window.history.state.autoRefreshPaused, true);
+  toggle.dispatchEvent(new Event('click'));
+  switchTo(dom, 'executions'); await settle();
+  assert.deepEqual([dom.list.get('poll-status').textContent, toggle.getAttribute('aria-label')], ['Polling', 'Pause auto refresh']);
+});
+
+test('with live updates on, a frame goes to the view on the page', async t => {
+  const dom = screenDOM(), live = streamEnvironment(dom.window, dom.list.document);
+  const api = serve(t, { meta: { ...metadata, capabilities: { ...metadata.capabilities, change_stream: true } } });
+  const screen = mountOverviewScreen(dom.root);
+  t.after(screen.dispose);
+  const wait = async () => { await new Promise(resolve => setTimeout(resolve, 5)); await settle(); };
+  await wait(); live.resync(); await wait();
+  switchTo(dom, 'packages'); await wait();
+  const before = [api.lists().length, api.packages().length];
+  live.changes(2); await wait();
+  assert.deepEqual([api.lists().length, api.packages().length], [before[0], before[1] + 1]);
+  assert.equal(live.open().length, 1, 'still one stream');
+  assert.equal(dom.list.get('poll-status').textContent, 'Live');
+});
+
+for (const [search, reads] of [['?view=packages', 1], ['?view=packages&created=24h', 2]]) {
+  test(`an opening resync during the first read of ${search} makes ${reads} read(s) of the packages`, async t => {
+    const dom = screenDOM(search), live = streamEnvironment(dom.window, dom.list.document), holdRecent = deferred();
+    const api = serve(t, { meta: { ...metadata, capabilities: { ...metadata.capabilities, change_stream: true } }, position: '0123456789abcdef:1',
+      holdRecent });
+    const screen = mountOverviewScreen(dom.root);
+    t.after(screen.dispose);
+    const wait = async () => { await new Promise(resolve => setTimeout(resolve, 5)); await settle(); };
+    await wait(); live.resync(); await wait();
+    assert.deepEqual([api.packages().length, dom.list.packagesBody.children.length], [1, 1], 'the rows are there, the latest runs are not');
+    assert.notEqual(dom.list.get('poll-status').textContent, 'Live', 'nothing is confirmed before the last part');
+    holdRecent.resolve(); await wait(); await wait();
+    assert.equal(api.packages().length, reads);
+    assert.equal(dom.list.get('poll-status').textContent, 'Live');
+  });
+}
+
+test('a view that is switched to starts at the top of its table, one that Back returns to stays where the browser put it', async t => {
+  const { dom } = await mounted(t), scrolls = [];
+  await settle();
+  for (const key of ['execution-table', 'packages-table']) {
+    dom.list.get(key).querySelector('thead').getBoundingClientRect = () => ({ top: -120, bottom: -90 });
+  }
+  dom.window.scrollTo = () => scrolls.push(shownViews(dom)[0]);
+  switchTo(dom, 'packages'); await settle();
+  assert.deepEqual(scrolls, ['packages']);
+  dom.filters.restore(''); await settle();
+  assert.deepEqual(scrolls, ['packages']);
+});
+
+test('the timed refresh is that of the view on the page alone', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dom, api } = await mounted(t);
+  await settle();
+  switchTo(dom, 'packages'); await settle();
+  const lists = api.lists().length, packages = api.packages().length;
+  t.mock.timers.tick(31000); await settle();
+  assert.deepEqual([api.lists().length, api.packages().length], [lists, packages + 1]);
 });

@@ -17,6 +17,7 @@ from dashboard.values import QUERY_PARAMETERS as VALUE_PARAMETERS, value_page
 from dashboard.history import QUERY_PARAMETERS as HISTORY_PARAMETERS, history_page
 from dashboard.inspection import execution_detail
 from dashboard.metrics import execution_summary
+from dashboard import packages as package_view
 from dashboard.timeline import execution_timeline
 from dashboard.navigation import QUERY_PARAMETERS as NAVIGATION_PARAMETERS, navigation_page
 from dashboard.db import execute_query
@@ -282,6 +283,29 @@ def summary():
     data, meta = execution_summary(g.api_query, current_app.config,
                                    fixed_to=current_app.extensions['api_fixed_as_of'])
     return resource_response(data, meta=meta)
+
+
+@blueprint.get('/metrics/packages', merge_slashes=False)
+@query_parameters(*package_view.QUERY_PARAMETERS)
+def package_runs():
+    data, meta = package_view.package_page(g.api_query, current_app.config,
+                                           fixed_to=current_app.extensions['api_fixed_as_of'])
+    return resource_response(data, meta=meta)
+
+
+@blueprint.get('/metrics/packages/recent', merge_slashes=False)
+@query_parameters(*package_view.RECENT_PARAMETERS)
+def package_recent_runs():
+    data, meta = package_view.recent_runs(g.api_query, current_app.config,
+                                          fixed_to=current_app.extensions['api_fixed_as_of'])
+    return resource_response(data, meta=meta)
+
+
+@blueprint.get('/metrics/packages/errors', merge_slashes=False)
+@query_parameters('executions')
+@requires_capability('events')
+def package_first_errors():
+    return resource_response(package_view.first_errors(g.api_query, current_app.config))
 
 
 @blueprint.get('/metrics/timeline', merge_slashes=False)

@@ -120,7 +120,7 @@ class APIHTTPTests(unittest.TestCase):
         self.connect.assert_not_called()
 
     def test_openapi_implementation_labels_match_production_and_development_routes(self):
-        # Sixteen ordinary GETs everywhere; the development stream only where enable_stream() ran (R-12 of the
+        # Nineteen ordinary GETs everywhere; the development stream only where enable_stream() ran (R-12 of the
         # 12 December review): never under the WSGI entry point, nor with the flag off.
         from dashboard.stream import enable_stream
         def routes(app):
@@ -130,7 +130,7 @@ class APIHTTPTests(unittest.TestCase):
         self.assertEqual({item['get']['x-implementation-status'] for item in paths.values()}, {'implemented'})
         ordinary = {path for path, item in paths.items() if 'x-delivery' not in item['get']}
         development = {path for path, item in paths.items() if item['get'].get('x-delivery') == 'development'}
-        self.assertEqual((len(ordinary), development), (16, {'/api/v1/changes'}))
+        self.assertEqual((len(ordinary), development), (19, {'/api/v1/changes'}))
         self.assertEqual(routes(create_app({'LOG_LEVEL': 'ERROR'})), ordinary)
         for enabled in (False, True):
             with self.subTest(live_updates=enabled):

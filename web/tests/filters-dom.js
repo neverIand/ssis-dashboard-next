@@ -28,7 +28,7 @@ class Control extends EventTarget {
   closest(selector) {
     return selector.split(', ').some(part => {
       const key = { '[data-selection-link]':'selectionLink', '[data-sort]':'sort', '[data-execution-link]':'executionLink',
-        '[data-selection-action]':'selectionAction', '[data-timeline-toggle]':'timelineToggle', '[data-reset-filters]':'resetFilters' }[part];
+        '[data-history-link]':'historyLink', '[data-selection-action]':'selectionAction', '[data-timeline-toggle]':'timelineToggle', '[data-reset-filters]':'resetFilters' }[part];
       return key && key in this.dataset;
     }) ? this : null;
   }

@@ -12,6 +12,7 @@ import { historyQuery, readHistoryPage } from '../src/history.js';
 import { readNavigation } from '../src/navigation.js';
 import { readExecutionPage, readSummary } from '../src/overview.js';
 import { readTimeline } from '../src/timeline.js';
+import { readPackageErrors, readPackagePage, readPackageRecent } from '../src/packages.js';
 import { overrideQuery, parameterQuery, readOverridePage, readParameterPage } from '../src/values.js';
 
 // A generated copy of components.examples in docs/openapi.yaml (python -m tests.export_openapi_examples).
@@ -23,6 +24,7 @@ const metadata = readMetadata(copy('MetaResponse').data, examples.MetaResponse.m
 const display = createDisplay({ timeZone: metadata.display_timezone });
 const section = ({ meta }) => ({ sort: meta.sort, direction: meta.direction, limit: meta.limit });
 const executionId = examples.ExecutionResponse.data.execution_id;
+const packageRequest = ({ meta }) => ({ ...section({ meta }), run: meta.run, page: meta.page, from: meta.from, to: meta.to });
 
 const readers = {
   MetaResponse: response => readMetadata(response.data, response.meta.request_id),
@@ -36,6 +38,9 @@ const readers = {
   SummaryResponse: response => readSummary(response, copy('ExecutionsResponse'), metadata, display),
   TimelineResponse: response => readTimeline(response, { status: response.meta.selected_statuses }, copy('ExecutionsResponse'),
     response.meta.bucket, metadata, display),
+  PackageRunsResponse: response => readPackagePage(response, packageRequest(response), metadata, display),
+  PackageRecentResponse: response => readPackageRecent(response, copy('PackageRunsResponse'), metadata, display),
+  PackageErrorsResponse: response => readPackageErrors(response, copy('PackageErrorsResponse').data.map(item => item.execution_id), display),
   ExecutablesResponse: response => readExecutablePage(response, executionId, executableQuery(section(response), metadata),
     metadata, display),
   ChildrenResponse: response => readChildPage(response, executionId, childQuery(section(response), metadata), metadata, display),
@@ -73,6 +78,8 @@ test('the readers reject an example whose identity field is damaged', () => {
     OverridesResponse: r => { r.data[0].property_id = null; }, HistoryResponse: r => { r.data[0].created_at = null; },
     FoldersResponse: r => { r.data[0].name = null; }, ProjectsResponse: r => { r.data[0].folder_id = null; },
     PackagesResponse: r => { r.data[0].project_id = null; },
+    PackageRunsResponse: r => { r.data.packages[0].last_run.execution_id = 17; },
+    PackageRecentResponse: r => { r.data.recent[0].latest_runs = []; }, PackageErrorsResponse: r => { r.data[0].error.event_id = null; },
     SummaryResponse: r => { r.data.total = -1; }, TimelineResponse: r => { r.data[0].created_count = -1; },
     MetaResponse: r => { r.data.limits.max_limit = '200'; },
   };

@@ -207,6 +207,19 @@ class FrontendShellTests(unittest.TestCase):
             self.assertNotIn(legacy_dependency, html.lower())
         self.connect.assert_not_called()
 
+    def test_the_overview_comes_with_the_view_of_its_address_and_history_with_its_way_back(self):
+        # The scripts show the view too; served hidden, the other one never appears first.
+        for query, shown in [('', 'executions'), ('?view=packages', 'packages'), ('?folder=view', 'executions'), ('?view=other', 'executions')]:
+            html = self.client.get('/app/' + query).get_data(as_text=True)
+            parts = re.findall(r'data-view="(executions|packages)"( hidden)?>', html)
+            # Each view has its counts, its table and its words in the tip of the counts.
+            self.assertEqual(sorted(parts), sorted((view, '' if view == shown else ' hidden') for view in ('executions', 'packages') for _ in range(3)), query)
+            pressed = re.findall(r'data-overview-view="(\w+)" aria-pressed="(\w+)"', html)
+            self.assertEqual(pressed, [('executions', 'true'), ('packages', 'false'), ('executions', 'false'), ('packages', 'true')])
+        for query, hidden in [('', ' hidden'), ('?overview=%3Fview%3Dpackages', '')]:
+            html = self.client.get('/app/history' + query).get_data(as_text=True)
+            self.assertIn(f'<nav class="detail-breadcrumb" aria-label="History context"{hidden}><a href="/app/" data-history-overview>', html)
+
     def test_independent_history_shell_has_no_execution_proxy_and_preserves_mount_and_methods(self):
         for prefix in ['', '/ops/monitor']:
             client = Client(DispatcherMiddleware(Flask('history-mount'), {prefix: self.app}), Response) if prefix else self.client

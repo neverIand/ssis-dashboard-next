@@ -3,9 +3,8 @@ import { createCatalogSearch } from './catalog-search.js';
 import { executionHref, readDetailFragment } from './detail-navigation.js';
 import { mountRangeEditor } from './range-editor.js';
 import { readRefreshPause, refreshPauseState, saveRefreshPause } from './refresh-pause.js';
-import { catalogName, createSelectionSession, packageNameUnits, parseSelection, SelectionError, selectionSearch, validateSelection,
-  withPackageExtension }
-  from './selection.js';
+import { catalogName, changeSelection, createSelectionSession, packageNameUnits, parseSelection, SelectionError, selectionSearch,
+  validateSelection, withPackageExtension } from './selection.js';
 import { rangeLabel } from './time-range.js';
 import { mountClearButton, positionPopover, statusText } from './ui.js';
 import { mountParts, requireNodes } from './mount-parts.js';
@@ -90,7 +89,7 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
       const option = document.createElement('option'); option.value = String(value); option.textContent = String(value); return option;
     }));
     order.limit.value = String(selection.limit);
-    for (const button of headers) {
+    for (const button of selection.view === null ? headers : []) {
       const supported = metadata.execution_sorts.includes(button.dataset.sort);
       button.disabled = !supported;
       // Only the sorted column carries aria-sort (WAI-ARIA sortable table pattern).
@@ -114,9 +113,7 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
   }
   // options.serverTime: the server time a Today choice was checked at, for its first read.
   function select(changes, options) {
-    let value = { ...session.draft, ...changes };
-    if ('folder' in changes && changes.folder !== session.draft.folder && !('project' in changes)) value.project = null;
-    value = validateSelection(value, metadata);
+    const value = validateSelection(changeSelection(session.draft, changes), metadata);
     close({ commitStatus: false });
     session.update(value);
     commit(options);
@@ -267,7 +264,8 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
   listen(document, 'pointerdown', event => {
     if (opened?.key === 'status') {
       opened.activation = event.target.closest?.(
-        '[data-selection-link], [data-selection-action], [data-sort], [data-execution-link], [data-timeline-toggle], [data-reset-filters]');
+        '[data-selection-link], [data-selection-action], [data-sort], [data-execution-link], [data-timeline-toggle], [data-reset-filters], '
+        + '[data-history-link], [data-packages-table] button, [data-overview-view]');
     }
   });
   listen(document, 'pointercancel', () => { if (opened) opened.activation = null; });
@@ -289,12 +287,20 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
         validateSelection(session.draft, metadata), { metadata, appBase, origin: window.location.origin,
           section: readDetailFragment(new URL(link.href, window.location.origin).hash, metadata) }));
     }
-    // A folder or project opened in another tab takes the draft with it too; a card has statuses of its own.
+    // A folder or project opened in another tab takes the draft with it too; a card and a number of runs have statuses of their own.
     const scope = event.target.closest?.('[data-selection-link]');
-    if (opened.key === 'status' && scope && scope.dataset.statusCard === undefined) {
+    if (opened.key === 'status' && scope && scope.dataset.statusCard === undefined
+        && scope.dataset.ownStatus === undefined) {
       const { search } = new URL(scope.href, window.location.origin);
       scope.setAttribute('href', appBase
-        + selectionSearch({ ...parseSelection(search, metadata), status: session.draft.status }, metadata));
+        + selectionSearch(changeSelection(parseSelection(search, metadata), { status: session.draft.status }), metadata));
+    }
+    // A History opened from the packages leads back to the list that it leaves.
+    const history = event.target.closest?.('[data-history-link]');
+    if (opened.key === 'status' && history) {
+      const url = new URL(history.href, window.location.origin);
+      url.searchParams.set('overview', selectionSearch(validateSelection(session.draft, metadata), metadata));
+      history.setAttribute('href', url.pathname + url.search);
     }
     close();
   }
@@ -303,7 +309,7 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
   listen(document, 'keydown', event => {
     if (event.key === 'Escape' && opened?.key === 'status') {
       event.preventDefault();
-      session.update({ status: session.applied.status }); showDraft();
+      session.revert(); showDraft();
       close({ focus: true, commitStatus: false });
     }
   });
@@ -321,6 +327,7 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
     const all = status.querySelector('input[value=""]');
     const codes = [...status.querySelectorAll('input')].filter(checkbox => checkbox.value !== '');
     if (event.target === all && all.checked) for (const checkbox of codes) checkbox.checked = false;
+    session.revert();
     session.update({ status: codes.filter(checkbox => checkbox.checked).map(checkbox => Number(checkbox.value)).sort((a,b) => a-b) });
     showDraft();
   });
@@ -328,7 +335,7 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
     event.preventDefault();
   });
   listen(reset, 'click', () => {
-    select({ status: [], created: null, from: null, to: null });
+    select({ run: null, status: [], created: null, from: null, to: null });
   });
   listen(order.limit, 'change', () => {
     try {
@@ -337,6 +344,9 @@ function buildFilters(root, { metadata, api, appBase, onApplied = () => {}, effe
       order.limit.value = String(session.applied.limit);
       orderNotice.textContent = error instanceof SelectionError ? error.message : 'The table could not be updated.';
     }
+  });
+  for (const button of root.querySelectorAll('[data-overview-view]')) listen(button, 'click', () => {
+    if (session.applied !== null) select({ view: button.dataset.overviewView === 'packages' ? 'packages' : null });
   });
   for (const button of headers) listen(button, 'click', () => {
     const sort = button.dataset.sort;
