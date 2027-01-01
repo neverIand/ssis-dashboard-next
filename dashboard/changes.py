@@ -92,14 +92,19 @@ class ChangeState:
     def seeded(self):
         return self.high is not None
 
-    def _add_gaps(self, ids, count, observed):
-        """Follow `count` IDs without an execution for a gap window from `observed`. Returns False, and follows none of
-        them, when they do not fit."""
-        if count + len(self.gaps) > self.limits.gaps:
+    def _add_gaps(self, previous, window, creating, observed):
+        """Follow the IDs above `previous`, up to the end of the window, that have no execution for a gap window from
+        `observed`. Returns False when they do not all fit: then those whose execution is being created are followed as
+        far as they fit, and none of the IDs that no visible operation holds, as they may stay unused."""
+        top, room = window[-1], self.limits.gaps - len(self.gaps)
+        ids = [i for i in window if i in creating]
+        fits = len(ids) + top - previous - len(window) <= room
+        if fits:
+            ids += set(range(previous + 1, top)).difference(window)
+        else:
             self._blind(observed)
-            return False
-        self.gaps.update(dict.fromkeys(ids, observed + self.limits.gap_seconds))
-        return True
+        self.gaps.update(dict.fromkeys(ids[:room], observed + self.limits.gap_seconds))
+        return fits
 
     def _blind(self, observed):
         self.blind_until = max(self.blind_until or observed, observed + self.limits.gap_seconds)
@@ -242,11 +247,7 @@ class ChangeState:
             if value[0] in ACTIVE_STATUSES:
                 self.active[execution_id] = value
         if window:
-            # An execution that is being created goes before IDs that no visible operation holds and that may stay unused.
-            waiting = sorted(i for i in creating if i <= top)
-            followed = self._add_gaps(waiting, len(waiting), observed)
-            unused = (i for i in range(self.high + 1, top) if i not in present)
-            if not self._add_gaps(unused, top - self.high - len(window), observed) or not followed:
+            if not self._add_gaps(self.high, window, creating, observed):
                 self._incomplete('gap-limit', events)
             self.high = top
         if len(self.active) > self.limits.tracked:

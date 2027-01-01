@@ -305,18 +305,22 @@ class ChangeDetectionSQLTests(unittest.TestCase):
         limits = Limits(new_rows=50, tracked=1000, gaps=256, gap_seconds=30)
         state = ChangeState(limits)
         state.seed(self.fetch(reader, self.substituted('seed', operations, executions), seed_parameters(limits)), 0)
-        announced, waited, between, next_id, polled = Counter(), set(), set(), [5], threading.Event()
+        announced, waited, next_id, polled = Counter(), set(), [5], threading.Event()
 
-        def another_poll():
+        def end_of_a_poll():
             polled.clear()
-            return polled.wait(5)
+            if not polled.wait(5):
+                raise AssertionError('no poll ended within 5 s')
 
         def write(connection):
+            if next_id[0] == 155:
+                return time.sleep(0.01)
             next_id[0] += 1
             connection.execute(f'INSERT {operations} (operation_id, status) VALUES (?, 1)', next_id[0])
-            # For every third one a whole poll comes between the two commits; the others race with the polls.
-            if next_id[0] % 3 == 0 and another_poll() and another_poll():
-                between.add(next_id[0])
+            # For every third one a whole poll comes between the two commits, the one that ends second; the others race.
+            if next_id[0] % 3 == 0:
+                end_of_a_poll()
+                end_of_a_poll()
             connection.execute(f'BEGIN TRANSACTION; UPDATE {operations} SET status = 7 WHERE operation_id = ?; '
                                f'INSERT {executions} VALUES (?, 7, NULL); COMMIT', next_id[0], next_id[0])
 
@@ -329,9 +333,8 @@ class ChangeDetectionSQLTests(unittest.TestCase):
             polled.set()
         self.concurrently(write, check, checks=150, writes=150)
         check()
-        self.assertEqual(announced, Counter(range(6, next_id[0] + 1)), 'each exactly once')
-        self.assertGreater(len(between), 10)
-        self.assertLessEqual(between, waited)
+        self.assertEqual(announced, Counter(range(6, 156)), 'each exactly once')
+        self.assertLessEqual(set(range(6, 156, 3)), waited)
 
     def test_the_maximum_tracked_list_round_trips(self):
         for operation_id in range(1, 8):

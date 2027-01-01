@@ -154,6 +154,15 @@ class ChangeStateScenarios(unittest.TestCase):
         self.ops[20] = (2, None)
         self.assertEqual([(e['kind'], e['execution_id']) for e in self.poll(now=10)], [('created', '20')])
 
+    def test_as_many_executions_being_created_as_fit_are_followed(self):
+        self.ops.update({i: CREATING for i in range(7, 13)})   # with the gap at 5, seven of eight
+        self.poll(now=5)
+        self.ops.update({13: CREATING, 14: CREATING, 16: None})   # no operation holds 15
+        self.assertEqual(self.poll(now=6), [{'kind': 'resync', 'reason': 'gap-limit'}])
+        self.assertEqual((self.state.high, sorted(self.state.gaps)), (16, [5, 7, 8, 9, 10, 11, 12, 13]))
+        self.ops[13] = (2, None)
+        self.assertEqual([(e['kind'], e['execution_id']) for e in self.poll(now=10)], [('created', '13')])
+
     def test_an_unfinished_operation_past_a_full_page_waits_for_the_next_page(self):
         self.ops.update({7: None, 8: None, 9: None, 10: CREATING})
         requested = self.state.tracked()
