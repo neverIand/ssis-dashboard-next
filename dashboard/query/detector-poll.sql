@@ -10,16 +10,18 @@ DECLARE @after bigint = CONVERT(bigint, ?),
 -- subset of operations, so a run of deployments or validations is read once and the mark moves past it.
 -- Source 2: the window's operation IDs. Source 0: executions in that window. Both come from one read of
 -- the window, so no execution is returned without its operation.
--- Source 3: operations in that window whose execution is still being created: SSISDB commits the
--- operation (type 200, status 1) first and adds the execution in a later transaction.
+-- Source 3: operations in that window that create an execution (type 200) which is not there yet:
+-- SSISDB commits the operation first and adds the execution in a later transaction. Whatever status
+-- the operation has by then, so that it does not matter which of the two a plan reads first.
 -- Source 1: tracked IDs at or below the mark: active executions and unresolved IDs, capped by the
 -- caller, as XML in one bound parameter; NULL when there is none. text() reads a long list faster
 -- than '.' does.
--- Each listed ID is one keyed lookup (TOP (1) per ID), so the work stays proportional to the lists, not
--- to the catalog, whatever plan is chosen.
+-- Each listed ID is one keyed lookup (TOP (1) per ID), so that work stays proportional to the lists, not
+-- to the catalog. The window ends at @limit + 1 operations that the reader may see: operations above
+-- the mark that it may not see are checked as well, at every poll, until one above them is visible.
 SELECT v.source, v.execution_id, v.status, v.end_time
 FROM (
-    SELECT TOP (@limit + 1) o.operation_id, o.operation_type, o.status
+    SELECT TOP (@limit + 1) o.operation_id, o.operation_type
     FROM catalog.operations AS o
     WHERE o.operation_id > @after
     ORDER BY o.operation_id
@@ -32,8 +34,7 @@ OUTER APPLY (
 CROSS APPLY (VALUES
     (CONVERT(tinyint, 2), w.operation_id, CONVERT(int, NULL), CONVERT(datetimeoffset(7), NULL)),
     (CONVERT(tinyint, 0), x.execution_id, x.status, x.end_time),
-    (CONVERT(tinyint, 3), CASE WHEN x.execution_id IS NULL AND w.operation_type = 200 AND w.status = 1
-                               THEN w.operation_id END, NULL, NULL)
+    (CONVERT(tinyint, 3), CASE WHEN x.execution_id IS NULL AND w.operation_type = 200 THEN w.operation_id END, NULL, NULL)
 ) AS v (source, execution_id, status, end_time)
 WHERE v.execution_id IS NOT NULL
 UNION ALL

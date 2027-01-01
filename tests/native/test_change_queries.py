@@ -7,6 +7,7 @@ consumer replica built from the seed snapshot and the emitted events must equal 
 of the temporary executions. One test uses global temporary tables so a second connection can commit
 rows while the seed runs.
 """
+from collections import Counter
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -155,15 +156,19 @@ class ChangeDetectionSQLTests(unittest.TestCase):
             self.write(operation_id)
         self.assertEqual(self.start(limits, 13, fresh)[0].gaps, {6: 41})
 
-    def test_only_an_execution_being_created_is_waited_for(self):
+    def test_an_operation_without_its_execution_is_followed_for_one_gap_window(self):
         limits = Limits(new_rows=10, tracked=8, gaps=8, gap_seconds=30)
         self.write(1, 7, T0)
         state, _, replica = self.start(limits)
         self.creating(2, operation_type=101)       # a deployment that is running
+        # A plan may read the executions first: the operation can have any status once its execution is missing.
         self.creating(3, status=4)                 # a creation that has failed
+        self.creating(4, status=2)
         self.poll(state, limits, 5, replica)
-        self.assertEqual((state.high, state.gaps), (3, {}))
-        self.assertEqual(self.start(limits)[0].gaps, {}, 'nor does a seed wait for them')
+        self.assertEqual((state.high, state.gaps), (4, {3: 35, 4: 35}))
+        self.poll(state, limits, 35, replica)
+        self.assertEqual(state.gaps, {})
+        self.assertEqual(self.start(limits)[0].gaps, {}, 'a seed reads the operations first and waits for status 1 only')
 
     def test_the_seed_looks_back_for_late_commits_and_reports_overflow(self):
         limits = Limits(new_rows=10, tracked=4, gaps=8)
@@ -300,13 +305,20 @@ class ChangeDetectionSQLTests(unittest.TestCase):
         limits = Limits(new_rows=50, tracked=1000, gaps=256, gap_seconds=30)
         state = ChangeState(limits)
         state.seed(self.fetch(reader, self.substituted('seed', operations, executions), seed_parameters(limits)), 0)
-        announced, waited, next_id = set(), set(), [5]
+        announced, waited, between, next_id, polled = Counter(), set(), set(), [5], threading.Event()
+
+        def another_poll():
+            polled.clear()
+            return polled.wait(5)
 
         def write(connection):
             next_id[0] += 1
             connection.execute(f'INSERT {operations} (operation_id, status) VALUES (?, 1)', next_id[0])
-            time.sleep(0.004)
-            connection.execute(f'INSERT {executions} VALUES (?, 7, NULL)', next_id[0])
+            # For every third one a whole poll comes between the two commits; the others race with the polls.
+            if next_id[0] % 3 == 0 and another_poll() and another_poll():
+                between.add(next_id[0])
+            connection.execute(f'BEGIN TRANSACTION; UPDATE {operations} SET status = 7 WHERE operation_id = ?; '
+                               f'INSERT {executions} VALUES (?, 7, NULL); COMMIT', next_id[0], next_id[0])
 
         def check():
             requested = state.tracked()
@@ -314,10 +326,12 @@ class ChangeDetectionSQLTests(unittest.TestCase):
             events, _ = state.apply(rows, requested, time.monotonic())
             waited.update(row['execution_id'] for row in rows if row['source'] == 3)
             announced.update(int(event['execution_id']) for event in events if event['kind'] == 'created')
+            polled.set()
         self.concurrently(write, check, checks=150, writes=150)
         check()
-        self.assertEqual(announced, set(range(6, next_id[0] + 1)))
-        self.assertGreater(len(waited), 10, 'polls came between the two commits')
+        self.assertEqual(announced, Counter(range(6, next_id[0] + 1)), 'each exactly once')
+        self.assertGreater(len(between), 10)
+        self.assertLessEqual(between, waited)
 
     def test_the_maximum_tracked_list_round_trips(self):
         for operation_id in range(1, 8):

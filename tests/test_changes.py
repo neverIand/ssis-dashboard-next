@@ -147,6 +147,13 @@ class ChangeStateScenarios(unittest.TestCase):
         self.ops[14] = CREATING
         self.assertEqual(self.poll(), [{'kind': 'resync', 'reason': 'gap-limit'}])
 
+    def test_an_execution_known_to_be_coming_goes_before_unused_ids_at_the_gap_limit(self):
+        self.ops[20] = CREATING   # above 13 IDs that no operation holds
+        self.assertEqual(self.poll(now=5), [{'kind': 'resync', 'reason': 'gap-limit'}])
+        self.assertEqual((self.state.high, self.state.gaps), (20, {5: 30, 20: 35}))
+        self.ops[20] = (2, None)
+        self.assertEqual([(e['kind'], e['execution_id']) for e in self.poll(now=10)], [('created', '20')])
+
     def test_an_unfinished_operation_past_a_full_page_waits_for_the_next_page(self):
         self.ops.update({7: None, 8: None, 9: None, 10: CREATING})
         requested = self.state.tracked()

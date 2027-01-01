@@ -92,18 +92,13 @@ class ChangeState:
     def seeded(self):
         return self.high is not None
 
-    def _add_gaps(self, previous, top, present, observed):
-        """Record IDs above `previous`, up to `top`, that are not in `present`: no visible operation holds them, or
-        their execution is still being created. Followed for a gap window from `observed`. Returns False on overflow."""
-        missing = (top - previous) - sum(1 for i in present if previous < i <= top)
-        if missing <= 0:
-            return True
-        if missing + len(self.gaps) > self.limits.gaps:
+    def _add_gaps(self, ids, count, observed):
+        """Follow `count` IDs without an execution for a gap window from `observed`. Returns False, and follows none of
+        them, when they do not fit."""
+        if count + len(self.gaps) > self.limits.gaps:
             self._blind(observed)
             return False
-        for execution_id in range(previous + 1, top + 1):
-            if execution_id not in present:
-                self.gaps[execution_id] = observed + self.limits.gap_seconds
+        self.gaps.update(dict.fromkeys(ids, observed + self.limits.gap_seconds))
         return True
 
     def _blind(self, observed):
@@ -247,7 +242,11 @@ class ChangeState:
             if value[0] in ACTIVE_STATUSES:
                 self.active[execution_id] = value
         if window:
-            if not self._add_gaps(self.high, top, present - creating, observed):
+            # An execution that is being created goes before IDs that no visible operation holds and that may stay unused.
+            waiting = sorted(i for i in creating if i <= top)
+            followed = self._add_gaps(waiting, len(waiting), observed)
+            unused = (i for i in range(self.high + 1, top) if i not in present)
+            if not self._add_gaps(unused, top - self.high - len(window), observed) or not followed:
                 self._incomplete('gap-limit', events)
             self.high = top
         if len(self.active) > self.limits.tracked:
