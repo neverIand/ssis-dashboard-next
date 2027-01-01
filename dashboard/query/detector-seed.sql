@@ -19,18 +19,21 @@ FROM @carried.nodes('/t/i') AS ids(i);
 -- committed (one keyed lookup each). Read in its own statement before the active executions, so an
 -- execution that commits between the two reads is a gap that the active read then also returns; one
 -- that commits after both is still a gap. None is missed by both.
+-- An operation in status 1 that creates an execution (type 200) is left out: SSISDB commits it before
+-- its execution. With the execution there, the active read returns it; without, it is a gap.
 DECLARE @present TABLE (operation_id bigint NOT NULL PRIMARY KEY);
 INSERT @present (operation_id)
 SELECT o.operation_id
 FROM catalog.operations AS o
-WHERE o.operation_id > @high - @window AND o.operation_id <= @high;
+WHERE o.operation_id > @high - @window AND o.operation_id <= @high
+  AND NOT (o.operation_type = 200 AND o.status = 1);
 INSERT @present (operation_id)
 SELECT x.operation_id
 FROM @carry AS c
 CROSS APPLY (
     SELECT TOP (1) o.operation_id
     FROM catalog.operations AS o
-    WHERE o.operation_id = c.operation_id
+    WHERE o.operation_id = c.operation_id AND NOT (o.operation_type = 200 AND o.status = 1)
 ) AS x
 WHERE c.operation_id <= @high - @window;
 
@@ -38,7 +41,8 @@ WHERE c.operation_id <= @high - @window;
 -- Source 1: the newest active executions (created, running, pending, stopping) at or below it, at
 --           most @active_limit + 1 so an over-limit set is visible. No status index exists, so this
 --           reads every execution up to the mark.
--- Source 2: the committed IDs read above; any ID missing there is still a gap unless it is active.
+-- Source 2: the committed IDs read above; any ID missing there, up to the mark, is still a gap unless
+--           it is active.
 SELECT CONVERT(tinyint, 0) AS source, @high AS execution_id,
        CONVERT(int, NULL) AS status, CONVERT(datetimeoffset(7), NULL) AS end_time
 UNION ALL

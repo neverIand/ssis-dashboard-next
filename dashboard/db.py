@@ -48,7 +48,7 @@ def _close_resources(cursor, connection, *, operation_failed):
 
 def execute_query(query_file, parameters=(), *, connection_string, one_row=False,
                   login_timeout, query_timeout, on_complete=None, typed_timestamps=False,
-                  declared_parameters=False):
+                  declared_parameters=False, autocommit=False):
     """Execute bound SQL and return legacy dictionaries, closing owned resources.
 
     Keep pyodbc's existing transaction defaults. An empty single-row result is
@@ -60,12 +60,15 @@ def execute_query(query_file, parameters=(), *, connection_string, one_row=False
     declared_parameters requires SQL to DECLARE/CONVERT each parameter's type.
     It binds None with the driver's explicit NULL marker to avoid expensive
     SQLDescribeParam calls for complex batches. Non-NULL values stay unchanged.
+    autocommit saves opening a transaction and rolling it back, for one read-only statement that runs often.
     """
     validate_timeouts(login_timeout, query_timeout)
     if type(typed_timestamps) is not bool:
         raise ValueError('typed_timestamps must be a Boolean.')
     if type(declared_parameters) is not bool:
         raise ValueError('declared_parameters must be a Boolean.')
+    if type(autocommit) is not bool:
+        raise ValueError('autocommit must be a Boolean.')
     query = load_query(query_file)
     parameters = tuple(parameters)
     if declared_parameters:
@@ -81,7 +84,7 @@ def execute_query(query_file, parameters=(), *, connection_string, one_row=False
     row_count = None
     cleanup_failed = False
     try:
-        connection = pyodbc.connect(connection_string, timeout=login_timeout)
+        connection = pyodbc.connect(connection_string, timeout=login_timeout, autocommit=autocommit)
         stage = 'timeout_setup'
         connection.timeout = query_timeout
         if typed_timestamps:
@@ -141,7 +144,7 @@ def execute_query(query_file, parameters=(), *, connection_string, one_row=False
                         raise
 
 
-def catalog_query(config, *, declared_parameters=True):
+def catalog_query(config, *, declared_parameters=True, autocommit=False):
     """Bind API reads to the configured connection, timeouts, typed timestamps and query observer.
 
     The returned query(resource, parameters=(), *, one_row=False) passes everything else to execute_query.
@@ -150,7 +153,7 @@ def catalog_query(config, *, declared_parameters=True):
         return execute_query(resource, parameters, connection_string=config['CONNECTION_STRING']['main'],
                              one_row=one_row, login_timeout=config['DB_LOGIN_TIMEOUT_SECONDS'],
                              query_timeout=config['DB_QUERY_TIMEOUT_SECONDS'], typed_timestamps=True,
-                             declared_parameters=declared_parameters, on_complete=record_query)
+                             declared_parameters=declared_parameters, autocommit=autocommit, on_complete=record_query)
     return query
 
 

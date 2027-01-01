@@ -1,35 +1,40 @@
 """P5.1a change-detection state: scenarios plus a randomized replica oracle (no database).
 
 The model is a catalog of operations: each ID holds either an execution (status, end time) or None
-for another operation type. `seed_rows`/`poll_rows` reproduce the two SQL resources' row semantics.
+for another operation type, or CREATING while SSISDB has committed the operation but not yet its
+execution. `seed_rows`/`poll_rows` reproduce the two SQL resources' row semantics.
 A consumer replica of the executions starts from a snapshot and applies every event (`resync`
 reloads); after each poll it must equal the visible executions. The native test checks real SQL.
 """
 import random
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
-from dashboard.changes import ACTIVE_STATUSES, ChangeState, Limits, tracked_xml
+from dashboard.changes import ACTIVE_STATUSES, ChangeState, Limits, read_poll, tracked_xml
 
 T0 = datetime(2026, 11, 7, 12, tzinfo=timezone.utc)
 TERMINAL = (3, 4, 6, 7, 9)
+CREATING = 'creating'
 
 
 def executions(ops):
-    return {i: v for i, v in ops.items() if v is not None}
+    return {i: v for i, v in ops.items() if v not in (None, CREATING)}
 
 
 def seed_rows(ops, limits, carry=()):
     high = max(ops, default=None)
-    actives = sorted((i for i, v in ops.items() if v is not None and v[0] in ACTIVE_STATUSES), reverse=True)
+    actives = sorted((i for i, v in executions(ops).items() if v[0] in ACTIVE_STATUSES), reverse=True)
+    # An operation in status 1 is left out, with its execution (then an active one) or without.
+    settled = [i for i, v in ops.items() if v is None or (v is not CREATING and v[0] != 1)]
     rows = [{'source': 0, 'execution_id': high, 'status': None, 'end_time': None}]
     rows += [{'source': 1, 'execution_id': i, 'status': ops[i][0], 'end_time': ops[i][1]}
              for i in actives[:limits.tracked + 1]]
     if high is not None:
         rows += [{'source': 2, 'execution_id': i, 'status': None, 'end_time': None}
-                 for i in ops if i > high - limits.gaps]
+                 for i in settled if i > high - limits.gaps]
         rows += [{'source': 2, 'execution_id': i, 'status': None, 'end_time': None}
-                 for i in set(carry) if i in ops and i <= high - limits.gaps]
+                 for i in set(carry) if i in settled and i <= high - limits.gaps]
     return rows
 
 
@@ -43,9 +48,10 @@ def poll_rows(ops, after, requested, limits):
     window = sorted(i for i in ops if i > after)[:limits.new_rows + 1]
     rows = [{'source': 2, 'execution_id': i, 'status': None, 'end_time': None} for i in window]
     rows += [{'source': 0, 'execution_id': i, 'status': ops[i][0], 'end_time': ops[i][1]}
-             for i in window if ops[i] is not None]
+             for i in window if i in executions(ops)]
+    rows += [{'source': 3, 'execution_id': i, 'status': None, 'end_time': None} for i in window if ops[i] is CREATING]
     return rows + [{'source': 1, 'execution_id': i, 'status': ops[i][0], 'end_time': ops[i][1]}
-                   for i in set(requested) if ops.get(i) is not None and i <= after]
+                   for i in set(requested) if i in executions(ops) and i <= after]
 
 
 class Consumer:
@@ -109,6 +115,61 @@ class ChangeStateScenarios(unittest.TestCase):
         self.assertEqual(events[0]['ended_at'], '2026-11-07T12:00:09.0000000Z')
         self.assertEqual(self.poll(), [], 'unchanged polls are silent')
         self.assertEqual(self.consumer.replica, executions(self.ops))
+
+    def test_an_operation_that_commits_before_its_execution_is_read_again(self):
+        self.ops.update({7: CREATING, 8: CREATING, 9: CREATING, 10: None})
+        self.assertEqual(self.poll(now=5), [], 'no execution yet, so nothing to announce')
+        self.assertEqual((self.state.high, self.state.gaps), (10, {5: 30, 7: 35, 8: 35, 9: 35}))
+        self.ops.update({7: (1, None), 8: (4, T0)})
+        self.assertEqual([(e['kind'], e['execution_id'], e['status']) for e in self.poll(now=10)],
+                         [('created', '7', 1), ('created', '8', 4)])
+        self.assertEqual((sorted(self.state.active), sorted(self.state.gaps)), ([2, 7], [5, 9]))
+        self.poll(now=35)
+        self.assertEqual(self.state.gaps, {}, 'one that failed or was abandoned is not followed for ever')
+
+    def test_the_newest_operation_can_be_the_one_without_its_execution(self):
+        self.ops[7] = CREATING
+        self.assertEqual((self.poll(now=5), self.state.high, self.state.gaps), ([], 7, {5: 30, 7: 35}))
+        fresh, events = reseed(self.state, self.ops, self.limits, 10)
+        self.assertEqual((fresh.high, fresh.gaps, fresh.complete), (7, {5: 30, 7: 35}, True), 'a reseed carries it')
+        first = ChangeState(self.limits)
+        first.seed(seed_rows(self.ops, self.limits), 10)
+        self.assertEqual((first.high, first.gaps), (7, {5: 40, 7: 40}), 'and a first seed finds it at its own mark')
+        for state in (self.state, fresh, first):
+            requested = state.tracked()
+            page, _ = state.apply(poll_rows({**self.ops, 7: (2, None)}, state.high, requested, self.limits), requested, 11)
+            self.assertEqual([(e['kind'], e['execution_id']) for e in page], [('created', '7')])
+
+    def test_unfinished_operations_count_towards_the_gap_limit(self):
+        self.ops.update({i: CREATING for i in range(7, 14)})   # with the gap at 5, eight in all
+        self.assertEqual(self.poll(), [])
+        self.assertEqual((len(self.state.gaps), self.state.complete), (8, True))
+        self.ops[14] = CREATING
+        self.assertEqual(self.poll(), [{'kind': 'resync', 'reason': 'gap-limit'}])
+
+    def test_an_execution_known_to_be_coming_goes_before_unused_ids_at_the_gap_limit(self):
+        self.ops[20] = CREATING   # above 13 IDs that no operation holds
+        self.assertEqual(self.poll(now=5), [{'kind': 'resync', 'reason': 'gap-limit'}])
+        self.assertEqual((self.state.high, self.state.gaps), (20, {5: 30, 20: 35}))
+        self.ops[20] = (2, None)
+        self.assertEqual([(e['kind'], e['execution_id']) for e in self.poll(now=10)], [('created', '20')])
+
+    def test_as_many_executions_being_created_as_fit_are_followed(self):
+        self.ops.update({i: CREATING for i in range(7, 13)})   # with the gap at 5, seven of eight
+        self.poll(now=5)
+        self.ops.update({13: CREATING, 14: CREATING, 16: None})   # no operation holds 15
+        self.assertEqual(self.poll(now=6), [{'kind': 'resync', 'reason': 'gap-limit'}])
+        self.assertEqual((self.state.high, sorted(self.state.gaps)), (16, [5, 7, 8, 9, 10, 11, 12, 13]))
+        self.ops[13] = (2, None)
+        self.assertEqual([(e['kind'], e['execution_id']) for e in self.poll(now=10)], [('created', '13')])
+
+    def test_an_unfinished_operation_past_a_full_page_waits_for_the_next_page(self):
+        self.ops.update({7: None, 8: None, 9: None, 10: CREATING})
+        requested = self.state.tracked()
+        _, more = self.state.apply(poll_rows(self.ops, 6, requested, self.limits), requested, 0)
+        self.assertEqual((more, self.state.high, sorted(self.state.gaps)), (True, 9, [5]))
+        self.poll()
+        self.assertEqual((self.state.high, sorted(self.state.gaps)), (10, [5, 10]))
 
     def test_a_gap_is_read_one_last_time_when_it_expires(self):
         self.ops[5] = (1, None)
@@ -264,7 +325,8 @@ class ChangeStateScenarios(unittest.TestCase):
         for rows in ([{'source': 2, 'execution_id': 6, 'status': None, 'end_time': None}],
                      [{'source': 0, 'execution_id': 9, 'status': 2, 'end_time': None}],
                      [{'source': 1, 'execution_id': 1, 'status': 7, 'end_time': T0}],
-                     [{'source': 3, 'execution_id': 9, 'status': 2, 'end_time': None}],
+                     [{'source': 3, 'execution_id': 9, 'status': None, 'end_time': None}],   # not in the window
+                     [{'source': 4, 'execution_id': 9, 'status': 2, 'end_time': None}],
                      [{'source': 2, 'execution_id': 9, 'status': None, 'end_time': None},
                       {'source': 0, 'execution_id': 9, 'status': 'x', 'end_time': None}]):
             with self.assertRaises(ValueError):
@@ -281,6 +343,14 @@ class ChangeStateScenarios(unittest.TestCase):
                          {'source': 0, 'execution_id': 6, 'status': None, 'end_time': None}], [], 1)
         self.assertEqual(seed_parameters(Limits(), {9: 1.0, 3: 2.0}), (256, 256, '<t><i>3</i><i>9</i></t>'))
         self.assertEqual(poll_parameters(state, Limits(), [4, 5]), (5, 200, '<t><i>4</i><i>5</i></t>'))
+        self.assertEqual(poll_parameters(state, Limits(), []), (5, 200, None))
+
+    def test_a_poll_reads_without_a_transaction_and_returns_what_it_asked_for(self):
+        with patch('dashboard.changes.catalog_query') as query:
+            query.return_value.return_value = [{'source': 2}]
+            self.assertEqual(read_poll('config', self.state, self.limits), ([{'source': 2}], [2, 5]))
+        query.assert_called_once_with('config', autocommit=True)
+        query.return_value.assert_called_once_with('detector-poll.sql', (6, 3, '<t><i>2</i><i>5</i></t>'))
 
     def test_tracked_xml_accepts_only_bigint_ids_and_limits_validate(self):
         self.assertEqual(tracked_xml([1, 22]), '<t><i>1</i><i>22</i></t>')
@@ -309,6 +379,8 @@ class RandomizedReplicaOracle(unittest.TestCase):
                 value = rng.choice([None, (2, None), (1, None)] + [(s, T0) for s in TERMINAL])
                 if rng.random() < 0.25:
                     pending.append((next_id, value, rng.randint(0, 6)))
+                    if rng.random() < 0.5:   # the operation is there already, its execution (or failure) follows
+                        ops[next_id] = CREATING
                 else:
                     ops[next_id] = value
             # The seed looks back `gaps` IDs below its high-water mark; older IDs are outside the bound.
@@ -334,6 +406,8 @@ class RandomizedReplicaOracle(unittest.TestCase):
                             value = rng.choice([None, None, (1, None), (2, None), (7, T0), (4, T0)])
                             if rng.random() < 0.3:
                                 pending.append((next_id, value, step + rng.randint(1, 6)))
+                                if rng.random() < 0.5:
+                                    ops[next_id] = CREATING
                             else:
                                 ops[next_id] = value
                     elif action < 0.8 and actives:

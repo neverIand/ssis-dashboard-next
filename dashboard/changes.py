@@ -4,8 +4,9 @@ Execution IDs are operation IDs: deployments, validations and other operations s
 The high-water mark is therefore an operation ID. A seed read takes it, the active executions and
 the committed IDs among the newest operation IDs. Each poll reads, in one bounded query, the next
 operation IDs above the mark (at most a page), the executions among them, and a capped list of
-tracked IDs: active executions, whose status and end time can still change, and ID gaps — IDs below
-the mark that no visible operation holds yet, because a lower ID can commit after a higher one.
+tracked IDs: active executions, whose status and end time can still change, and ID gaps — IDs up to
+the mark that no visible operation holds yet, because a lower ID can commit after a higher one, or
+whose execution is still being created, because SSISDB commits the operation before the execution.
 
 Notifications carry only an execution ID, status code and end time; never names, messages or values.
 Whatever this state cannot follow exactly becomes an explicit `resync` and marks the state
@@ -60,12 +61,12 @@ def _identifier(value):
 
 def _rows(rows):
     """Split and validate a result; anything unexpected fails closed (the detector then reseeds)."""
-    split = {0: [], 1: [], 2: []}
+    split = {0: [], 1: [], 2: [], 3: []}
     for row in rows:
         source = row['source']
         if source not in split:
             raise ValueError('Invalid change-detection source.')
-        if source == 2 or (source == 0 and row['status'] is None):
+        if source in (2, 3) or (source == 0 and row['status'] is None):
             split[source].append(row['execution_id'])
             continue
         wire.execution_status(row['status'])
@@ -91,19 +92,19 @@ class ChangeState:
     def seeded(self):
         return self.high is not None
 
-    def _add_gaps(self, previous, top, present, observed):
-        """Record IDs in (previous, top) that hold no visible operation, followed for a gap window from `observed`.
-        Returns False on overflow."""
-        missing = (top - previous - 1) - sum(1 for i in present if previous < i < top)
-        if missing <= 0:
-            return True
-        if missing + len(self.gaps) > self.limits.gaps:
+    def _add_gaps(self, previous, window, creating, observed):
+        """Follow the IDs above `previous`, up to the end of the window, that have no execution for a gap window from
+        `observed`. Returns False when they do not all fit: then those whose execution is being created are followed as
+        far as they fit, and none of the IDs that no visible operation holds, as they may stay unused."""
+        top, room = window[-1], self.limits.gaps - len(self.gaps)
+        ids = [i for i in window if i in creating]
+        fits = len(ids) + top - previous - len(window) <= room
+        if fits:
+            ids += set(range(previous + 1, top)).difference(window)
+        else:
             self._blind(observed)
-            return False
-        for execution_id in range(previous + 1, top):
-            if execution_id not in present:
-                self.gaps[execution_id] = observed + self.limits.gap_seconds
-        return True
+        self.gaps.update(dict.fromkeys(ids[:room], observed + self.limits.gap_seconds))
+        return fits
 
     def _blind(self, observed):
         self.blind_until = max(self.blind_until or observed, observed + self.limits.gap_seconds)
@@ -143,7 +144,8 @@ class ChangeState:
         actives.sort(reverse=True)
         self.high = high
         self.active = dict(actives[:self.limits.tracked])
-        # IDs just below the mark that no operation holds yet may still commit; so may carried gaps.
+        # IDs up to the mark that no operation holds yet may still commit; so may carried gaps, and the mark itself
+        # when its execution is still being created.
         # The query reads the committed IDs before the actives, so an execution that committed in
         # between is missing from `window` but active: it is followed as active, not as a gap.
         seen = window | {i for i, _ in actives}
@@ -153,7 +155,7 @@ class ChangeState:
         floor = max(0, high - self.limits.gaps)
         if previous is not None and previous.seeded and previous.high <= high:
             floor = max(floor, previous.high)
-        gaps = {i: observed + self.limits.gap_seconds for i in range(floor + 1, high) if i not in seen and i not in carry}
+        gaps = {i: observed + self.limits.gap_seconds for i in range(floor + 1, high + 1) if i not in seen and i not in carry}
         for i, expiry in carry.items():
             if i <= high and i not in seen and expiry > now:
                 gaps[i] = expiry
@@ -193,6 +195,10 @@ class ChangeState:
         window = sorted(_identifier(i) for i in split[2])
         if len(set(window)) != len(window) or (window and window[0] <= self.high):
             raise ValueError('Invalid operation window.')
+        # Still being created: there is no execution to announce yet, and the ID is read again like a gap.
+        creating = {_identifier(i) for i in split[3]}
+        if not creating <= set(window):
+            raise ValueError('An operation without its execution is outside the operation window.')
         more = len(window) > self.limits.new_rows
         window = window[:self.limits.new_rows]
         present = set(window)
@@ -241,7 +247,7 @@ class ChangeState:
             if value[0] in ACTIVE_STATUSES:
                 self.active[execution_id] = value
         if window:
-            if not self._add_gaps(self.high, top, present, observed):
+            if not self._add_gaps(self.high, window, creating, observed):
                 self._incomplete('gap-limit', events)
             self.high = top
         if len(self.active) > self.limits.tracked:
@@ -257,8 +263,8 @@ def seed_parameters(limits, carry=()):
 
 
 def poll_parameters(state, limits, requested):
-    """Bindings of detector-poll.sql, shared with the native SQL test."""
-    return (state.high, limits.new_rows, tracked_xml(requested))
+    """Bindings of detector-poll.sql, shared with the native SQL test. Without an ID to track, NULL spares the server the list."""
+    return (state.high, limits.new_rows, tracked_xml(requested) if requested else None)
 
 
 def read_seed(config, limits, carry=()):
@@ -269,5 +275,5 @@ def read_seed(config, limits, carry=()):
 def read_poll(config, state, limits):
     """One bounded poll query. Returns (rows, requested IDs)."""
     requested = state.tracked()
-    rows = catalog_query(config)('detector-poll.sql', poll_parameters(state, limits, requested))
+    rows = catalog_query(config, autocommit=True)('detector-poll.sql', poll_parameters(state, limits, requested))
     return rows, requested

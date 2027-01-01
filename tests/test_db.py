@@ -81,7 +81,7 @@ class DatabaseBoundaryTests(unittest.TestCase):
     def test_multi_row_shape_timeouts_and_close_order(self):
         result = self.query()
         self.assertEqual(result, [{'execution_id': 1, 'label': 'alpha'}, {'execution_id': 2, 'label': None}])
-        self.connect.assert_called_once_with('synthetic connection', timeout=10)
+        self.connect.assert_called_once_with('synthetic connection', timeout=10, autocommit=False)
         self.assertEqual(self.connection.timeout, 30)
         self.assertEqual(self.events, ['query-timeout', 'cursor', 'execute', 'fetchall', 'cursor-close', 'connection-close'])
         self.assert_resources_closed()
@@ -161,10 +161,16 @@ class DatabaseBoundaryTests(unittest.TestCase):
                 self.cursor.setinputsizes.assert_not_called()
                 self.assert_resources_closed()
 
-    def test_declared_parameter_option_requires_boolean_before_connecting(self):
-        for value in (None, 0, 1, 'true', (), []):
-            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'declared_parameters'):
-                self.query(declared_parameters=value)
+    def test_autocommit_is_the_caller_s_choice(self):
+        self.query(autocommit=True)
+        self.connect.assert_called_once_with('synthetic connection', timeout=10, autocommit=True)
+        self.assert_resources_closed()
+
+    def test_boolean_options_are_checked_before_connecting(self):
+        for option in ('declared_parameters', 'autocommit'):
+            for value in (None, 0, 1, 'true', (), []):
+                with self.subTest(option=option, value=value), self.assertRaisesRegex(ValueError, option):
+                    self.query(**{option: value})
         self.connect.assert_not_called()
 
     def test_declared_parameter_failure_or_cancellation_preserves_primary_and_closes_both(self):
@@ -337,7 +343,7 @@ class DatabaseBoundaryTests(unittest.TestCase):
             finally:
                 os.chdir(original_directory)
         self.assertEqual(result, {'server_name': 'Synthetic SQL Server'})
-        self.connect.assert_called_once_with('synthetic outside-directory connection', timeout=7)
+        self.connect.assert_called_once_with('synthetic outside-directory connection', timeout=7, autocommit=False)
         self.assertEqual(self.connection.timeout, 19)
         self.assert_resources_closed()
 
