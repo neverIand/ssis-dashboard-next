@@ -29,7 +29,7 @@ export function mountTreeTab(root, { metadata, actions, place: given, load = () 
       own(() => node.removeEventListener('click', handler));
     };
     // A view and how far its loading is; `waiting` stands in its place meanwhile.
-    function part({ status, diagram, scroll }, load, mount, waiting) {
+    function part({ panel, status, diagram, scroll }, load, mount, waiting) {
       let phase = 'idle';
       // The message stands where the diagram would be; the status line only announces it.
       const message = (value, failed = false) => {
@@ -58,7 +58,8 @@ export function mountTreeTab(root, { metadata, actions, place: given, load = () 
           if (disposed) return;
           phase = 'failed';
         }
-        const place = page.held();
+        // Only the view on screen can make the page longer.
+        const place = panel.hidden ? null : page.held();
         render(...last);
         if (place) hold(place);
       }

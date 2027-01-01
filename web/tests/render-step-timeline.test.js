@@ -378,6 +378,16 @@ test('a view that has loaded after the user went on to another one does not move
   press(run.get('to-recorded')); assert.equal(window.scrollY, 131, 'but the next change of the view still does');
 });
 
+test('a view that loads while it is hidden does not move the page of the one on screen during a read', async t => {
+  const gate = Promise.withResolvers(), run = await mount(t, rowsOf(), { loadFile: () => gate.promise }), { window } = run.dom;
+  let most = 0;
+  window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
+  Object.defineProperty(run.dom.get('file-panel'), 'hidden', { get: () => run.hidden ?? true, set(value) { run.hidden = value; window.scrollY = Math.min(window.scrollY, most); } });
+  window.scrollY = 131; press(run.get('to-file')); await run.render({}, true); assert.equal(window.scrollY, 0);
+  most = 56; press(run.dom.get('file-to-time')); assert.equal(window.scrollY, 56);
+  most = 1000; gate.reject(new TypeError('gone')); await settle(); assert.equal(window.scrollY, 56);
+});
+
 test('a package that has only started keeps the choice when the view comes back, unless the user makes another one', async t => {
   const calls = childPage([child('9', { execution_path: '\\Package\\Run\\Child', started_at: at(40) })]), running = { ended_at: null, status: { code: 2, name: 'running' } };
   const run = await mount(t, [row('\\Package\\Prepare', 0, 10)], { calls, execution: running }), chosen = () => run.names()[run.list().findIndex(node => node.getAttribute('aria-selected') === 'true')];

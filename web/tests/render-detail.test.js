@@ -608,6 +608,27 @@ test('the page goes back to where a tab was left once the tab is long enough, un
   gate.resolve(); gate = null; await settleThreeTurns(); assert.equal(window.scrollY, 56, 'not where the tab was left');
 });
 
+test('a tab that gets the focus from a key keeps the page where it is, whatever the kind of events', async t => {
+  const dom = detailDOM(), { window } = dom, seen = [];
+  window.scrollTo = (x, y) => { window.scrollY = y; };
+  const view = mountDetail(dom.root, { metadata: eventMetadata(), executionId: '17', appBase: '/ops/app/', api: { async get(resource) {
+    return resource.endsWith('/events') ? eventPage([]) : resource.endsWith('/executables') ? observations('17') : detailResponse('17');
+  } } });
+  t.after(view.dispose); await settleThreeTurns();
+  const tab = key => dom.get(`${key}-toggle`), open = async key => { click(tab(key)); await settleThreeTurns(); };
+  tab('events').scrollIntoView = ({ block }) => seen.push(block);
+  for (const kind of ['all', 'errors']) {
+    click(dom.field(kind)); await settleThreeTurns(); window.scrollY = 500; await open('executables'); window.scrollY = 0; seen.length = 0;
+    const key = async (from, name) => {
+      tab(from).dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: name })); await settleThreeTurns();
+    };
+    await key('executables', 'ArrowLeft');
+    assert.ok(dom.document.activeElement === tab('events')); assert.deepEqual([window.scrollY, seen], [0, ['nearest']], kind);
+    await key('events', 'Home'); assert.deepEqual(seen, ['nearest', 'nearest'], 'also the tab that is open already');
+    window.scrollY = 20; await open('executables'); window.scrollY = 0; await open('events'); assert.equal(window.scrollY, 20, 'a click goes back');
+  }
+});
+
 const settleThreeTurns = async () => { for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setImmediate(resolve)); };
 const click = node => { node.focus(); node.dispatchEvent(new Event('click')); };
 

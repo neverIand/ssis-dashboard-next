@@ -185,6 +185,7 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       visible: document.visibilityState !== 'hidden', publish(state) {
       const currentPosition = rendered !== null ? position() : null;
       let place = currentPosition && page.held();
+      const leaving = currentPosition && (page.wanted() ?? currentPosition);
       const focused = document.activeElement;
       const protectedFocus = content.contains(focused) || Object.values(breadcrumb).includes(focused);
       content.setAttribute('aria-busy', String(state.busy));
@@ -294,13 +295,14 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       if (currentPosition) restorePosition(currentPosition);
       const moved = shownTab !== state.activeTab;
       if (currentPosition && moved) {
-        if (shownTab !== null) places.set(shownTab, place ?? currentPosition);
+        if (shownTab !== null) places.set(shownTab, leaving);
         place = places.get(state.activeTab) ?? null;
       }
       shownTab = state.activeTab;
-      // A link that leads to a tab decides for itself. The package starts of the tree are read after its section is ready.
-      const revealed = tabView.reveal(currentPosition ?? undefined);
-      if (place || moved) page.hold(revealed ? null : place);
+      // A link or a key that leads to a tab decides for itself, and without the execution there is no place to go back to.
+      const forget = tabView.reveal(currentPosition ?? undefined) || content.hidden;
+      if (place || moved || forget) page.hold(forget ? null : place);
+      // The package starts of the tree are read after its section is ready.
       if (!state.busy && state[shownTab]?.phase !== 'loading' && !treeView.loading()) page.release();
     } }));
     const load = () => { void loader.load(); };
