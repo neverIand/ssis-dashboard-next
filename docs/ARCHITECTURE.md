@@ -58,6 +58,7 @@ There is one entry per page with shared chunks and one shared stylesheet. The vi
 
 - **State lives in the URL.** On the Overview and standalone History a selection, its order and its size are in the address, so a page can be linked, reloaded and gone back to. In execution detail only the tab and the event category are; the order and size of a section stay in memory. Search drafts and cursors never are. The theme and whether the History chart is open are the only stored preferences.
 - **The server sorts and pages.** A table keeps the server's order; only the History chart arranges its copy of the page by time. A sort is a column's header. Orders without a column stay in the API, and Overview links that name one still work.
+- **One view reads.** The Overview shows executions or packages, each with an owner of its own. They share the filters, the address and the refresh controls, and the one that is not on the page reads nothing. In the Packages view the rows wait neither for earlier runs nor for error messages, which are reads of their own.
 - **Generations.** Each change of selection starts a new generation, and an answer to an older one is dropped.
 - **Failures keep what is still true.** After a refresh that fails for the moment, the previous data that still answers the same question stays, labelled; a page move that fails clears it. Malformed data clears the resource, and a denial clears what it covers.
 - **Refreshing disturbs nobody.** Rows are patched in place, focus and scroll stay where their place still exists, and loading reserves its space.

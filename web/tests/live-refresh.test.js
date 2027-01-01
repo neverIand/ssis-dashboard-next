@@ -5,13 +5,15 @@ import { createDetailLoader } from '../src/detail.js';
 import { createHistoryLoader } from '../src/history-loader.js';
 import { parseHistorySelection } from '../src/history-navigation.js';
 import { createOverview } from '../src/overview.js';
-import { defaultSelection } from '../src/selection.js';
+import { createPackages } from '../src/packages.js';
+import { defaultSelection, parseSelection } from '../src/selection.js';
 import { deferred, metadata } from './fixtures.js';
 import { runningDetailResponse } from './detail-fixture.js';
 import { executablePage } from './executable-fixture.js';
 import { childPage } from './child-fixture.js';
 import { eventMetadata, eventPage } from './event-fixture.js';
 import { historyMetadata, historyPage, historyRow } from './history-fixture.js';
+import { packageErrors, packageRow, packagesApi, packagesMetadata, firstError } from './packages-fixture.js';
 import { overviewPage, timelineFrom, timelineMetadata, timelinePage, timelineSummary } from './timeline-fixture.js';
 
 // The refresh owners with a change stream (P5.3e): a full read serves frames and confirms coverage only when it
@@ -449,4 +451,35 @@ test('overview: closing a timeline whose read failed for good lifts the block, a
   t.mock.timers.tick(0);
   await flush();
   assert.equal(run.calls.filter(resource => resource === 'executions').length, lists + 1);
+});
+
+test('packages: a read counts for the stream only with all its parts; a run in progress keeps the timed refresh', async t => {
+  const settings = packagesMetadata(), rows = [packageRow('5', 4)];
+  let failing = true;
+  const { api } = packagesApi({ rows, errors: () => { if (failing) throw new ApiError('timeout'); return packageErrors([['5', firstError()]]); } });
+  const run = owner(t, createPackages, { metadata: settings, get: api.get });
+  await run.owner.apply(parseSelection('?view=packages', settings));
+  assert.deepEqual([run.state.errorPart, run.stream.confirmed], ['Error messages', []]);
+  failing = false;
+  await run.owner.refresh();
+  assert.deepEqual([run.stream.confirmed, run.state.poll.nextAt], [['c.1/0/1'], 300000], 'covered, nothing runs: the calibration');
+  rows.push(packageRow('4', 2));
+  await run.owner.refresh();
+  assert.equal(run.state.poll.nextAt, 30000);
+});
+
+test('packages and executions: a view that is not on the page plans no refresh and takes no frame', async t => {
+  const settings = packagesMetadata(), { api } = packagesApi({ rows: [packageRow('5', 2)] });
+  const packages = owner(t, createPackages, { metadata: settings, get: api.get });
+  const overview = createOverview({ metadata: timelineMetadata(), monotonicNow: () => Date.now(), publish: () => {},
+    api: { async get(resource) { reads.push(resource); return resource === 'executions' ? ended() : timelineSummary(); } } }), reads = [];
+  t.after(() => overview.dispose());
+  await packages.owner.apply(parseSelection('?view=packages', settings));
+  await overview.apply(defaultSelection(timelineMetadata()));
+  packages.owner.suspend(); overview.suspend();
+  const before = [packages.calls.length, reads.length];
+  packages.owner.request(); overview.request();
+  for (let minute = 0; minute < 10; minute += 1) { t.mock.timers.tick(60000); await flush(); }
+  assert.deepEqual([packages.calls.length, reads.length], before);
+  assert.equal(packages.state.poll.mode, 'idle');
 });

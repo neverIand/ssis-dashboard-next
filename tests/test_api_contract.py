@@ -16,6 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 STAGE_C_PATHS = {
     '/api/v1/meta', '/api/v1/server', '/api/v1/folders', '/api/v1/projects', '/api/v1/packages',
     '/api/v1/metrics/summary', '/api/v1/metrics/timeline', '/api/v1/executions',
+    '/api/v1/metrics/packages', '/api/v1/metrics/packages/recent', '/api/v1/metrics/packages/errors',
     '/api/v1/executions/{id}', '/api/v1/executions/{id}/executables',
     '/api/v1/executions/{id}/children', '/api/v1/executions/{id}/events',
     '/api/v1/executions/{id}/values', '/api/v1/history', '/healthz', '/readyz', '/api/v1/changes',
@@ -92,6 +93,7 @@ class APIContractTests(unittest.TestCase):
                 self.assertEqual(operation['x-implementation-status'], 'implemented')
                 self.assertEqual(operation.get('x-delivery'), 'development' if path == STREAM else None)
                 self.assertTrue(operation['x-milestone'].startswith('C') or
+                                operation['x-milestone'] == 'PV1' and path.startswith('/api/v1/metrics/packages') or
                                 (path, operation['x-milestone']) in {('/api/v1/server', 'G02'), ('/api/v1/packages', 'F2'),
                                                                      (STREAM, 'P5.3')})
                 self.assertNotIn('requestBody', operation)

@@ -1,3 +1,17 @@
+// A link without an address takes no focus, like one that is hidden.
+export const takesFocus = control => control.checkVisibility?.() !== false
+  && !(control.localName === 'a' && control.getAttribute?.('href') === null);
+
+// Whether a control of a row stands in the window, clear of what sticks above the rows, and in the part of its table that is
+// scrolled to. It is the header's cells that stick; a toolbar or cell that does not ends above every row.
+export function onView(control, scroll) {
+  const at = control.getBoundingClientRect(), frame = scroll.getBoundingClientRect();
+  const above = [scroll.parentElement?.querySelector?.('[data-sticky-toolbar]'), ...scroll.querySelectorAll?.('thead th') ?? []];
+  const top = Math.max(0, ...above.map(node => node?.getBoundingClientRect().bottom ?? 0));
+  return at.bottom > top && at.top < control.ownerDocument.defaultView.innerHeight
+    && at.left + at.width > frame.left && at.left < frame.left + frame.width;
+}
+
 // Where the focus goes when a refresh takes its row away: to the same control of the row that has moved up into its place,
 // else of the one above. Asked before the rows change; the answer, once they have, is null when none of them is left. A
 // control that was on view is followed: many rows can go at once, and the page itself stays where it was.
@@ -5,14 +19,11 @@ export function focusBeside(body, focused, scroll) {
   const rows = [...body.children], place = rows.findIndex(row => row.contains(focused));
   if (place < 0) return () => null;
   // Without what is hidden or in a closed disclosure.
-  const controls = node => [...node?.querySelectorAll('a, button, summary, [tabindex="0"]') ?? []]
-    .filter(control => control.checkVisibility?.() !== false);
+  const controls = node => [...node?.querySelectorAll('a, button, summary, [tabindex="0"]') ?? []].filter(takesFocus);
   const alike = node => controls(node).filter(control => control.localName === focused.localName);
   const cell = [...rows[place].children].findIndex(item => item.contains(focused));
   const index = alike(rows[place].children[cell]).indexOf(focused);
-  const { ownerDocument: document } = body, at = focused.getBoundingClientRect(), frame = scroll.getBoundingClientRect();
-  const seen = at.bottom > 0 && at.top < document.defaultView.innerHeight
-    && at.left + at.width > frame.left && at.left < frame.left + frame.width;
+  const { ownerDocument: document } = body, seen = onView(focused, scroll);
   return () => {
     const row = [...rows.slice(place + 1), ...rows.slice(0, place).reverse()].find(item => body.contains(item));
     const same = alike(row?.children[cell]), control = same[index] ?? same[0] ?? controls(row)[0] ?? null;

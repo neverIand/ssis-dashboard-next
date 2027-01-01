@@ -1,8 +1,17 @@
 import { formatId } from './display.js';
 import { allHistoryStatuses, historyQuery } from './history.js';
 import { observationText } from './observation-page.js';
+import { parseSelection, selectionSearch } from './selection.js';
 
 const names = ['match', 'folder', 'project', 'package', 'status', 'sort', 'direction', 'limit'];
+// The list of packages that a History was opened from, as the query of its address; what does not read as one is left out.
+function readOverview(search, metadata) {
+  if (!search) return {};
+  try {
+    const selection = parseSelection(search, metadata);
+    return selection.view === 'packages' ? { overview: selectionSearch(selection, metadata) } : {};
+  } catch { return {}; }
+}
 export function historySelection(value, metadata) {
   if (!['exact', 'like'].includes(value.match)) throw new TypeError('Invalid history matching mode.');
   const selection = { match: value.match };
@@ -12,7 +21,7 @@ export function historySelection(value, metadata) {
     if (!value[key] || value[key].includes('\0')) throw new TypeError('Invalid history selector.');
     selection[key] = value[key];
   }
-  return { ...selection, ...historyQuery(value, metadata) };
+  return { ...selection, ...historyQuery(value, metadata), ...readOverview(value.overview, metadata) };
 }
 export function parseHistorySelection(search, metadata) {
   if (search.length > 20000 || /%(?![0-9a-f]{2})/i.test(search)) throw new TypeError('Invalid history URL.');
@@ -20,7 +29,7 @@ export function parseHistorySelection(search, metadata) {
     sort: 'execution_id', direction: 'desc', limit: metadata.limits.default_limit };
   const params = new URLSearchParams(search), seen = new Set();
   for (const [key, value] of params) {
-    if (!names.includes(key) || seen.has(key)) throw new TypeError('Invalid history URL.');
+    if (!names.includes(key) && key !== 'overview' || seen.has(key)) throw new TypeError('Invalid history URL.');
     if (key === 'limit' && !/^[1-9]\d*$/.test(value)) throw new TypeError('Invalid history row limit.');
     seen.add(key);
     defaults[key] = key === 'limit' ? Number(value) : value;
@@ -41,7 +50,8 @@ export function scopedHistorySelection(search, metadata) {
 }
 export function historySearch(selection, metadata) {
   const value = historySelection(selection, metadata);
-  return '?' + new URLSearchParams(names.map(key => [key, String(value[key])])).toString();
+  return '?' + new URLSearchParams([...names, ...(value.overview === undefined ? [] : ['overview'])]
+    .map(key => [key, String(value[key])])).toString();
 }
 function baseURL(appBase, origin) {
   const base = new URL(appBase, origin);

@@ -370,6 +370,191 @@
    "status_scope": "all"
   }
  },
+ "PackageRunsResponse": {
+  "data": {
+   "total": 2,
+   "by_status": [
+    {
+     "code": 1,
+     "name": "created",
+     "count": 0
+    },
+    {
+     "code": 2,
+     "name": "running",
+     "count": 0
+    },
+    {
+     "code": 3,
+     "name": "cancelled",
+     "count": 0
+    },
+    {
+     "code": 4,
+     "name": "failed",
+     "count": 1
+    },
+    {
+     "code": 5,
+     "name": "pending",
+     "count": 0
+    },
+    {
+     "code": 6,
+     "name": "halted",
+     "count": 0
+    },
+    {
+     "code": 7,
+     "name": "succeeded",
+     "count": 1
+    },
+    {
+     "code": 8,
+     "name": "stopping",
+     "count": 0
+    },
+    {
+     "code": 9,
+     "name": "completed",
+     "count": 0
+    }
+   ],
+   "packages": [
+    {
+     "folder_name": "Sample % folder",
+     "project_name": "Sample project",
+     "package_name": "Probe.dtsx",
+     "last_run": {
+      "execution_id": "9007199254740993",
+      "status": {
+       "code": 4,
+       "name": "failed"
+      },
+      "created_at": "2026-10-15T10:59:00.0000000Z",
+      "started_at": "2026-10-15T10:59:30.1234567Z",
+      "ended_at": "2026-10-15T10:59:50.1234567Z",
+      "duration_seconds": 20,
+      "elapsed_seconds": 20
+     },
+     "run_count": 2,
+     "failed_count": 1,
+     "last_failed_run": {
+      "execution_id": "9007199254740993",
+      "created_at": "2026-10-15T10:59:00.0000000Z"
+     }
+    },
+    {
+     "folder_name": "Sample % folder",
+     "project_name": "Sample project",
+     "package_name": "Load.dtsx",
+     "last_run": {
+      "execution_id": "9007199254740990",
+      "status": {
+       "code": 7,
+       "name": "succeeded"
+      },
+      "created_at": "2026-10-15T09:59:00.0000000Z",
+      "started_at": "2026-10-15T09:59:30.0000000Z",
+      "ended_at": "2026-10-15T10:00:30.0000000Z",
+      "duration_seconds": 60,
+      "elapsed_seconds": 60
+     },
+     "run_count": 1,
+     "failed_count": 0,
+     "last_failed_run": null
+    }
+   ],
+   "no_run_count": null,
+   "recent": null
+  },
+  "meta": {
+   "request_id": "0123456789abcdef0123456789abcdef",
+   "generated_at": "2026-10-15T11:00:00.1234567Z",
+   "from": "2026-10-14T11:00:00.0000000Z",
+   "to": "2026-10-15T11:00:00.0000000Z",
+   "status_scope": "all",
+   "run": "period",
+   "limit": 50,
+   "page": 1,
+   "sort": "status",
+   "direction": "asc",
+   "has_more": false,
+   "consistency": "live"
+  }
+ },
+ "PackageRecentResponse": {
+  "data": {
+   "no_run_count": 3,
+   "recent": [
+    {
+     "execution_id": "9007199254740993",
+     "latest_runs": [
+      {
+       "execution_id": "9007199254740980",
+       "status": {
+        "code": 7,
+        "name": "succeeded"
+       }
+      },
+      {
+       "execution_id": "9007199254740993",
+       "status": {
+        "code": 4,
+        "name": "failed"
+       }
+      }
+     ],
+     "estimate": {
+      "method": "mean_last_5_successful",
+      "sample_count": 1,
+      "duration_seconds": 40.5,
+      "ended_at": "2026-10-15T11:00:10.6234567Z"
+     }
+    },
+    {
+     "execution_id": "9007199254740990",
+     "latest_runs": [
+      {
+       "execution_id": "9007199254740990",
+       "status": {
+        "code": 7,
+        "name": "succeeded"
+       }
+      }
+     ],
+     "estimate": null
+    }
+   ]
+  },
+  "meta": {
+   "request_id": "0123456789abcdef0123456789abcdef",
+   "generated_at": "2026-10-15T11:00:00.1234567Z",
+   "from": "2026-10-14T11:00:00.0000000Z",
+   "to": "2026-10-15T11:00:00.0000000Z",
+   "execution_limit": 20000,
+   "consistency": "live"
+  }
+ },
+ "PackageErrorsResponse": {
+  "data": [
+   {
+    "execution_id": "9007199254740993",
+    "error": {
+     "event_id": "9007199254740994",
+     "message_time": "2026-10-15T10:59:50.0000000Z",
+     "source_name": "Load rows",
+     "subcomponent_name": "OLE DB Destination [96]",
+     "message": "Load rows:Error: The insert failed.",
+     "truncated": false
+    }
+   }
+  ],
+  "meta": {
+   "request_id": "0123456789abcdef0123456789abcdef",
+   "generated_at": "2026-10-15T11:00:00.1234567Z"
+  }
+ },
  "TimelineResponse": {
   "data": [
    {

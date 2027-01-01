@@ -48,6 +48,14 @@ def identifier(value):
 execution_id = identifier
 
 
+def identifiers(value, *, maximum):
+    """A comma-separated set of catalog IDs, without spaces or duplicates."""
+    tokens = value.split(',') if isinstance(value, str) else []
+    if not tokens or len(tokens) > maximum or len(tokens) != len(set(tokens)):
+        raise InvalidInput('Invalid set of catalog IDs.')
+    return tuple(int(identifier(token)) for token in tokens)
+
+
 def catalog_name(value, *, utf16_units=128):
     if not isinstance(value, str) or not value or '\0' in value:
         raise InvalidInput('Invalid catalog name.')

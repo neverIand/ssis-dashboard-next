@@ -28,9 +28,12 @@ export class Node extends EventTarget {
     return this.parentElement?.children[this.parentElement.children.indexOf(this) + 1] ?? null;
   }
   get isConnected() { return this.tag === 'root' || Boolean(this.parentElement?.isConnected); }
-  // Tag selectors only: the nearest node (itself included) of that tag.
-  closest(tag) {
-    for (let current = this; current; current = current.parentElement) if (current.tag === tag) return current;
+  // The nearest node (itself included) of a tag, or with a data attribute such as [data-view].
+  closest(selector) {
+    const key = /^\[data-([\w-]+)\]$/.exec(selector)?.[1].replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
+    for (let current = this; current; current = current.parentElement) {
+      if (key ? key in current.dataset : current.tag === selector) return current;
+    }
     return null;
   }
   get localName() { return this.tag; }
@@ -61,7 +64,9 @@ export class Node extends EventTarget {
     this.children.splice(index, 0, node);
     if (this.isConnected) this.ownerDocument.onMutation?.();
   }
-  append(...nodes) { for (const node of nodes) this.insertBefore(node, null); }
+  append(...nodes) {
+    for (const node of nodes) this.insertBefore(typeof node === 'string' ? new Node(this.ownerDocument, '#text', node) : node, null);
+  }
   replaceChildren(...nodes) {
     for (const node of [...this.children]) node.remove();
     this.text = '';
@@ -84,6 +89,34 @@ export class Node extends EventTarget {
     }
     this.attributes.delete(key);
   }
+}
+
+// The markup of the Packages view: its cards, toolbar and table.
+function packagesMarkup(document, root, elements) {
+  const add = (parent, selector, tag) => {
+    const node = new Node(document, tag);
+    elements.set(selector, node); parent.append(node);
+    return node;
+  };
+  const summary = add(root, '[data-packages-summary]', 'section'), section = add(root, '[data-packages]', 'section');
+  for (const key of ['total', 'running', 'succeeded', 'failed', 'other', 'none']) {
+    add(add(summary, `[data-package-card="${key}"]`, 'a'), `[data-package-count="${key}"]`, 'strong');
+  }
+  elements.get('[data-package-card="other"]').hidden = true;
+  const toolbar = add(section, '[data-packages-toolbar]', 'div'), scroll = add(section, '[data-packages-scroll]', 'div');
+  for (const key of ['notice', 'status', 'retry', 'limit', 'latest', 'previous', 'next']) {
+    add(toolbar, `[data-packages-${key}]`, key === 'limit' ? 'select' : ['notice', 'status'].includes(key) ? 'p' : 'button');
+  }
+  elements.get('[data-packages-retry]').hidden = true;
+  const table = add(scroll, '[data-packages-table]', 'table'), head = new Node(document, 'thead'), body = new Node(document, 'tbody');
+  table.append(head, body);
+  table.querySelector = selector => selector === 'tbody' ? body : selector === 'thead' ? head : null;
+  for (const key of ['package_name', 'last_run', 'duration_seconds', 'run_count', 'failed_count', 'status']) {
+    const cell = new Node(document, 'th');
+    head.append(cell);
+    add(cell, `[data-packages-header-${key}]`, 'button');
+  }
+  return { summary, section, toolbar, body };
 }
 
 export function overviewDOM() {
@@ -133,6 +166,20 @@ export function overviewDOM() {
   elements.get('[data-timeline-scroll]').append(timelineTable);
   const timelinePanel=elements.get('[data-timeline-panel]');
   timelinePanel.append(...['day','hour','choice','retry','scroll','status','scope','chart','values','selected','scale','zero','x-axis','y-axis','drill'].map(key=>elements.get(`[data-timeline-${key}]`)));
+  const packages = packagesMarkup(document, root, elements);
+  // The sections of each view and the buttons that switch between them, one pair in either toolbar.
+  const lists = { '[data-view]': [toolbar, scroll, packages.summary, packages.section], '[data-overview-view]': [] };
+  for (const [index, section] of lists['[data-view]'].entries()) {
+    section.dataset.view = index < 2 ? 'executions' : 'packages';
+    section.hidden = index >= 2;
+  }
+  for (const bar of [toolbar, packages.toolbar]) for (const view of ['executions', 'packages']) {
+    const button = new Node(document, 'button');
+    button.dataset.overviewView = view;
+    bar.append(button); lists['[data-overview-view]'].push(button);
+  }
   root.querySelector = selector => elements.get(selector) ?? null;
-  return { root, document, window, scroll, body, timelineBody, get: key => elements.get(`[data-${key}]`) };
+  root.querySelectorAll = selector => lists[selector] ?? [];
+  return { root, document, window, scroll, body, timelineBody, packagesBody: packages.body, sections: lists['[data-view]'],
+    switches: lists['[data-overview-view]'], get: key => elements.get(`[data-${key}]`) };
 }

@@ -432,7 +432,7 @@ main {
   border-radius: 50%;
   background: var(--sd-tone);
 }
-[data-execution-scroll][data-loading] { min-height: 48rem; }
+:is([data-execution-scroll], [data-packages-scroll])[data-loading] { min-height: 48rem; }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; width: var(--sd-control-height); min-width: var(--sd-control-height); height: var(--sd-control-height); padding: 0; }
 .icon-button svg, .info-trigger svg { display: block; flex-shrink: 0; }
 /* A running refresh turns the Refresh icon; reduced motion dims it instead. */
@@ -624,7 +624,7 @@ main {
 /* The summary panel is the query container, so its content box excludes the borders at any zoom. The cards share
    one row while each keeps 9rem; otherwise they take two columns, so four cards never split 3 + 1. Five cards (Other
    shown) need 45rem. */
-[data-summary] { container-type: inline-size; }
+[data-summary], [data-packages-summary] { container-type: inline-size; }
 .summary-grid {
   display: grid;
   grid-auto-flow: column;
@@ -656,6 +656,16 @@ main {
     & > .summary-card:nth-child(n+3) { border-top: 1px solid var(--sd-border); }
   }
 }
+/* The packages have a card more (No run), so five or six of them: three to a row before two. */
+@container (36rem <= width < 45rem) {
+  .summary-grid:has(> [data-package-card]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row;
+    & > .summary-card { border-top: 0; border-left: 1px solid var(--sd-border); }
+    & > .summary-card:nth-child(n+4) { border-top: 1px solid var(--sd-border); }
+    &:has(> [data-package-card="other"]:not([hidden])) > .summary-card:nth-child(3n+1), & > .summary-card:first-child { border-left: 0; }
+  }
+}
+@container (45rem <= width < 54rem) { .summary-card[data-package-card] { padding-inline: 0.7rem; } }
 .summary-card[aria-current="true"] { background: var(--sd-action-soft); }
 .summary-card[href]:hover { background: var(--sd-subtle); color: inherit; }
 
@@ -749,6 +759,99 @@ main {
   color: var(--sd-warning); font-weight: 600;
 }
 [data-execution-table] .cell-detail[data-estimate="over"] { color: var(--sd-warning); }
+
+/* The packages: a table of executions with other columns. The name and the error share the spare width; where the region is
+   too narrow for both, the error stands beneath the name. The widths count letters, so large text counts as a narrow region. */
+[data-packages-scroll] { container-type: inline-size; }
+[data-packages-table][data-execution-table] {
+  min-width: 46rem;
+  & th { width: 1%; }
+  & th:nth-child(1) { width: 38%; }
+  & th:nth-child(2) { width: 57%; }
+  /* Room for the longest typical duration, which comes after the rows. */
+  & th:nth-child(4) { min-width: 11.8rem; }
+  & th:nth-child(5) { min-width: 7.6rem; }
+  & .count-cell { width: 4.4rem; min-width: 4.4rem; }
+  & .name-cell > a { max-width: 30rem; }
+  & .cell-detail a { color: inherit; }
+  & .time-cell { min-width: 6.5rem; }
+  & tr > td:nth-child(6):not([data-level]) { color: inherit; font-weight: inherit; }
+  /* The duration of a run past its typical one, or of one that took half as long again or more. */
+  & tr:is([data-overrun], [data-slow]) > td:nth-child(4) { color: var(--sd-warning); font-weight: 600; }
+  & .error-cell { min-width: 15rem; max-width: 0; }
+  &[data-no-errors] { & .error-cell { display: none; } & th:nth-child(1) { width: 95%; } }
+}
+@container (width >= 72rem) { .name-cell > .error-note { display: none; } }
+@container (width < 72rem) {
+  [data-packages-table][data-execution-table] { & .error-cell { display: none; } & th { width: auto; } & th:nth-child(1) { width: 40%; } }
+}
+/* A tablet shows every column: the counts take less and the time stands below its date. */
+@container (width < 62rem) {
+  [data-packages-table][data-execution-table] {
+    & .count-cell { width: 3.6rem; min-width: 3.6rem; }
+    & .time-cell { width: 6.7rem; min-width: 6.7rem; white-space: normal; }
+    & .time-cell span { white-space: nowrap; }
+    & .name-cell { min-width: 7rem; }
+    & :is(th, td) { padding-inline: 0.4rem; }
+    & td.number-cell .cell-detail { white-space: normal; }
+    & th:nth-child(4) { min-width: 7.5rem; }
+    /* A run in progress takes a second line for it, and how much longer a run took is in the tooltip alone. */
+    & .cell-detail[data-active] { min-height: 2lh; }
+    & .cell-detail > .deviation { display: none; }
+  }
+}
+/* Where the table scrolls sideways, whole columns are on view beside the pinned status: the package and its last run, on a
+   phone the package alone. */
+@container (width < 47.3rem) {
+  [data-packages-table][data-execution-table] {
+    & th:nth-child(1) { width: calc(100cqi - 16.5rem); min-width: calc(100cqi - 16.5rem); }
+    & .name-cell { min-width: 0; }
+    & th:last-child { width: 9.7rem; min-width: 9.7rem; }
+  }
+}
+@container (width < 30rem) {
+  [data-packages-table][data-execution-table] th:nth-child(1) { width: calc(100cqi - 9.7rem); min-width: calc(100cqi - 9.7rem); }
+}
+/* A small phone, or one with large text: the longest status takes two lines and a name breaks where it must. */
+@container (width < 19rem) {
+  [data-packages-table][data-execution-table] {
+    & th:nth-child(1) { width: calc(100cqi - 7.8rem); min-width: calc(100cqi - 7.8rem); }
+    & .name-cell { overflow-wrap: anywhere; }
+    & .status-badge { white-space: normal; }
+    & th:last-child { width: 7.8rem; min-width: 7.8rem; }
+  }
+}
+/* Without rows the columns stand about where rows would put them. */
+[data-packages-table][data-execution-table]:has(> tbody > tr > .empty-state) > thead > tr > th {
+  &:nth-child(1), &:nth-child(2) { width: 26%; }
+  &:nth-child(3), &:nth-child(4) { width: 13%; }
+  &:nth-child(5) { width: 7.6rem; }
+  &:nth-child(8) { width: 9.5rem; }
+}
+/* The latest runs: a failed one stands taller, a running one is an outline. */
+.run-strip { display: inline-block; vertical-align: middle; & > svg { display: block; } }
+[data-run="succeeded"] { fill: var(--sd-chart-succeeded); }
+[data-run="failed"] { fill: var(--sd-status-failed); }
+[data-run="running"] { fill: none; stroke: var(--sd-status-running); stroke-width: 2; }
+[data-run="other"] { fill: var(--sd-status-other); }
+/* An error is a value with its detail beneath, as in the other cells. That of the last run takes two lines, an earlier one a
+   single line in grey. The height is the same before the text is there and with less of it, so the rows stay where they are. */
+.error-note {
+  display: grid; align-content: center; min-height: calc(3 * 1.2rem); font-size: var(--sd-font-xs); font-weight: 400; line-height: 1.2rem;
+  & > a {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+    overflow-wrap: anywhere; color: var(--sd-error);
+  }
+  &:is([data-earlier], [data-none]) > a { color: var(--sd-secondary); }
+  &[data-earlier] { min-height: calc(2 * 1.2rem); }
+  &[data-earlier] > a { min-height: 1.2rem; -webkit-line-clamp: 1; line-clamp: 1; word-break: break-all; }
+  & > .cell-detail { display: block; max-width: none; margin-top: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.2rem; white-space: nowrap; }
+}
+/* Beneath the name it takes the width of the column and never adds to it. */
+.name-cell > .error-note {
+  contain: inline-size; align-content: start; margin-top: 0.2rem;
+  &:not([data-earlier]) { min-height: calc(2 * 1.2rem); & > .cell-detail { display: none; } }
+}
 /* A changed row flashes once and fades to its own background; two identical animations let a second change restart it. */
 @keyframes sd-row-change-a { from { background: var(--sd-action-soft); } }
 @keyframes sd-row-change-b { from { background: var(--sd-action-soft); } }
@@ -816,7 +919,7 @@ td > :is(.status-badge, .result-badge) { vertical-align: top; line-height: 1lh; 
 .detail-heading h1 { white-space: pre-wrap; }
 /* A return to History leads the row, set off from the execution's own path by a rule. */
 .detail-breadcrumb { display: flex; align-items: baseline; gap: 0.5333rem; margin: 0 0 0.3rem; color: var(--sd-secondary); font-size: var(--sd-font-xs); }
-.detail-breadcrumb > a { flex-shrink: 0; padding-right: 0.5333rem; border-right: 1px solid var(--sd-secondary); }
+.detail-breadcrumb > a { flex-shrink: 0; &:not(:only-child) { padding-right: 0.5333rem; border-right: 1px solid var(--sd-secondary); } }
 .detail-breadcrumb ol { display: flex; flex: 1; flex-wrap: wrap; gap: 0.2667rem 0.5333rem; min-width: 0; list-style: none; margin: 0; padding: 0; }
 .detail-breadcrumb li { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail-breadcrumb li + li::before { content: '/'; margin-right: 0.5333rem; }

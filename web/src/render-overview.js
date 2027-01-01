@@ -1,11 +1,11 @@
-import { createDisplay, errorLabel, formatCode, formatId, inProgress, overrun, refreshStatus, warningSign } from './display.js';
+import { createDisplay, errorLabel, formatCode, formatId, inProgress, overrun, warningSign } from './display.js';
 import { executionHref } from './detail-navigation.js';
 import { createOverview } from './overview.js';
 import { SelectionError, selectionSearch } from './selection.js';
 import { mountTimeline } from './render-timeline.js';
 import { reserveLoadingSpace } from './loading-space.js';
-import { readRefreshPause, saveRefreshPause } from './refresh-pause.js';
-import { breakableText, dotStatus, inlineStatus, messageRow, modified, pollingButton, statusText } from './ui.js';
+import { mountRefreshControls } from './refresh-controls.js';
+import { breakableText, messageRow, modified, statusText } from './ui.js';
 import { focusBeside, mountTableViewport } from './table-viewport.js';
 import { holdColumnWidths } from './column-widths.js';
 import { mountParts, requireNodes } from './mount-parts.js';
@@ -15,8 +15,9 @@ export function mountOverview(root, options) {
   return mountParts(own => buildOverview(root, options, own));
 }
 
+// `shared`: the refresh controls of a page with a second view; without them the table has its own.
 function buildOverview(root, { api, metadata, appBase, serverTime = null, onSelect = () => {}, monotonicNow,
-  stream = null }, own) {
+  stream = null, controls: shared = null }, own) {
   const document = root.ownerDocument;
   const window = document.defaultView;
   const display = createDisplay({ timeZone: metadata.display_timezone });
@@ -25,22 +26,19 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
   const listStatus = root.querySelector('[data-executions-status]');
   const otherNote = root.querySelector('[data-summary-other-note]');
   const listRetry = root.querySelector('[data-list-retry]');
-  const tipWindow = root.querySelector('[data-cohort-tip-window]');
   const previous = root.querySelector('[data-executions-previous]');
   const next = root.querySelector('[data-executions-next]');
   const latest = root.querySelector('[data-executions-latest]');
   let changeMark = 0;
   const pageNotice = root.querySelector('[data-page-notice]');
-  const refresh = root.querySelector('[data-overview-refresh]');
-  const pollToggle = root.querySelector('[data-poll-toggle]');
-  const pollStatus = root.querySelector('[data-poll-status]');
   const scroll = table?.parentElement, summary = root.querySelector('[data-summary]');
   const toolbar = root.querySelector('[data-executions-toolbar]');
   const cards = Object.fromEntries(['total', 'running', 'succeeded', 'failed', 'other']
     .map((key) => [key, root.querySelector(`[data-count="${key}"]`)]));
   const cardLinks = Object.fromEntries(Object.keys(cards).map(key => [key, root.querySelector(`[data-status-card="${key}"]`)]));
-  requireNodes('overview', table, body, listStatus, otherNote, listRetry, tipWindow, previous, next, latest, pageNotice, refresh,
-    pollToggle, pollStatus, scroll, summary, toolbar, ...Object.values(cards), ...Object.values(cardLinks));
+  requireNodes('overview', table, body, listStatus, otherNote, listRetry, previous, next, latest, pageNotice,
+    scroll, summary, toolbar, ...Object.values(cards), ...Object.values(cardLinks));
+  const controls = shared ?? own(mountRefreshControls(root));
   const reserveSpace = reserveLoadingSpace(scroll);
   // Mounted before the viewport, so a resize measures the columns again before the sticky header's fit is checked.
   const widths = own(holdColumnWidths(table));
@@ -54,7 +52,6 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
     other: metadata.execution_statuses.map(item => item.code).filter(code => !carded.includes(code)).sort((a,b) => a-b) };
   let appliedSelection = null, summaryAvailable = false;
   let renderedPage = null;
-  let autoPaused = readRefreshPause(window);
   let phase = 'idle';
   const timelineView=mountTimeline(root,{metadata,
     actions:{toggle:()=>{void owner.toggleTimeline();},retry:()=>{void owner.retryTimeline();},
@@ -227,8 +224,11 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
     }
   }
 
-  const owner = own(createOverview({ api, metadata, serverTime, monotonicNow, stream, autoRefresh: !autoPaused,
-    visible: document.visibilityState !== 'hidden', publish(state) {
+  // What the shared controls ask of this view.
+  const presses = { refresh: () => phase === 'summary-error' ? owner.retrySummary() : owner.refresh(),
+    togglePolling: () => owner.togglePolling(), setPaused: value => owner.setPaused(value), setVisible: value => owner.setVisible(value) };
+  const owner = own(createOverview({ api, metadata, serverTime, monotonicNow, stream, autoRefresh: !controls.paused,
+    visible: controls.visible, publish(state) {
     const page = state.page;
     phase = state.phase;
     reserveSpace(state.phase === 'loading-list' && page === null, renderedPage !== null);
@@ -240,12 +240,6 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
     table.setAttribute('aria-busy', String(state.phase === 'loading-list'));
     summary.setAttribute('aria-busy', String(state.phase === 'loading-summary'
       || (refreshing && state.busy)));
-    refresh.disabled = state.selection === null;
-    refresh.setAttribute('aria-disabled', String(state.busy));
-    refresh.setAttribute('data-refreshing', String(state.refreshing === true));
-    autoPaused = state.poll.paused;
-    pollToggle.disabled = state.selection === null;
-    pollingButton(pollToggle, autoPaused);
     // A window the selection cannot have (Today past the maximum) is not retried: its message names the way out.
     const unreadable = state.error instanceof SelectionError;
     listRetry.hidden = unreadable || (state.phase !== 'list-error' && !(state.busy && !listRetry.hidden));
@@ -292,15 +286,9 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
     const chartError = state.timeline.open && state.timeline.error ? errorLabel(state.timeline.error) : '';
     const details = [observed, countsTime && countsTime !== pageTime ? `Counts observed ${countsTime}` : '',
       failed, error, chartError && 'Timeline unavailable', chartError, older];
-    const refreshState = refreshStatus(state.poll);
-    // With a page shown, a dot and the refresh state; the times, what failed and the state's detail are in the title.
-    // While a new selection's first page loads the state stays too, so the label does not blink out and back.
-    if (page) dotStatus(pollStatus, refreshState, [...details, refreshState.detail]);
-    else if (state.selection && !failed) dotStatus(pollStatus, refreshState, ['Loading executions', refreshState.detail]);
-    else inlineStatus(pollStatus, failed ? `${warningSign} ${failed}` : '',
-      [...details, state.selection && !unreadable ? refreshState.detail : ''].filter(Boolean).join(' · '));
-    tipWindow.textContent = page
-      ? ` Window: ${display.timestamp(page.meta.from)} → ${display.timestamp(page.meta.to)} (end exclusive).` : '';
+    controls.draw(presses, { selected: state.selection !== null, busy: state.busy, refreshing: state.refreshing, poll: state.poll,
+      shown: page !== null, loading: 'Loading executions', failed, retryable: !unreadable, details,
+      times: page ? ` Window: ${display.timestamp(page.meta.from)} → ${display.timestamp(page.meta.to)} (end exclusive).` : '' });
     const counts = state.summary ? Object.fromEntries(state.summary.data.by_status.map((item) => [item.code, item.count])) : null;
     const values = state.summary ? { total: state.summary.data.total, running: counts[2], succeeded: counts[7],
       failed: failedCodes.reduce((total, code) => total + (counts[code] ?? 0), 0),
@@ -347,7 +335,7 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
       `${display.count(values.other)} Other: ${otherParts.join(', ')}`);
     else cardLinks.other.removeAttribute('aria-label');
     timelineView.render(state.timeline,state.busy,state.selection,page);
-    if (focused === listRetry && listRetry.hidden) refresh.focus({ preventScroll: true });
+    if (focused === listRetry && listRetry.hidden) controls.refresh.focus({ preventScroll: true });
     if (rowFocus && document.activeElement !== focused) {
       (focused.isConnected ? focused : beside() ?? scroll).focus({ preventScroll: true });
     }
@@ -362,44 +350,41 @@ function buildOverview(root, { api, metadata, appBase, serverTime = null, onSele
   const previousPage = pageAction(previous, owner.previous);
   const nextPage = pageAction(next, owner.next);
   const latestPage = pageAction(latest, owner.latest);
-  const refreshPage = () => { void (phase === 'summary-error' ? owner.retrySummary() : owner.refresh()); };
-  const togglePolling = () => {
-    owner.togglePolling();
-    saveRefreshPause(window, autoPaused);
-  };
-  const visibilityChanged = () => owner.setVisible(document.visibilityState !== 'hidden');
   // Owned too, so a registration that fails leaves none of the others behind.
-  for (const [node, event, handler] of [[document, 'visibilitychange', visibilityChanged], [pollToggle, 'click', togglePolling],
-    [refresh, 'click', refreshPage], [previous, 'click', previousPage], [next, 'click', nextPage], [latest, 'click', latestPage],
+  for (const [node, event, handler] of [[previous, 'click', previousPage], [next, 'click', nextPage], [latest, 'click', latestPage],
     [listRetry, 'click', retryList]]) {
     node.addEventListener(event, handler);
     own(() => node.removeEventListener(event, handler));
   }
+  if (!shared) controls.use(presses);
   return {
+    // `reveal`: the reader came from the other view, so the top of this one shows, as after a page move.
     apply(selection, options) {
-      if (!options?.restore && selection && appliedSelection && selection.limit !== appliedSelection.limit) viewport.pageChange();
-      else viewport.cancelPageChange();
+      if (options?.reveal || !options?.restore && selection && appliedSelection && selection.limit !== appliedSelection.limit) {
+        viewport.pageChange();
+      } else viewport.cancelPageChange();
       return owner.apply(selection, options);
     },
+    // Its turn on a page with two views: the shared controls are its own from here on, or it reads nothing.
+    resume() { controls.use(presses); },
+    suspend: owner.suspend,
     refresh: owner.refresh,
     request: owner.request,
     streamChanged: owner.streamChanged,
     effectiveWindow: owner.effectiveWindow,
     serverTime: owner.serverTime,
-    get autoPaused() { return autoPaused; },
+    get autoPaused() { return controls.paused; },
     dispose() {
       owner.dispose();
       reserveSpace(false);
       viewport.dispose();
       widths.dispose();
       timelineView.dispose();
-      document.removeEventListener('visibilitychange', visibilityChanged);
-      pollToggle.removeEventListener('click', togglePolling);
       listRetry.removeEventListener('click', retryList);
       previous.removeEventListener('click', previousPage);
       next.removeEventListener('click', nextPage);
       latest.removeEventListener('click', latestPage);
-      refresh.removeEventListener('click', refreshPage);
+      if (!shared) controls.dispose();
       for (const [node, action] of cardActions) node.removeEventListener('click', action);
     },
   };

@@ -20,7 +20,7 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 
 ### Created range
 
-- **Relative presets.** Today, Last 24 hours, Last 7 days, Last 30 days and Last 180 days stay relative in the URL. Page one works its window out again from server time on every refresh. A deeper page keeps the exact window it was opened with. Presets longer than the server's maximum range are not offered. Today runs from local midnight, so it is hidden once it grows past that maximum, and an open Today page then stops with a note to choose another window.
+- **Relative presets.** Today, Last 24 hours, Last 7 days, Last 30 days and Last 180 days stay relative in the URL. Page one works its window out again from server time on every refresh. A deeper page of the executions keeps the exact window it was opened with; the pages of the [packages](#packages) are numbered, and each refresh works the window out again. Presets longer than the server's maximum range are not offered. Today runs from local midnight, so it is hidden once it grows past that maximum, and an open Today page then stops with a note to choose another window.
 - **Hidden presets.** A preset longer than `API_MAX_RANGE_HOURS` is hidden, so Last 180 days needs at least 4320.
 - **Default window.** It uses the server default (`HOUR_SPAN` hours).
 - **Custom range.** It applies only on **Use range**. Calendar dates use the display time zone. A date-only range includes both dates, and **Include time** makes the end exclusive.
@@ -59,6 +59,19 @@ This page explains the behaviour of the native screens at `/app/` that the scree
 - Clock changes produce 23- or 25-hour days, repeated hours with different offsets and skipped dates.
 - The timeline opens by **hour** for a range of up to 49 hours (two calendar days, one of which may have 25) and by **day** for a longer one. With `API_MAX_TIMELINE_BUCKETS` below 51, by hour only up to two hours less than that setting. A growing range, such as Today, can pass that point at a refresh. Once you choose Day or Hour, that stays until the page is reloaded.
 - **Hour** is unavailable when the range is longer than `API_MAX_TIMELINE_BUCKETS` hours, and an open Hour timeline then switches to Day; after that the range decides again. A range at or just under that limit can still need too many buckets when it does not start on the hour. The timeline then shows an error and automatic refresh of the whole Overview stops, while the list and cards stay. Choose Day, a shorter range or close the timeline. With a very small limit, days can be too many as well: a range that touches eight dates needs eight. If a refresh of the list fails and the previous list page stays, a timeline that has not loaded says so, and its **Retry** reads both; if no list page is available, the timeline is hidden and the list has the **Retry**.
+
+### Packages
+
+**Executions | Packages** in the toolbar of the table changes between two views of the same filters. The Packages view has one row for each package that ran in the period, and the address keeps it, so a link, a bookmark and Back open it again.
+
+- **Rows.** Packages that need a look come first: a last run that failed or ended unexpectedly, then other outcomes such as cancelled, then running ones, then those that succeeded. Every column with a ↕ orders the whole list.
+- **Error.** The first error message of the package's last failed run in the period, without the words that SSIS puts round a message of the database; the tooltip has the text as SSISDB holds it, up to 1,300 characters. Grey means that a later run did not fail. Press it for the errors of that run. "No error recorded" leads to all its messages. Without access to events there is no error. On a narrower page the message stands beneath the package.
+- **Duration.** That of the last run, with the typical duration below it: the mean of up to five successful runs that ended before this one started. Amber means a run past it, or one that succeeded and took at least 50% longer, in whole percent as in History.
+- **Latest runs.** Up to ten, the newest at the right, also from before the period. A tall red bar failed or ended unexpectedly, an outline is running, grey is another status.
+- **Runs** and **Failed** count the runs in the period and open them in the Executions view.
+- **Cards.** They count packages by the status of their last run in the period, and the Status filter works on that status as well. **No run** counts packages that have a run among the newest 20,000 executions, but none in the period (for an account with rights on single executions: among the newest 20,000 IDs); it is not possible to tell a package that is late from one that is not scheduled any more. A card can be pressed before its number is there.
+- **Ways on.** The name of a package opens its History, with **← Overview** back to this list. The last run opens the execution.
+- Rows and counts come first. Then follow, at the same time, the errors and one read for the latest runs, the typical durations and the No run number. If one of the two fails, the rows stay without what it holds and the status above them names it. The No run list comes whole with one read.
 
 ### Refresh and automatic refresh
 

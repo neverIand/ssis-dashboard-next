@@ -1,9 +1,19 @@
-const keys = new Set(['folder', 'project', 'package', 'status', 'created', 'from', 'to', 'sort', 'direction', 'limit']);
+const keys = new Set(['view', 'run', 'folder', 'project', 'package', 'status', 'created', 'from', 'to', 'sort', 'direction', 'limit']);
 export const createdPresets = Object.freeze({ today: 'Today', '24h': 'Last 24 hours',
   '7d': 'Last 7 days', '30d': 'Last 30 days', '180d': 'Last 180 days' });
 // Elapsed hours per rolling preset; Today runs from local midnight instead.
 export const presetHours = Object.freeze({ '24h': 24, '7d': 168, '30d': 720, '180d': 4320 });
 const ticksPerSecond = 10000000n;
+
+// The orders of the Packages view; those of the executions come with the settings.
+export const packageSorts = [
+  { key: 'package_name', header: true },
+  { key: 'last_run', header: true, initialDirection: 'desc' },
+  { key: 'duration_seconds', header: true, initialDirection: 'desc' },
+  { key: 'run_count', header: true, initialDirection: 'desc' },
+  { key: 'failed_count', header: true, initialDirection: 'desc' },
+  { key: 'status', header: true },
+];
 
 export class SelectionError extends Error {}
 
@@ -51,13 +61,30 @@ export function timestampTicks(value) {
   return ticks;
 }
 
+// view: NULL for the executions or 'packages'; run: 'none' for the packages without a run in the period.
+export const defaultOrder = ({ view, run }) => view !== 'packages' ? { sort: 'execution_id', direction: 'desc' }
+  : run === 'none' ? { sort: 'last_run', direction: 'desc' } : { sort: 'status', direction: 'asc' };
+
 export function defaultSelection(metadata) {
-  return { folder: null, project: null, package: null, status: [], created: null, from: null, to: null,
-    sort: 'execution_id', direction: 'desc', limit: metadata.limits.default_limit };
+  return { view: null, run: null, folder: null, project: null, package: null, status: [], created: null, from: null, to: null,
+    ...defaultOrder({}), limit: metadata.limits.default_limit };
+}
+
+// A change and what it takes with it: another folder its project, a status the packages without a run, and another view
+// or other packages the order.
+export function changeSelection(value, changes) {
+  const next = { ...value, ...changes };
+  if ('folder' in changes && changes.folder !== value.folder && !('project' in changes)) next.project = null;
+  if (next.view !== 'packages' || changes.status?.length) next.run = null;
+  if ((next.view !== value.view || next.run !== value.run) && !('sort' in changes)) Object.assign(next, defaultOrder(next));
+  return next;
 }
 
 export function validateSelection(value, metadata) {
-  const result = { ...value, package: value.package ?? null, created: value.created ?? null, status: [...value.status] };
+  const result = { ...value, view: value.view ?? null, run: value.run ?? null, package: value.package ?? null,
+    created: value.created ?? null, status: [...value.status] };
+  if (![null, 'packages'].includes(result.view) || (result.run !== null
+      && (result.run !== 'none' || result.view === null || result.status.length))) invalid('Choose a supported view.');
   for (const key of ['folder', 'project']) if (result[key] !== null) catalogName(result[key]);
   if (result.package !== null) catalogName(result.package, packageNameUnits);
   const codes = new Set(metadata.execution_statuses.map((item) => item.code));
@@ -65,7 +92,8 @@ export function validateSelection(value, metadata) {
     invalid('Choose valid statuses without duplicates.');
   }
   result.status.sort((a, b) => a - b);
-  if (!metadata.execution_sorts.includes(result.sort) || !['asc', 'desc'].includes(result.direction)) {
+  const sorts = result.view === null ? metadata.execution_sorts : packageSorts.map(item => item.key);
+  if (!sorts.includes(result.sort) || !['asc', 'desc'].includes(result.direction)) {
     invalid('Choose a supported sort and direction.');
   }
   if (!Number.isSafeInteger(result.limit) || result.limit < 1 || result.limit > metadata.limits.max_limit) {
@@ -92,7 +120,7 @@ export function validateSelection(value, metadata) {
 }
 
 export function parseSelection(search, metadata) {
-  const value = defaultSelection(metadata);
+  const value = {};
   const seen = new Set();
   const raw = search.startsWith('?') ? search.slice(1) : search;
   for (const part of raw ? raw.split('&') : []) {
@@ -117,7 +145,7 @@ export function parseSelection(search, metadata) {
       value.limit = Number(text);
     } else value[key] = text;
   }
-  return validateSelection(value, metadata);
+  return validateSelection({ ...defaultSelection(metadata), ...defaultOrder(value), ...value }, metadata);
 }
 
 export function selectionParams(value) {
@@ -127,11 +155,12 @@ export function selectionParams(value) {
 }
 
 export function selectionSearch(value, metadata) {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams(), order = defaultOrder(value);
   // Relative UI tokens never reach the API; each list cycle resolves their bounds.
-  for (const [key, text] of Object.entries({ ...selectionParams(value), created: value.created ?? null })) {
-    if (text === null || (key === 'sort' && text === 'execution_id')
-        || (key === 'direction' && text === 'desc')
+  for (const [key, text] of Object.entries({ view: value.view ?? null, run: value.run ?? null, ...selectionParams(value),
+    created: value.created ?? null })) {
+    if (text === null || (key === 'sort' && text === order.sort)
+        || (key === 'direction' && text === order.direction)
         || (key === 'limit' && text === metadata.limits.default_limit)) continue;
     params.set(key, String(text));
   }
@@ -146,9 +175,10 @@ export function createSelectionSession(metadata) {
     get applied() { return applied; },
     get draft() { return { ...draft, status: [...draft.status] }; },
     update(changes) {
-      if ('folder' in changes && changes.folder !== draft.folder && !('project' in changes)) changes = { ...changes, project: null };
-      draft = { ...draft, ...changes };
+      draft = changeSelection(draft, changes);
     },
+    // The draft is the applied selection again.
+    revert() { draft = { ...applied }; },
     apply() {
       applied = validateSelection(draft, metadata);
       draft = { ...applied };

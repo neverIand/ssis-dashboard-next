@@ -812,7 +812,9 @@ test('a zero-duration History dot keeps the surface fill: the [data-zero] rule f
     .filter(selector => !/(^|\) )\.dial-/.test(selector)).sort(), [
     '.chart-frame [data-chart-hit]', '.chart-frame [data-zero]', '.history-duration-plot [data-failed]',
     '.history-duration-plot [data-series="actual"]',
-    '.tree-lines path[data-heads]', '.tree-result[data-result="1"] path:first-child', '[data-chart-status]']);
+    '.tree-lines path[data-heads]', '.tree-result[data-result="1"] path:first-child', '[data-chart-status]',
+    // The bars of the latest runs, in the Packages view.
+    '[data-run="failed"]', '[data-run="other"]', '[data-run="running"]', '[data-run="succeeded"]']);
   // The dot matches both rules: at every width the surface fill wins.
   for (const width of [420, 900, 1400]) {
     await expectStyle(assert, sheet, ['.history-duration-plot [data-series="actual"]', '.chart-frame [data-zero]'], 'fill',

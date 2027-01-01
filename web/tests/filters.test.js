@@ -948,11 +948,53 @@ test('Reset drops an open Status draft without applying it first', t => {
   assert.equal(dom.get('#status').children[1].checked, false);
 });
 
+test('the status of a last run ends the No run list; Escape brings it back, Reset leaves it and keeps the view', t => {
+  const none = '?view=packages&run=none', dom = setup(t, none);
+  draftStatus(dom, 1);
+  const event = new Event('keydown', { cancelable: true }); Object.defineProperty(event, 'key', { value: 'Escape' });
+  dom.document.dispatchEvent(event);
+  dom.select({ limit: 100 });
+  assert.equal(dom.window.location.search, '?view=packages&run=none&limit=100');
+  draftStatus(dom, 1); dom.close();
+  assert.equal(dom.window.location.search, '?view=packages&status=1&limit=100');
+  dom.select({ run: 'none', status: [] });
+  dom.get('[data-reset-filters]').click();
+  assert.equal(dom.window.location.search, '?view=packages&limit=100');
+  const ticked = setup(t, none);
+  draftStatus(ticked, 1);
+  ticked.get('#status').children[1].checked = false; ticked.get('#status').dispatchEvent(new Event('change'));
+  ticked.close();
+  assert.equal(ticked.window.location.search, none, 'a status ticked and taken back leaves the list');
+});
+
+test('the list on view, asked for again, drops an open Status draft and keeps its order', t => {
+  const search = '?view=packages&run=none&sort=package_name&direction=asc', dom = setup(t, search), reads = dom.applied.length;
+  draftStatus(dom, 1);
+  dom.select(dom.applied.at(-1));
+  assert.deepEqual([dom.window.location.search, dom.applied.length], [search, reads]);
+});
+
+test('with an open Status draft, a folder of the No run list leaves that list and a History leads back to the new one', t => {
+  const dom = setup(t, '?view=packages&run=none');
+  draftStatus(dom, 1);
+  const link = dom.document.createElement('a'); link.dataset.selectionLink = '';
+  link.href = '/dashboard/app/?view=packages&run=none&folder=A&project=B'; link.setAttribute('href', link.href);
+  press(dom, link); dom.document.dispatchEvent(eventAt('auxclick', link));
+  assert.equal(link.getAttribute('href'), '/dashboard/app/?view=packages&folder=A&project=B&status=1');
+  const other = setup(t, '?view=packages&run=none');
+  draftStatus(other, 1);
+  const history = other.document.createElement('a'); history.dataset.historyLink = '';
+  history.href = '/dashboard/app/history?match=exact&folder=A+b&overview=%3Fview%3Dpackages%26run%3Dnone'; history.setAttribute('href', history.href);
+  press(other, history); other.document.dispatchEvent(eventAt('click', history));
+  assert.equal(history.getAttribute('href'), '/dashboard/app/history?match=exact&folder=A+b&overview=%3Fview%3Dpackages%26status%3D1');
+  assert.equal(other.window.location.search, '?view=packages&status=1');
+});
+
 test('a folder or project opened in another tab takes the Status draft with it, a card keeps its own statuses', t => {
-  for (const [card, expected] of [[false, [1]], [true, [2]]]) for (const activation of ['click', 'auxclick']) {
+  for (const [card, expected] of [[false, [1]], ['statusCard', [2]], ['ownStatus', [2]]]) for (const activation of ['click', 'auxclick']) {
     const dom = setup(t); draftStatus(dom, 1);
     const link = dom.document.createElement('a'); link.dataset.selectionLink = '';
-    if (card) link.dataset.statusCard = 'running';
+    if (card) link.dataset[card] = 'running';
     const query = new URLSearchParams({ folder, project, sort: 'created_at', ...card ? { status: '2' } : {} });
     link.href = `/dashboard/app/?${query}`; link.setAttribute('href', link.href);
     press(dom, link); dom.document.dispatchEvent(eventAt(activation, link));

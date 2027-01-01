@@ -131,6 +131,40 @@ class DatabaseBoundaryTests(unittest.TestCase):
                 self.assertEqual(self.query(one_row=one_row), expected)
                 self.assert_resources_closed()
 
+    def test_result_sets_returns_every_result_of_a_batch_in_order(self):
+        names = iter([[('a',)], [('b',), ('c',)], [('d',)]])
+        self.cursor.description = next(names)
+        self.cursor.fetchall.side_effect = [[(1,), (2,)], [], [(3,)]]
+
+        def nextset():
+            self.cursor.description = next(names, None)
+            return self.cursor.description is not None
+        self.cursor.nextset.side_effect = nextset
+        reports = []
+        self.assertEqual(self.query(result_sets=True, on_complete=reports.append), [[{'a': 1}, {'a': 2}], [], [{'d': 3}]])
+        self.assertEqual((reports[0]['outcome'], reports[0]['rows']), ('ok', 3))
+        self.cursor.close.assert_called_once_with()
+        self.connection.close.assert_called_once_with()
+
+    def test_an_error_after_the_first_result_fails_the_batch_and_closes_it(self):
+        self.cursor.nextset.side_effect = pyodbc.ProgrammingError('42000', 'private-diagnostic')
+        reports = []
+        with self.assertRaises(pyodbc.ProgrammingError):
+            self.query(result_sets=True, on_complete=reports.append)
+        self.assertEqual((reports[0]['outcome'], reports[0]['rows'], reports[0]['failure_stage']), ('error', None, 'fetch'))
+        self.cursor.close.assert_called_once_with()
+        self.connection.close.assert_called_once_with()
+
+    def test_one_result_is_read_without_asking_for_another(self):
+        self.query()
+        self.cursor.nextset.assert_not_called()
+
+    def test_invalid_result_set_options_fail_before_connecting(self):
+        for options in ({'result_sets': 1}, {'result_sets': None}, {'result_sets': True, 'one_row': True}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.query(**options)
+        self.connect.assert_not_called()
+
     def test_parameters_are_bound_without_interpolation(self):
         value = "a'; DROP TABLE example; --"
         self.query('package-info.sql', [value])

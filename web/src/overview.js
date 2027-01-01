@@ -1,35 +1,14 @@
 import { ApiError, badResponse, transient } from './api.js';
-import { createDisplay, formatCode, formatId, formatText } from './display.js';
+import { createDisplay, formatId } from './display.js';
 import { selectionParams, timestampTicks, validateSelection } from './selection.js';
 import { createRefreshLoop } from './refresh-loop.js';
 import { defaultBucket, hourBucketsFit, readTimeline, timelineParams, timelineScope } from './timeline.js';
 import { createServerClock, presetRange } from './time-range.js';
 import { readEstimate } from './history.js';
 import { observationOrder } from './observation-page.js';
+import { name, readPeriod, readStatusCounts, requiredCount, status, wireTime } from './wire-checks.js';
 
-const utc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}Z$/;
 const copyPath = (path) => ({ ...path, entries: [...path.entries] });
-
-function wireTime(value, display, nullable = true) {
-  if (value === null && !nullable) throw new TypeError();
-  if (value !== null && (typeof value !== 'string' || !utc.test(value))) throw new TypeError();
-  display.timestamp(value);
-}
-
-function requiredCount(value, display) {
-  if (value === null) throw new TypeError();
-  display.count(value);
-}
-
-function code(value) {
-  if (value === null || value.code < -2147483648 || value.code > 2147483647) throw new TypeError();
-  formatCode(value);
-}
-
-function name(value, width) {
-  formatText(value);
-  if (!value || value.length > width || value.includes('\0')) throw new TypeError();
-}
 
 export function readExecutionPage(response, selection, metadata, display) {
   try {
@@ -43,14 +22,8 @@ export function readExecutionPage(response, selection, metadata, display) {
           : meta.next_cursor !== null)) throw new TypeError();
     if (meta.upper_id === null) { if (data.length) throw new TypeError(); }
     else formatId(meta.upper_id);
-    wireTime(meta.from, display, false);
-    wireTime(meta.to, display, false);
     wireTime(meta.as_of, display, false);
-    wireTime(meta.generated_at, display, false);
-    const span = timestampTicks(meta.to) - timestampTicks(meta.from);
-    if (span <= 0n || span > BigInt(metadata.limits.max_range_hours) * 36000000000n) throw new TypeError();
-    if ((selection.from !== null && timestampTicks(selection.from) !== timestampTicks(meta.from))
-        || (selection.to !== null && timestampTicks(selection.to) !== timestampTicks(meta.to))) throw new TypeError();
+    readPeriod(meta, selection, metadata, display);
     const ids = new Set(), sort = selection.sort, named = ['project_name', 'package_name', 'environment'].includes(sort);
     // Each order is followed by the ID in its direction, missing keys last. Names follow the catalog collation, so
     // only their missing values and identical names are checked. A duration page is not checked: its rows are ranked
@@ -66,10 +39,7 @@ export function readExecutionPage(response, selection, metadata, display) {
       name(row.folder_name, 128);
       name(row.project_name, 128);
       name(row.package_name, 260);
-      code(row.status);
-      // The name is the code's canonical name; a code the page does not know is named unknown.
-      if (row.status.name !== (metadata.execution_statuses.find(item => item.code === row.status.code)?.name
-        ?? 'unknown')) throw new TypeError();
+      status(row.status, metadata);
       wireTime(row.created_at, display, false);
       const created = timestampTicks(row.created_at);
       // Status is live: a row can leave the selected statuses while its page is being read (API contract, paging).
@@ -129,22 +99,8 @@ export function readSummary(response, page, metadata, display) {
   try {
     const { data, meta } = response;
     wireTime(meta.generated_at, display, false);
-    if (meta.from !== page.meta.from || meta.to !== page.meta.to || meta.status_scope !== 'all'
-        || !Array.isArray(data.by_status) || data.by_status.length > 65536) throw new TypeError();
-    requiredCount(data.total, display);
-    const codes = new Set();
-    let total = 0n;
-    for (const item of data.by_status) {
-      code(item);
-      requiredCount(item.count, display);
-      if (codes.has(item.code)) throw new TypeError();
-      codes.add(item.code);
-      total += BigInt(item.count);
-    }
-    if (total !== BigInt(data.total) || [2, 4, 7].some((value) => !codes.has(value))
-        || metadata.execution_statuses.some((item) => !codes.has(item.code))) {
-      throw new TypeError();
-    }
+    if (meta.from !== page.meta.from || meta.to !== page.meta.to || meta.status_scope !== 'all') throw new TypeError();
+    readStatusCounts(data, metadata, display);
     return response;
   } catch { throw badResponse(response); }
 }
@@ -164,6 +120,8 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
   let context = null;
   let generation = 0;
   let active = null;
+  // The Packages view has the page: nothing is read until apply().
+  let suspended = false;
   let disposed = false;
   // timelineFor is the serial of the list page the kept timeline was read for, so no old page is held.
   // failedRefresh remembers that the failed list read belonged to a refresh, through an expired-cursor fallback.
@@ -193,7 +151,7 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
     }
     if (state.timeline.page === null) timelineFor = null;
     const errors = [state.error, state.timeline.open ? state.timeline.error : null].filter(Boolean);
-    show(loop.update({ busy: busy(), eligible: state.selection !== null,
+    show(loop.update({ busy: busy(), eligible: state.selection !== null && !suspended,
       failed: errors.length > 0,
       retryable: errors.every(transient),
       // A row that has not ended keeps the timed refresh: the stream reports no counts or times inside it.
@@ -379,6 +337,9 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
     cancel();
     loop.reset();
     refreshCycle = failedRefresh = false;
+    // Back from the Packages view to the same question, the rows that were on view stay until the new ones arrive.
+    if (suspended && selection !== null && state.page && key(selection) === key(state.selection)) keepRows = true;
+    suspended = false;
     if (selection === null) {
       context = null; requested = null;
       emit({ phase: 'idle', selection: null, page: null, summary: null, error: null, notice: '',
@@ -436,6 +397,14 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
   return {
     apply,
     refresh,
+    suspend() {
+      if (disposed || suspended) return;
+      remember();
+      cancel();
+      loop.reset();
+      suspended = true;
+      emit({ phase: state.page ? 'ready' : 'idle', operation: null, error: null });
+    },
     // The loaded page's window; before a page arrives (or after the read failed), the bounds that read sent: a
     // relative preset's window from the server-anchored clock at the time, or the retained cohort's bounds. The
     // server default window stays unknown until its page arrives, as AS_OF_DATE can fix it.
@@ -462,6 +431,7 @@ export function createOverview({ api, metadata, publish, timeoutMs = 30000,
     request: frame => loop.request(frame),
     streamChanged: () => loop.streamChanged(),
     togglePolling: () => loop.togglePaused(),
+    setPaused: value => loop.setPaused(value),
     next() {
       if (!disposed && !busy() && state.page?.meta.has_more) return load(context.index + 1, { keepRows: true });
     },

@@ -47,9 +47,9 @@ export function createHistoryLoader({ api, metadata, selection, publish, paused 
     try {
       let response;
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        const cursor = path[target];
+        const cursor = path[target], { overview: _, ...params } = query;
         try {
-          response = await api.get('history', { params: { ...query, ...(cursor ? { cursor } : {}) }, signal: controller.signal });
+          response = await api.get('history', { params: { ...params, ...(cursor ? { cursor } : {}) }, signal: controller.signal });
           break;
         } catch (error) {
           if (disposed || current !== generation) return;

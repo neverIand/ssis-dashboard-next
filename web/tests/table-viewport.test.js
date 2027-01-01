@@ -5,7 +5,7 @@ import { mountOverview } from '../src/render-overview.js';
 import { defaultSelection, validateSelection } from '../src/selection.js';
 import { overviewDOM } from './overview-dom.js';
 import { overviewPage, timelineMetadata, timelinePage, timelineSummary } from './timeline-fixture.js';
-import { mountTableViewport } from '../src/table-viewport.js';
+import { mountTableViewport, onView } from '../src/table-viewport.js';
 import { wireTime } from './fixtures.js';
 import { geometry } from './table-geometry.js';
 
@@ -108,6 +108,20 @@ test('a pinned last column sets the scroll padding from its width and never stay
   assert.equal(view.scroll.scrollLeft, 390);
   view.viewport.dispose();
   assert.equal(view.style['--sd-pinned-width'], undefined);
+});
+
+test('a control is on view below what sticks above the rows, inside the window and the part of the table scrolled to', () => {
+  const box = (top, left = 100) => ({ top, bottom: top + 18, left, width: 80 }), node = rect => ({ getBoundingClientRect: () => rect });
+  const shown = (at, { toolbar = { bottom: -400 }, header = { bottom: -360 } } = {}) => onView(
+    { ...node(at), ownerDocument: { defaultView: { innerHeight: 900 } } },
+    { ...node({ left: 20, width: 700 }), querySelectorAll: selector => selector === 'thead th' ? [node({ bottom: 0 }), node(header)] : [], parentElement: { querySelector: () => node(toolbar) } });
+  for (const [at, expected] of [[box(400), true], [box(-17), true], [box(-18), false], [box(899), true], [box(900), false],
+    [box(400, 720), false], [box(400, -61), false], [box(400, -59), true]]) assert.equal(shown(at), expected, JSON.stringify(at));
+  const stuck = { toolbar: { bottom: 48 }, header: { bottom: 80 } };
+  assert.deepEqual([shown(box(25), stuck), shown(box(62), stuck), shown(box(63), stuck)], [false, false, true]);
+  // A table that scrolls sideways keeps its header with the rows; only the toolbar sticks.
+  assert.deepEqual([shown(box(30), { ...stuck, header: { bottom: -300 } }), shown(box(31), { ...stuck, header: { bottom: -300 } })], [false, true]);
+  assert.equal(onView({ ...node(box(5)), ownerDocument: { defaultView: { innerHeight: 900 } } }, node({ left: 20, width: 700 })), true, 'no toolbar');
 });
 
 test('a table that fits, an unpinned column and a control in the pinned column need no room', () => {

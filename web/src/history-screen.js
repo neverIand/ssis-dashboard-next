@@ -24,7 +24,7 @@ export function mountHistoryScreen(root) {
     const notice = root.querySelector('[data-history-scope-notice]'), refresh = root.querySelector('[data-history-refresh]');
     const toggle = root.querySelector('[data-history-poll-toggle]'), status = root.querySelector('[data-history-poll-status]');
     const results = root.querySelector('[data-history-results]'), modeNote = root.querySelector('[data-history-mode-note]');
-    const loadButton = root.querySelector('[data-history-load]');
+    const loadButton = root.querySelector('[data-history-load]'), back = root.querySelector('[data-history-overview]');
     const navigation = { appBase: config.app_base, origin: window.location.origin, metadata,
       selection: defaultSelection(metadata), historySelection: null };
     let selection = parseHistorySelection('', metadata), paused = readRefreshPause(window);
@@ -70,6 +70,11 @@ export function mountHistoryScreen(root) {
       const showTitle = () => {
         document.title = loaded ? `History · ${selection.package} · SSIS Dashboard` : 'History · SSIS Dashboard';
       };
+      // The way back to the list of packages that this History was opened from, for as long as its pages are on view.
+      const showBack = () => {
+        back.parentElement.hidden = selection.overview === undefined;
+        if (selection.overview !== undefined) back.setAttribute('href', config.app_base + selection.overview);
+      };
       const showIdle = idle => {
         if (idle) results.setAttribute('data-idle', ''); else results.removeAttribute('data-idle');
         status.hidden = refresh.hidden = toggle.hidden = idle;
@@ -83,7 +88,7 @@ export function mountHistoryScreen(root) {
           if (!keepDraft) show();   // writing a draft back would move the caret of a field being edited
           if (restart) view.cancelPageChange();
           persistent = ['']; notice.textContent = '';
-          loaded = true; showIdle(false); showTitle();
+          loaded = true; showIdle(false); showTitle(); showBack();
           if (push) window.history.pushState(refreshPauseState(paused), '', historyHref(selection, navigation));
           shown = window.location.search;
           describeDraft();
@@ -121,7 +126,7 @@ export function mountHistoryScreen(root) {
         selection = scoped ?? parseHistorySelection('', metadata);
         navigation.historySelection = selection; show();
         loaded = scoped !== null;
-        showTitle();
+        showTitle(); showBack();
         if (loaded) { showIdle(false); void owner.select(selection); }
         else {
           // An invalid link is not shown as a wildcard draft: an unedited Load history must not search every package.
