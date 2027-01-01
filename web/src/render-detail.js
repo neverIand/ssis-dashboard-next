@@ -292,14 +292,16 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       tabView.render(state);
       if (content.hidden && protectedFocus) main.focus({ preventScroll: true });
       if (currentPosition) restorePosition(currentPosition);
-      if (currentPosition && shownTab !== state.activeTab) {
+      const moved = shownTab !== state.activeTab;
+      if (currentPosition && moved) {
         if (shownTab !== null) places.set(shownTab, place ?? currentPosition);
         place = places.get(state.activeTab) ?? null;
       }
       shownTab = state.activeTab;
       // A link that leads to a tab decides for itself. The package starts of the tree are read after its section is ready.
-      page.hold(tabView.reveal(currentPosition ?? undefined) ? null : place);
-      if (!state.busy && state[shownTab]?.phase !== 'loading' && !treeView.loading()) page.hold(null);
+      const revealed = tabView.reveal(currentPosition ?? undefined);
+      if (place || moved) page.hold(revealed ? null : place);
+      if (!state.busy && state[shownTab]?.phase !== 'loading' && !treeView.loading()) page.release();
     } }));
     const load = () => { void loader.load(); };
     const togglePolling = () => {

@@ -1625,6 +1625,16 @@ test('the selected row is on view again when the tab comes back', async t => {
   run.scroll.scrollTop = 0; run.resize(); assert.equal(run.scroll.scrollTop, 0, 'only once');
 });
 
+test('a refresh keeps the place of the page that a shorter view could not show', async t => {
+  const run = await mount(t), { window } = run.dom, file = run.dom.get('file-panel'), press = id => run.dom.get(id).dispatchEvent(new Event('click'));
+  let most = 0, { hidden } = file;
+  window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
+  Object.defineProperty(file, 'hidden', { get: () => hidden, set(value) { hidden = value; window.scrollY = Math.min(window.scrollY, most); } });
+  window.scrollY = 131; press('tree-to-file'); await settle(); assert.equal(window.scrollY, 0);
+  most = 1000; await run.refresh(); assert.equal(window.scrollY, 0, 'nothing moves until the view changes');
+  press('file-to-recorded'); assert.equal(window.scrollY, 131);
+});
+
 test('a focused row pushed out of the frame within its box, or replaced by its parent, is followed', async t => {
   const at = second => ({ started_at: `2026-10-17T16:00:${second}.0000000Z`, ended_at: null, duration_seconds: null });
   const work = row('50', '\\Main\\Work', at('30')), earlier = Array.from({ length: 12 }, (_, n) => row(String(n + 1), `\\Main\\Step ${n}`, at('10')));

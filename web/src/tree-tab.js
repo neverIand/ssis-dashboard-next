@@ -60,7 +60,7 @@ export function mountTreeTab(root, { metadata, actions, place: given, load = () 
         }
         const place = page.held();
         render(...last);
-        hold(place);
+        if (place) hold(place);
       }
       return own;
     }
@@ -72,7 +72,7 @@ export function mountTreeTab(root, { metadata, actions, place: given, load = () 
     // The place is held until the view on screen has loaded and the read is over, as both make the page longer.
     function hold(place) {
       page.hold(place);
-      if (!loading() && !last[1]) page.hold(null);
+      if (!loading() && !last[1]) page.release();
     }
     function render(state, busy, execution) {
       last = [state, busy, execution];
@@ -94,9 +94,10 @@ export function mountTreeTab(root, { metadata, actions, place: given, load = () 
     }
     // Each view has the three buttons in its own toolbar, so the focus goes to the like of the one pressed.
     // The page stays where it is, though it is short until the next view has drawn its diagram, or has loaded at all.
+    // Where a view is too short for it altogether, the view after that one gets it, unless the user scrolls in between.
     function show(next) {
       if (last === null) return;
-      const place = page.held() ?? { x: window.scrollX, y: window.scrollY };
+      const place = page.wanted() ?? { x: window.scrollX, y: window.scrollY };
       source = next;
       render(...last);
       next.source.focus({ preventScroll: true });
