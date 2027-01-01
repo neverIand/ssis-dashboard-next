@@ -1644,9 +1644,13 @@ test('an execution that is gone for a while takes the place of the page with it'
   let most = 0, { hidden } = file;
   window.scrollTo = (x, y) => { window.scrollY = Math.min(y, most); };
   Object.defineProperty(file, 'hidden', { get: () => hidden, set(value) { hidden = value; window.scrollY = Math.min(window.scrollY, most); } });
-  window.scrollY = 131; press('tree-to-file'); await settle(); assert.equal(window.scrollY, 0);
-  gone = true; await run.refresh(); assert.equal(run.dom.get('tree-toggle').disabled, true);
-  gone = false; most = 1000; await run.refresh(); press('file-to-recorded'); assert.equal(window.scrollY, 0);
+  for (const other of [false, true]) {
+    window.scrollY = 131; most = 0; press('tree-to-file'); await settle(); assert.equal(window.scrollY, 0);
+    if (other) { press('children-toggle'); await settle(); }
+    gone = true; await run.refresh(); assert.equal(run.dom.get('tree-toggle').disabled, true);
+    gone = false; most = 1000; await run.refresh(); if (other) { press('tree-toggle'); await settle(); }
+    press('file-to-recorded'); assert.equal(window.scrollY, 0);
+  }
 });
 
 test('a focused row pushed out of the frame within its box, or replaced by its parent, is followed', async t => {

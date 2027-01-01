@@ -59,7 +59,8 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
     let shownTab = null;
     let autoPaused = readRefreshPause(window);
     let rendered = null;
-    const tabView = own(mountDetailTabs(root, { metadata, select: target => { void loader.selectTab(target); } }));
+    const tabView = own(mountDetailTabs(root, { metadata, select: target => { void loader.selectTab(target); },
+      revealed: () => page.hold(null) }));
     const breadcrumb = Object.fromEntries(['folder', 'project'].map(key =>
       [key, root.querySelector(`[data-detail-breadcrumb="${key}"]`)]));
     const countLinks = [...root.querySelectorAll('[data-event-count-link]')];
@@ -185,7 +186,8 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       visible: document.visibilityState !== 'hidden', publish(state) {
       const currentPosition = rendered !== null ? position() : null;
       let place = currentPosition && page.held();
-      const leaving = currentPosition && (page.wanted() ?? currentPosition);
+      // Only the Tree tab has views of different lengths, so only there a place outlives the one that was too short.
+      const leaving = currentPosition && ((shownTab === 'tree' ? page.wanted() : place) ?? currentPosition);
       const focused = document.activeElement;
       const protectedFocus = content.contains(focused) || Object.values(breadcrumb).includes(focused);
       content.setAttribute('aria-busy', String(state.busy));
@@ -300,8 +302,9 @@ export function mountDetail(root, { api, metadata, executionId, appBase, monoton
       }
       shownTab = state.activeTab;
       // A link or a key that leads to a tab decides for itself, and without the execution there is no place to go back to.
-      const forget = tabView.reveal(currentPosition ?? undefined) || content.hidden;
-      if (place || moved || forget) page.hold(forget ? null : place);
+      const revealed = tabView.reveal(currentPosition ?? undefined);
+      if (content.hidden) { page.hold(null); places.clear(); }
+      else if (!revealed && (place || moved)) page.hold(place);
       // The package starts of the tree are read after its section is ready.
       if (!state.busy && state[shownTab]?.phase !== 'loading' && !treeView.loading()) page.release();
     } }));

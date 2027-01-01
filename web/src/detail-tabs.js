@@ -1,7 +1,8 @@
 import { requireNodes } from './mount-parts.js';
 import { detailTabs, detailFragment, readDetailFragment, defaultDetailTab, tabAllowed } from './detail-navigation.js';
 
-export function mountDetailTabs(root, { metadata, select }) {
+// `revealed` is told when a tab was brought on view for a link or a key, which decides where the page is.
+export function mountDetailTabs(root, { metadata, select, revealed }) {
   const document = root.ownerDocument;
   const window = document.defaultView;
   const tabs = detailTabs.map(([key, label]) => ({ key, label,
@@ -29,6 +30,7 @@ export function mountDetailTabs(root, { metadata, select }) {
     if (focus) button.focus({ preventScroll: true });
     // Reveal once without animation, including when reduced motion is requested.
     button.scrollIntoView?.({ behavior: 'instant', block, inline: 'nearest' });
+    revealed();
     return true;
   }
   function follow(target, { focus = false } = {}) {
