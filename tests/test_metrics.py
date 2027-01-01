@@ -186,7 +186,10 @@ class SummaryTests(unittest.TestCase):
         self.assertIn('nvarchar(1024)', sql)
         self.assertIn('datetimeoffset(7)', sql)
         self.assertNotIn('catalog.event', sql)
-        self.assertNotIn('RECOMPILE', sql)
+        # A plan for each call only where a reader with rights on single executions needs one.
+        plain, reader = sql.split('\nELSE\n')
+        self.assertNotIn('OPTION', plain)
+        self.assertIn('RECOMPILE', reader)
         connection.add_output_converter.assert_called_once()
         connection.close.assert_called_once()
         cursor.close.assert_called_once()

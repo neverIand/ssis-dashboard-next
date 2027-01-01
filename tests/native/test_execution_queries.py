@@ -48,6 +48,8 @@ SELECT * FROM expected ORDER BY {order};
 
 @unittest.skipUnless(CONFIG, 'Set SSIS_DASHBOARD_NATIVE_TEST_CONFIG to run native SQL tests.')
 class ExecutionSQLTests(unittest.TestCase):
+    sees_all = True
+
     def setUp(self):
         app = create_app({'LOG_LEVEL': 'CRITICAL'}, config_path=str(Path(CONFIG).resolve()))
         self.connection = pyodbc.connect(app.config['CONNECTION_STRING']['main'], timeout=5)
@@ -66,9 +68,18 @@ class ExecutionSQLTests(unittest.TestCase):
         names = [c[0] for c in self.cursor.description]
         return [dict(zip(names, row)) for row in self.cursor.fetchall()]
 
+    def text(self, resource):
+        sql = load_query(resource)
+        for source, target in (('catalog.executions', '#sample_executions'),
+                               ('catalog.event_messages', '#sample_events'),
+                               ('catalog.execution_parameter_values', '#sample_parameters')):
+            sql = sql.replace(source, target)
+        self.assertNotIn('catalog.', sql)
+        return sql.replace('IF @sees_all = 1', 'IF 1 = 1' if self.sees_all else 'IF 1 = 0')
+
     def page(self, sort, direction, *, last=None, seek=None, selection=None, upper=9007199254740993, tables=None):
         # Query-local objects are discarded between batches; source fixtures stay.
-        self.cursor.execute('DROP TABLE IF EXISTS #execution_page, #execution_cohort, #page_counts, #execution_counts, #cohort_lookup_counts;')
+        self.cursor.execute('DROP TABLE IF EXISTS #execution_page, #execution_cohort, #page_counts, #execution_counts, #cohort_lookup_counts, #cohort;')
         while self.cursor.nextset():
             pass
         parameters = ['2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z', *([None]*14)]
@@ -79,12 +90,7 @@ class ExecutionSQLTests(unittest.TestCase):
                     'api-executions-sort.sql' if sort in CALCULATED_SORTS else 'api-executions-ordered-page.sql')
         if sort != 'execution_id':
             parameters += [sort, *(seek or [None]*6)]
-        sql = load_query(resource)
-        for source, target in (('catalog.executions', '#sample_executions'),
-                               ('catalog.event_messages', '#sample_events'),
-                               ('catalog.execution_parameter_values', '#sample_parameters')):
-            sql = sql.replace(source, target)
-        self.assertNotIn('catalog.', sql)
+        sql = self.text(resource)
         if tables is not None:
             # STATISTICS IO names every table a batch read, including its own temporary tables.
             self.cursor.execute('SET STATISTICS IO ON;')
@@ -140,6 +146,34 @@ class ExecutionSQLTests(unittest.TestCase):
             for selection, where in cases:
                 with self.subTest(sort=sort, selection=selection):
                     self.compare_chain(sort, 'desc', selection=selection, where=where)
+
+    def test_fence_summary_and_timeline_cover_the_same_cohort(self):
+        window = ('2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z')
+        halves = ('2026-10-01T00:00:00Z', '2026-10-01T12:00:00Z', '2026-10-02T00:00:00Z')
+        bounds = '<buckets>%s</buckets>' % ''.join(
+            f'<b i="{i}" s="{halves[i]}" e="{halves[i + 1]}"/>' for i in range(2))
+        for names, status, where in (
+                ((None,) * 5, None, ''), (('F1', *(None,) * 4), None, "AND folder_name=N'F1'"),
+                ((None, 'P2', *(None,) * 3), 7, "AND project_name=N'P2'"),
+                ((None, None, None, 'F%', None), 4, "AND folder_name LIKE N'F%'"),
+                (('absent', *(None,) * 4), None, "AND folder_name=N'absent'")):
+            with self.subTest(names=names, status=status):
+                self.cursor.execute('DROP TABLE IF EXISTS #cohort, #timeline_buckets, #timeline_counts;')
+                cohort = ("FROM #sample_executions WHERE created_time>='2026-10-01T00:00:00Z' "
+                          f"AND created_time<'2026-10-02T00:00:00Z' {where} ")
+                one = '' if status is None else f'AND status={status}'
+                self.assertEqual(self.rows(self.text('api-metrics-summary.sql'), (*window, *names)), self.rows(
+                    f'SELECT status AS status_code, COUNT_BIG(*) AS execution_count {cohort} GROUP BY status ORDER BY status;'))
+                statuses = (status, *(None,) * 8)
+                self.assertEqual(self.rows(self.text('api-executions-fence.sql'), (*window, *names, *statuses)),
+                                 self.rows(f'SELECT MAX(execution_id) AS upper_id {cohort} {one};'))
+                self.cursor.execute('DROP TABLE IF EXISTS #cohort;')
+                count = lambda test: f'ISNULL(SUM(CASE WHEN {test} THEN CONVERT(bigint, 1) ELSE 0 END), 0)'
+                expected = [self.rows(f'''SELECT {half} AS bucket_id, COUNT_BIG(*) AS created_count,
+                    {count('start_time IS NOT NULL')} AS started_count, {count('status=7')} AS succeeded_count,
+                    {count('status=4')} AS failed_count, {count('status=6')} AS halted_count {cohort} {one}
+                    AND created_time>='{halves[half]}' AND created_time<'{halves[half + 1]}';''')[0] for half in range(2)]
+                self.assertEqual(self.rows(self.text('api-metrics-timeline.sql'), (bounds, *window, *names, *statuses)), expected)
 
     def test_warning_sorts_count_by_lookups_up_to_a_third_of_visible_executions(self):
         # Project P1 holds 86 of the 258 executions, the out-of-window row included: exactly a third, so its
@@ -210,3 +244,8 @@ class ExecutionSQLTests(unittest.TestCase):
                     self.assertEqual(continued[0]['execution_id'], first[50]['execution_id'])
                 finally:
                     self.cursor.execute('ROLLBACK TRANSACTION cursor_boundary;')
+
+
+class ReaderExecutionSQLTests(ExecutionSQLTests):
+    """The same through the statements for a reader with rights on single executions."""
+    sees_all = False

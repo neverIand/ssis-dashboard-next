@@ -1,9 +1,10 @@
 """The execution cohort predicate is written once per SQL statement; its copies must stay identical.
 
 The list fence, the ID page (twice), the ordered page, the calculated sort, the summary, the timeline and the
-packages (twice) each filter the same created-time cohort (decision D1/Q1 of the 9 and 10 November reviews). The
-summary and the packages count every status, so only their status line is absent. The recent runs of the packages read
-beyond the cohort and apply the names to what they read.
+packages each filter the same created-time cohort (decision D1/Q1 of the 9 and 10 November reviews). All but the fence
+do so once for who sees all executions and once for a reader with rights on single ones. The summary and the packages
+count every status, so only their status line is absent. The recent runs of the packages read beyond the cohort and
+apply the names to what they read.
 """
 
 from importlib.resources import files
@@ -29,11 +30,11 @@ SEEKS = {
     'api-executions-fence.sql': [[]],
     'api-executions-page.sql': [
         ['AND e.execution_id <= CASE WHEN @last IS NULL OR @last > @upper THEN @upper ELSE @last - 1 END'],
-        ['AND e.execution_id <= @upper', 'AND e.execution_id > ISNULL(@last,CONVERT(bigint,0))']],
-    'api-executions-ordered-page.sql': [['AND e.execution_id <= @upper']],
-    'api-executions-sort.sql': [['AND e.execution_id <= @upper']],
-    'api-metrics-summary.sql': [[]],
-    'api-metrics-timeline.sql': [[]],
+        ['AND e.execution_id <= @upper', 'AND e.execution_id > ISNULL(@last,CONVERT(bigint,0))']] * 2,
+    'api-executions-ordered-page.sql': [['AND e.execution_id <= @upper']] * 2,
+    'api-executions-sort.sql': [['AND e.execution_id <= @upper']] * 2,
+    'api-metrics-summary.sql': [[], []],
+    'api-metrics-timeline.sql': [[], []],
     'api-metrics-packages.sql': [[], []],
 }
 DECLARATIONS = '''@from datetimeoffset(7) = CONVERT(datetimeoffset(7), ?),
@@ -111,7 +112,7 @@ def where_clauses(sql):
 
 
 class CohortPredicateTests(unittest.TestCase):
-    def test_nine_predicates_in_seven_files_are_identical(self):
+    def test_fifteen_predicates_in_seven_files_are_identical(self):
         found = 0
         for name in FILES:
             with self.subTest(name=name):
@@ -119,7 +120,26 @@ class CohortPredicateTests(unittest.TestCase):
                 status = [] if name in ALL_STATUSES else [STATUS]
                 self.assertEqual(clauses, [' '.join([*PREDICATE.split('\n'), *status, *seek]) for seek in SEEKS[name]])
                 found += len(clauses)
-        self.assertEqual(found, 9)
+        self.assertEqual(found, 15)
+
+    def test_every_query_asks_in_one_way_who_sees_all(self):
+        question = ("@sees_all bit = CASE WHEN IS_SRVROLEMEMBER(N'sysadmin') = 1 OR IS_MEMBER(N'ssis_admin') = 1 "
+                    "OR IS_MEMBER(N'ssis_logreader') = 1 THEN 1 ELSE 0 END")
+        for name in (*FILES[1:], RECENT):
+            with self.subTest(name=name):
+                text = ' '.join(load_query(name).split())
+                self.assertEqual((text.count(question), text.count('@sees_all bit')), (1, 1))
+
+    def test_both_readers_get_the_same_ordered_page_and_timeline(self):
+        # The second copy reads the reader's own table, where the cohort is filtered already.
+        for name, start in (('api-executions-ordered-page.sql', 'WITH keyed AS ('),
+                            ('api-metrics-timeline.sql', 'INSERT #timeline_counts')):
+            with self.subTest(name=name):
+                sql = load_query(name)
+                plain, reader = [part.split(';')[0].split()
+                                 for part in ' '.join(without_comments(sql).split()).split(start)[1:]]
+                plain = ' '.join(plain).replace('catalog.executions', '#cohort').replace(f' {next(where_clauses(sql))}', '')
+                self.assertEqual(plain.removesuffix(' OPTION (FORCE ORDER)'), ' '.join(reader))
 
     def test_recent_runs_take_the_whole_cohort_and_apply_the_same_names(self):
         text = ' '.join(without_comments(load_query(RECENT)).split())

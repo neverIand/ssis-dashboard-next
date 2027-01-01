@@ -15,7 +15,7 @@ DECLARE @from datetimeoffset(7) = CONVERT(datetimeoffset(7), ?),
 -- Why the view is read in two forms, and the hints: see api-metrics-packages.sql. A reader who does not see all gets the
 -- newest @newest IDs up to the last run that they see, and not as many visible runs: with rights on a few runs the search
 -- for those would test the right to every execution of the catalog. Finding that last run still does so for a reader who sees
--- only old runs or none (3.3 s at 100,000). The read of those IDs keeps one plan, for the values of all executions, as with
+-- only old runs or none (about 1 s at 100,000). The read of those IDs keeps one plan, for the values of all executions, as with
 -- old statistics a new plan for each call was far slower (4.8 against 1.8 s).
 DECLARE @sees_all bit = CASE WHEN IS_SRVROLEMEMBER(N'sysadmin') = 1 OR IS_MEMBER(N'ssis_admin') = 1
                               OR IS_MEMBER(N'ssis_logreader') = 1 THEN 1 ELSE 0 END, @floor bigint;
@@ -36,8 +36,9 @@ BEGIN
 END;
 ELSE
 BEGIN
-    SET @floor = (SELECT TOP (1) e.execution_id FROM catalog.executions AS e WHERE e.created_time < @to
-                  ORDER BY e.execution_id DESC) - @newest + 1;
+    DECLARE @one bigint = 1;
+    SELECT TOP (@one) @floor = e.execution_id - @newest + 1 FROM catalog.executions AS e WHERE e.created_time < @to
+    ORDER BY e.execution_id DESC OPTION (FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@one = 500, @to = '9999-12-31'));
     INSERT #runs
     SELECT TOP (@all) e.execution_id, e.folder_name, e.project_name, e.package_name, e.status, e.created_time, e.start_time, e.end_time
     FROM catalog.executions AS e WHERE e.created_time < @to AND e.execution_id >= @floor

@@ -13,13 +13,21 @@ DECLARE @from datetimeoffset(7) = CONVERT(datetimeoffset(7), ?),
 -- UTC seconds plus fractional ticks preserve 100-ns precision without the
 -- nanosecond BIGINT overflow of long durations. Missing times keep a NULL key, and so does an end before its
 -- start: the API reports that duration as NULL, and the row sorts with the other NULLs.
+-- For a reader who does not see all, the view tests the right to each execution, and the plan of the first statement
+-- took 27 s at 100,000 executions. The second has the plan that api-metrics-packages.sql explains.
+DECLARE @sees_all bit = CASE WHEN IS_SRVROLEMEMBER(N'sysadmin') = 1 OR IS_MEMBER(N'ssis_admin') = 1
+                              OR IS_MEMBER(N'ssis_logreader') = 1 THEN 1 ELSE 0 END, @all bigint = 9223372036854775807;
+CREATE TABLE #execution_cohort (
+ execution_id bigint NOT NULL, logging_level int NULL, logging_rows bigint NOT NULL, duration_ticks bigint NULL,
+ warning_count bigint NULL, error_count bigint NULL);
+IF @sees_all = 1
+ INSERT #execution_cohort
 SELECT e.execution_id, CAST(NULL AS int) AS logging_level, CONVERT(bigint, 0) AS logging_rows,
        CASE WHEN @sort = N'duration_seconds' AND t.ended >= t.started THEN
            DATEDIFF_BIG(second, t.started, t.ended) * CONVERT(bigint, 10000000)
            + (DATEPART(nanosecond, t.ended) - DATEPART(nanosecond, t.started)) / 100
        END AS duration_ticks,
        CAST(NULL AS bigint) AS warning_count, CAST(NULL AS bigint) AS error_count
-INTO #execution_cohort
 FROM catalog.executions AS e
 CROSS APPLY (SELECT CONVERT(datetime2(7), SWITCHOFFSET(e.start_time, '+00:00')) AS started,
                     CONVERT(datetime2(7), SWITCHOFFSET(e.end_time, '+00:00')) AS ended) AS t
@@ -31,6 +39,26 @@ WHERE e.created_time >= @from AND e.created_time < @to
   AND (@project_pattern IS NULL OR e.project_name LIKE @project_pattern ESCAPE N'~')
   AND (@s1 IS NULL OR e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9))
   AND e.execution_id <= @upper;
+ELSE
+ INSERT #execution_cohort
+SELECT TOP (@all) e.execution_id, CAST(NULL AS int) AS logging_level, CONVERT(bigint, 0) AS logging_rows,
+       CASE WHEN @sort = N'duration_seconds' AND t.ended >= t.started THEN
+           DATEDIFF_BIG(second, t.started, t.ended) * CONVERT(bigint, 10000000)
+           + (DATEPART(nanosecond, t.ended) - DATEPART(nanosecond, t.started)) / 100
+       END AS duration_ticks,
+       CAST(NULL AS bigint) AS warning_count, CAST(NULL AS bigint) AS error_count
+FROM catalog.executions AS e
+CROSS APPLY (SELECT CONVERT(datetime2(7), SWITCHOFFSET(e.start_time, '+00:00')) AS started,
+                    CONVERT(datetime2(7), SWITCHOFFSET(e.end_time, '+00:00')) AS ended) AS t
+WHERE e.created_time >= @from AND e.created_time < @to
+  AND (@folder IS NULL OR e.folder_name = @folder)
+  AND (@project IS NULL OR e.project_name = @project)
+  AND (@package IS NULL OR e.package_name = @package)
+  AND (@folder_pattern IS NULL OR e.folder_name LIKE @folder_pattern ESCAPE N'~')
+  AND (@project_pattern IS NULL OR e.project_name LIKE @project_pattern ESCAPE N'~')
+  AND (@s1 IS NULL OR e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9))
+  AND e.execution_id <= @upper
+OPTION (FORCE ORDER, LOOP JOIN, RECOMPILE, OPTIMIZE FOR (@all = 500));
 
 -- One value and a row count per execution, as in the detail and History lookups: two system LOGGING_LEVEL
 -- rows give one deterministic key here and are rejected by the API when such a row reaches a page.
@@ -60,9 +88,11 @@ BEGIN
     -- The choice changes only the plan, never the rows. Larger cohorts keep the previous statement unchanged:
     -- inserting into a pre-created table there moved a per-grant reader's permission check onto every message
     -- row. See docs/ACCEPTANCE.md, cohort-wide warning/error sorts.
-    DECLARE @lookup_limit bigint = 3 * (SELECT COUNT_BIG(*) FROM #execution_cohort);
-    IF (SELECT COUNT_BIG(*) FROM (SELECT TOP (@lookup_limit) e.execution_id FROM catalog.executions AS e) AS visible)
-       >= @lookup_limit
+    DECLARE @lookup_limit bigint = 3 * (SELECT COUNT_BIG(*) FROM #execution_cohort), @visible bigint;
+    -- Hinted as a reader's page by ID is: with rights on single executions 0.1 instead of 7.5 s at 20,000.
+    SELECT @visible = COUNT_BIG(*) FROM (SELECT TOP (@lookup_limit) e.execution_id FROM catalog.executions AS e) AS v
+    OPTION (FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@lookup_limit = 500));
+    IF @visible >= @lookup_limit
     BEGIN
         SELECT c.execution_id,
                SUM(CASE WHEN m.event_name = N'OnWarning' THEN CONVERT(bigint, 1) ELSE CONVERT(bigint, 0) END) AS warning_count,
