@@ -9,12 +9,16 @@ DECLARE @folder nvarchar(512) = ?, @project nvarchar(512) = ?, @package nvarchar
         @order tinyint = ?, @last_time datetimeoffset(7) = CONVERT(datetimeoffset(7), NULLIF(?, N'')),
         @last_number bigint = ?, @last_null bit = ?;
 -- @order: 0 execution ID, 1 created, 2 started, 3 ended, 4 duration, 5 status.
+DECLARE @sees_all bit = CASE WHEN IS_SRVROLEMEMBER(N'sysadmin') = 1 OR IS_MEMBER(N'ssis_admin') = 1
+                              OR IS_MEMBER(N'ssis_logreader') = 1 THEN 1 ELSE 0 END,
+        @any bit = 1, @all bigint = 9223372036854775807, @six bigint = 6;
 
 -- The bounded page in its order (position), with the values it was ordered by: status and times are live, so the
 -- page returns these rather than a later read's.
 CREATE TABLE #history_page (
     position int IDENTITY(1, 1) NOT NULL, execution_id bigint NOT NULL PRIMARY KEY, status int NULL,
     created_time datetimeoffset(7) NULL, start_time datetimeoffset(7) NULL, end_time datetimeoffset(7) NULL);
+-- The reads of the view are written as api-history-page.sql explains.
 -- Fixed ID orders keep the range usable without sorting a whole named scope. Every other order reads the scope's
 -- executions once and keeps the page in a top-N sort (no catalog index covers these keys). Missing keys sort last in
 -- either direction; the ID breaks ties in the order's direction. A duration is in 100-ns ticks (whole seconds plus
@@ -23,21 +27,70 @@ CREATE TABLE #history_page (
 IF @order = 0
 BEGIN
     IF @descending = 1
-        INSERT #history_page (execution_id, status, created_time, start_time, end_time)
+    BEGIN
         SELECT TOP (@take) e.execution_id, e.status, e.created_time, e.start_time, e.end_time
+        INTO #newest_first
         FROM catalog.executions AS e
-        WHERE e.folder_name LIKE @folder AND e.project_name LIKE @project AND e.package_name LIKE @package
-          AND e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9)
-          AND e.execution_id <= CASE WHEN @last IS NULL THEN @upper ELSE @last - 1 END
-        ORDER BY e.execution_id DESC;
+        WHERE (@folder IS NULL OR e.folder_name LIKE @folder) AND (@project IS NULL OR e.project_name LIKE @project)
+          AND (@package IS NULL OR e.package_name LIKE @package)
+          AND (@s1 IS NULL OR e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9))
+          AND (@upper IS NULL OR e.execution_id <= CASE WHEN @last IS NULL THEN @upper ELSE @last - 1 END)
+        ORDER BY e.execution_id DESC
+        OPTION (FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@take = 500,
+                @folder = NULL, @project = NULL, @package = NULL, @s1 = NULL, @upper = NULL));
+        INSERT #history_page (execution_id, status, created_time, start_time, end_time)
+        SELECT execution_id, status, created_time, start_time, end_time FROM #newest_first ORDER BY execution_id DESC;
+    END
     ELSE
-        INSERT #history_page (execution_id, status, created_time, start_time, end_time)
+    BEGIN
         SELECT TOP (@take) e.execution_id, e.status, e.created_time, e.start_time, e.end_time
+        INTO #oldest_first
         FROM catalog.executions AS e
-        WHERE e.folder_name LIKE @folder AND e.project_name LIKE @project AND e.package_name LIKE @package
-          AND e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9)
-          AND e.execution_id <= @upper AND e.execution_id > ISNULL(@last, CONVERT(bigint, 0))
-        ORDER BY e.execution_id ASC;
+        WHERE (@folder IS NULL OR e.folder_name LIKE @folder) AND (@project IS NULL OR e.project_name LIKE @project)
+          AND (@package IS NULL OR e.package_name LIKE @package)
+          AND (@s1 IS NULL OR e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9))
+          AND (@upper IS NULL OR (e.execution_id <= @upper AND e.execution_id > ISNULL(@last, CONVERT(bigint, 0))))
+        ORDER BY e.execution_id ASC
+        OPTION (FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@take = 500,
+                @folder = NULL, @project = NULL, @package = NULL, @s1 = NULL, @upper = NULL));
+        INSERT #history_page (execution_id, status, created_time, start_time, end_time)
+        SELECT execution_id, status, created_time, start_time, end_time FROM #oldest_first ORDER BY execution_id ASC;
+    END
+END
+ELSE IF @sees_all = 0
+BEGIN
+    -- Every other order of such a reader in one statement, compiled for the order at hand: with the order as a constant the
+    -- rows are sorted before their rights are tested, and the read ends with the page (0.2 in place of 1.2 s at 20,000 with
+    -- every right; with few rights it passes many rows first).
+    SELECT TOP (@take) e.execution_id, e.status, e.created_time, e.start_time, e.end_time,
+           ROW_NUMBER() OVER (
+               ORDER BY k.missing, CASE WHEN @descending = 0 THEN k.time END ASC, CASE WHEN @descending = 1 THEN k.time END DESC,
+                        CASE WHEN @descending = 0 THEN k.number END ASC, CASE WHEN @descending = 1 THEN k.number END DESC,
+                        CASE WHEN @descending = 0 THEN e.execution_id END ASC,
+                        CASE WHEN @descending = 1 THEN e.execution_id END DESC) AS position
+    INTO #sorted
+    FROM catalog.executions AS e
+    CROSS APPLY (SELECT CASE @order WHEN 1 THEN e.created_time WHEN 2 THEN e.start_time WHEN 3 THEN e.end_time END AS time,
+                        CASE WHEN @order = 5 THEN CONVERT(bigint, e.status)
+                             WHEN @order = 4 AND e.end_time >= e.start_time
+                                 THEN DATEDIFF_BIG(second, e.start_time, e.end_time) * CONVERT(bigint, 10000000)
+                                      + (DATEPART(nanosecond, e.end_time) - DATEPART(nanosecond, e.start_time)) / 100
+                        END AS number) AS v
+    CROSS APPLY (SELECT v.time, v.number, CASE WHEN v.time IS NULL AND v.number IS NULL THEN 1 ELSE 0 END AS missing) AS k
+    WHERE (@folder IS NULL OR e.folder_name LIKE @folder) AND (@project IS NULL OR e.project_name LIKE @project)
+      AND (@package IS NULL OR e.package_name LIKE @package)
+      AND (@s1 IS NULL OR e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9))
+      AND (@upper IS NULL OR e.execution_id <= @upper)
+      AND (@last IS NULL OR k.missing > @last_null
+           OR (@last_null = 0 AND ((@descending = 0 AND (k.time > @last_time OR k.number > @last_number))
+                                   OR (@descending = 1 AND (k.time < @last_time OR k.number < @last_number))))
+           OR (k.missing = @last_null AND (k.missing = 1 OR k.time = @last_time OR k.number = @last_number)
+               AND ((@descending = 0 AND e.execution_id > @last) OR (@descending = 1 AND e.execution_id < @last))))
+    ORDER BY position
+    OPTION (RECOMPILE, FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@take = 50,
+            @folder = NULL, @project = NULL, @package = NULL, @s1 = NULL, @upper = NULL));
+    INSERT #history_page (execution_id, status, created_time, start_time, end_time)
+    SELECT execution_id, status, created_time, start_time, end_time FROM #sorted ORDER BY position;
 END
 ELSE IF @order <= 3
 BEGIN
@@ -143,27 +196,67 @@ FROM #history_rows
 GROUP BY folder_name, project_name, package_name;
 CREATE UNIQUE CLUSTERED INDEX IX_history_scope ON #history_scopes (scope_id);
 
--- Read candidates once across page scopes. Retain the page's own start span
--- plus six earlier successes per exact identity (one may be the target itself).
--- Ranking timestamps avoids rescanning the catalog for each package's floor. Every order reads them from the view,
--- unlike the exact form's sorted orders: LIKE keeps trailing spaces significant, so the matched scope can miss
--- spellings that SQL equality makes the same package, and their successes are samples too.
-WITH candidates AS (
-    SELECT g.scope_id, e.execution_id, e.start_time, e.end_time, g.earliest_start,
-           ROW_NUMBER() OVER (
-               PARTITION BY g.scope_id, CASE WHEN e.end_time <= g.earliest_start THEN 0 ELSE 1 END
-               ORDER BY e.end_time DESC, e.execution_id DESC
-           ) AS candidate_rank
-    FROM catalog.executions AS e
-    JOIN #history_scopes AS g
-      ON e.folder_name = g.folder_name AND e.project_name = g.project_name AND e.package_name = g.package_name
-    WHERE e.status = 7 AND e.start_time IS NOT NULL
-      AND e.end_time >= e.start_time AND e.end_time <= g.latest_start
-)
-SELECT scope_id, execution_id, start_time, end_time
-INTO #history_successes
-FROM candidates
-WHERE end_time > earliest_start OR candidate_rank <= 6;
+CREATE TABLE #history_successes (
+    scope_id int NOT NULL, execution_id bigint NOT NULL,
+    start_time datetimeoffset(7) NOT NULL, end_time datetimeoffset(7) NOT NULL);
+IF @sees_all = 1
+BEGIN
+    -- Read candidates once across page scopes. Retain the page's own start span
+    -- plus six earlier successes per exact identity (one may be the target itself).
+    -- Ranking timestamps avoids rescanning the catalog for each package's floor. Every order reads them from the view,
+    -- unlike the exact form's sorted orders: LIKE keeps trailing spaces significant, so the matched scope can miss
+    -- spellings that SQL equality makes the same package, and their successes are samples too.
+    WITH candidates AS (
+        SELECT g.scope_id, e.execution_id, e.start_time, e.end_time, g.earliest_start,
+               ROW_NUMBER() OVER (
+                   PARTITION BY g.scope_id, CASE WHEN e.end_time <= g.earliest_start THEN 0 ELSE 1 END
+                   ORDER BY e.end_time DESC, e.execution_id DESC
+               ) AS candidate_rank
+        FROM catalog.executions AS e
+        JOIN #history_scopes AS g
+          ON e.folder_name = g.folder_name AND e.project_name = g.project_name AND e.package_name = g.package_name
+        WHERE e.status = 7 AND e.start_time IS NOT NULL
+          AND e.end_time >= e.start_time AND e.end_time <= g.latest_start
+    )
+    INSERT #history_successes (scope_id, execution_id, start_time, end_time)
+    SELECT scope_id, execution_id, start_time, end_time
+    FROM candidates
+    WHERE end_time > earliest_start OR candidate_rank <= 6;
+END
+ELSE
+BEGIN
+    -- The ranking above needs the right to every success of these packages. Read package by package, the newest earlier ones
+    -- are tested until six are found, and those between the page's own starts (with every right, a whole page took 0.8 in
+    -- place of 12.6 s at 20,000 executions).
+    SELECT g.scope_id, s.execution_id, s.start_time, s.end_time
+    INTO #prior
+    FROM #history_scopes AS g
+    CROSS APPLY (
+        SELECT TOP (@six) e.execution_id, e.start_time, e.end_time
+        FROM catalog.executions AS e
+        WHERE (@any IS NULL OR (e.folder_name = g.folder_name AND e.project_name = g.project_name AND e.package_name = g.package_name))
+          AND (@any IS NULL OR (e.status = 7 AND e.start_time IS NOT NULL AND e.end_time >= e.start_time))
+          AND e.end_time <= g.earliest_start
+        ORDER BY e.end_time DESC, e.execution_id DESC
+    ) AS s
+    OPTION (FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@six = 6, @any = NULL));
+    SELECT g.scope_id, s.execution_id, s.start_time, s.end_time
+    INTO #between
+    FROM #history_scopes AS g
+    CROSS APPLY (
+        SELECT TOP (@all) e.execution_id, e.start_time, e.end_time
+        FROM catalog.executions AS e
+        WHERE (@any IS NULL OR (e.folder_name = g.folder_name AND e.project_name = g.project_name AND e.package_name = g.package_name))
+          AND (@any IS NULL OR (e.status = 7 AND e.start_time IS NOT NULL AND e.end_time >= e.start_time))
+          AND e.end_time > g.earliest_start AND e.end_time <= g.latest_start
+    ) AS s
+    WHERE g.latest_start > g.earliest_start
+    OPTION (FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@all = 50, @any = NULL));
+    INSERT #history_successes (scope_id, execution_id, start_time, end_time)
+    SELECT scope_id, execution_id, start_time, end_time FROM #prior
+    UNION ALL
+    SELECT scope_id, execution_id, start_time, end_time FROM #between;
+END;
 CREATE UNIQUE CLUSTERED INDEX IX_history_success_end
     ON #history_successes (scope_id, end_time DESC, execution_id DESC);
 

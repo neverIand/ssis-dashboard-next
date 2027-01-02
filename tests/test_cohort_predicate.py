@@ -125,10 +125,21 @@ class CohortPredicateTests(unittest.TestCase):
     def test_every_query_asks_in_one_way_who_sees_all(self):
         question = ("@sees_all bit = CASE WHEN IS_SRVROLEMEMBER(N'sysadmin') = 1 OR IS_MEMBER(N'ssis_admin') = 1 "
                     "OR IS_MEMBER(N'ssis_logreader') = 1 THEN 1 ELSE 0 END")
-        for name in (*FILES[1:], RECENT):
+        for name in (*FILES[1:], RECENT, 'api-history-page.sql', 'api-history-pattern-page.sql'):
             with self.subTest(name=name):
                 text = ' '.join(load_query(name).split())
                 self.assertEqual((text.count(question), text.count('@sees_all bit')), (1, 1))
+
+    def test_both_history_forms_read_the_newest_id_and_the_page_in_one_way(self):
+        # Apart from the comparison of the names.
+        for name, start, end in (('fence', 'DECLARE @one bigint', 'NULL));'),
+                                 ('page', 'IF @order = 0 BEGIN IF @descending', 'ELSE IF @order <= 3')):
+            with self.subTest(name=name):
+                exact, pattern = [' '.join(load_query(f'api-history-{form}{name}.sql').split()).split(start)[1].split(end)[0]
+                                  for form in ('', 'pattern-')]
+                self.assertGreater(exact.count('catalog.executions'), 0)
+                self.assertEqual(pattern.count(' LIKE @'), 3 * pattern.count('catalog.executions'))
+                self.assertEqual(pattern.replace(' LIKE @', ' = @'), exact)
 
     def test_both_readers_get_the_same_ordered_page_and_timeline(self):
         # The second copy reads the reader's own table, where the cohort is filtered already.
