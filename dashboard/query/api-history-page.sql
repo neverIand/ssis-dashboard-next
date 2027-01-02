@@ -9,21 +9,36 @@ DECLARE @folder nvarchar(128) = ?, @project nvarchar(128) = ?, @package nvarchar
         @order tinyint = ?, @last_time datetimeoffset(7) = CONVERT(datetimeoffset(7), NULLIF(?, N'')),
         @last_number bigint = ?, @last_null bit = ?;
 -- @order: 0 execution ID, 1 created, 2 started, 3 ended, 4 duration, 5 status.
+DECLARE @sees_all bit = CASE WHEN IS_SRVROLEMEMBER(N'sysadmin') = 1 OR IS_MEMBER(N'ssis_admin') = 1
+                              OR IS_MEMBER(N'ssis_logreader') = 1 THEN 1 ELSE 0 END,
+        @any bit = 1, @all bigint = 9223372036854775807, @six bigint = 6;
 
 -- The bounded page in its order (position), with the values it was ordered by: status and times are live, so the
 -- page returns these rather than a later read's.
 CREATE TABLE #history_page (
     position int IDENTITY(1, 1) NOT NULL, execution_id bigint NOT NULL PRIMARY KEY, status int NULL,
     created_time datetimeoffset(7) NULL, start_time datetimeoffset(7) NULL, end_time datetimeoffset(7) NULL);
+-- How the view is read. For a reader who does not see all, the view tests the right to each execution, about 0.1 ms, and
+-- the plans of the plain statements tested the whole catalog: 12 s for a page at 20,000 executions. So:
+-- * Joined as the view is written and by loops, executions are read along their IDs and the read ends with the page.
+-- * "@x IS NULL OR" and OPTIMIZE FOR (@x = NULL) plan a read for all executions, whatever the names and statuses select; the
+--   bound values are never NULL. Planned for few, all operations are read again for each execution (1.5 s at 2,000). @any
+--   does the same for conditions without a parameter of their own. The ID range is written so as well: as a plain condition
+--   it is applied to the operations too and brings that plan back.
+-- * SELECT ... INTO, then INSERT: the view calls functions, so an INSERT from it needs an eager spool, which may stand below
+--   the TOP and then reads the whole scope first (1.8 s in place of 8 ms at 100,000).
+-- The page by ID has one text, as good for who sees all from 1,000 to 100,000 executions; the rest differs by account where
+-- one text did not suit both. The row goals are those that did best at ten sizes. Measured on 1 January 2027
+-- (docs/ACCEPTANCE.md, History for readers).
 -- Fixed ID orders keep the range usable without sorting a whole named scope. Every other order reads the scope's
 -- executions once and keeps the page in a top-N sort (no catalog index covers these keys). Missing keys sort last in
 -- either direction; the ID breaks ties in the order's direction. A duration is in 100-ns ticks (whole seconds plus
 -- fractional ticks, so no nanosecond BIGINT overflow), NULL without both times or for an end before its start, as
 -- the API reports it; DATEDIFF and the comparisons use UTC, so no offset conversion is needed.
--- Every other order reads the whole named scope, so read it once (without the status filter or the fence): the page
--- and the estimates' prior successes then come from one snapshot instead of two scans of the view, each of which
--- checks a per-grant reader's permission on every catalog execution. A page in such an order can span the
--- scope's whole history, so its prior successes would otherwise be read from the whole scope a second time.
+-- Every other order reads the whole named scope, so for who sees all it is read once (without the status filter or the
+-- fence): the page and the estimates' prior successes then come from one snapshot. A page in such an order can span
+-- the scope's whole history, so its prior successes would otherwise be read from the whole scope a second time. For the
+-- other reader that would test the right to the whole scope; its statement below tests the rights in the page's order.
 -- The scope uses the same equality as an estimate's identity, so it holds every success an estimate samples (the
 -- pattern form, whose LIKE scope does not, reads them from the view).
 -- The statements reading it keep their plans (KEEPFIXED PLAN): each is a scan with a top-N sort or a filter, whatever
@@ -34,7 +49,7 @@ CREATE TABLE #history_page (
 CREATE TABLE #history_scope (
     execution_id bigint NOT NULL PRIMARY KEY, status int NULL, created_time datetimeoffset(7) NULL,
     start_time datetimeoffset(7) NULL, end_time datetimeoffset(7) NULL);
-IF @order > 0
+IF @order > 0 AND @sees_all = 1
     INSERT #history_scope (execution_id, status, created_time, start_time, end_time)
     SELECT e.execution_id, e.status, e.created_time, e.start_time, e.end_time
     FROM catalog.executions AS e
@@ -42,21 +57,70 @@ IF @order > 0
 IF @order = 0
 BEGIN
     IF @descending = 1
-        INSERT #history_page (execution_id, status, created_time, start_time, end_time)
+    BEGIN
         SELECT TOP (@take) e.execution_id, e.status, e.created_time, e.start_time, e.end_time
+        INTO #newest_first
         FROM catalog.executions AS e
-        WHERE e.folder_name = @folder AND e.project_name = @project AND e.package_name = @package
-          AND e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9)
-          AND e.execution_id <= CASE WHEN @last IS NULL THEN @upper ELSE @last - 1 END
-        ORDER BY e.execution_id DESC;
+        WHERE (@folder IS NULL OR e.folder_name = @folder) AND (@project IS NULL OR e.project_name = @project)
+          AND (@package IS NULL OR e.package_name = @package)
+          AND (@s1 IS NULL OR e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9))
+          AND (@upper IS NULL OR e.execution_id <= CASE WHEN @last IS NULL THEN @upper ELSE @last - 1 END)
+        ORDER BY e.execution_id DESC
+        OPTION (FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@take = 500,
+                @folder = NULL, @project = NULL, @package = NULL, @s1 = NULL, @upper = NULL));
+        INSERT #history_page (execution_id, status, created_time, start_time, end_time)
+        SELECT execution_id, status, created_time, start_time, end_time FROM #newest_first ORDER BY execution_id DESC;
+    END
     ELSE
-        INSERT #history_page (execution_id, status, created_time, start_time, end_time)
+    BEGIN
         SELECT TOP (@take) e.execution_id, e.status, e.created_time, e.start_time, e.end_time
+        INTO #oldest_first
         FROM catalog.executions AS e
-        WHERE e.folder_name = @folder AND e.project_name = @project AND e.package_name = @package
-          AND e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9)
-          AND e.execution_id <= @upper AND e.execution_id > ISNULL(@last, CONVERT(bigint, 0))
-        ORDER BY e.execution_id ASC;
+        WHERE (@folder IS NULL OR e.folder_name = @folder) AND (@project IS NULL OR e.project_name = @project)
+          AND (@package IS NULL OR e.package_name = @package)
+          AND (@s1 IS NULL OR e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9))
+          AND (@upper IS NULL OR (e.execution_id <= @upper AND e.execution_id > ISNULL(@last, CONVERT(bigint, 0))))
+        ORDER BY e.execution_id ASC
+        OPTION (FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@take = 500,
+                @folder = NULL, @project = NULL, @package = NULL, @s1 = NULL, @upper = NULL));
+        INSERT #history_page (execution_id, status, created_time, start_time, end_time)
+        SELECT execution_id, status, created_time, start_time, end_time FROM #oldest_first ORDER BY execution_id ASC;
+    END
+END
+ELSE IF @sees_all = 0
+BEGIN
+    -- Every other order of such a reader in one statement, compiled for the order at hand: with the order as a constant the
+    -- rows are sorted before their rights are tested, and the read ends with the page (0.2 in place of 1.2 s at 20,000 with
+    -- every right; with few rights it passes many rows first).
+    SELECT TOP (@take) e.execution_id, e.status, e.created_time, e.start_time, e.end_time,
+           ROW_NUMBER() OVER (
+               ORDER BY k.missing, CASE WHEN @descending = 0 THEN k.time END ASC, CASE WHEN @descending = 1 THEN k.time END DESC,
+                        CASE WHEN @descending = 0 THEN k.number END ASC, CASE WHEN @descending = 1 THEN k.number END DESC,
+                        CASE WHEN @descending = 0 THEN e.execution_id END ASC,
+                        CASE WHEN @descending = 1 THEN e.execution_id END DESC) AS position
+    INTO #sorted
+    FROM catalog.executions AS e
+    CROSS APPLY (SELECT CASE @order WHEN 1 THEN e.created_time WHEN 2 THEN e.start_time WHEN 3 THEN e.end_time END AS time,
+                        CASE WHEN @order = 5 THEN CONVERT(bigint, e.status)
+                             WHEN @order = 4 AND e.end_time >= e.start_time
+                                 THEN DATEDIFF_BIG(second, e.start_time, e.end_time) * CONVERT(bigint, 10000000)
+                                      + (DATEPART(nanosecond, e.end_time) - DATEPART(nanosecond, e.start_time)) / 100
+                        END AS number) AS v
+    CROSS APPLY (SELECT v.time, v.number, CASE WHEN v.time IS NULL AND v.number IS NULL THEN 1 ELSE 0 END AS missing) AS k
+    WHERE (@folder IS NULL OR e.folder_name = @folder) AND (@project IS NULL OR e.project_name = @project)
+      AND (@package IS NULL OR e.package_name = @package)
+      AND (@s1 IS NULL OR e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s8, @s9))
+      AND (@upper IS NULL OR e.execution_id <= @upper)
+      AND (@last IS NULL OR k.missing > @last_null
+           OR (@last_null = 0 AND ((@descending = 0 AND (k.time > @last_time OR k.number > @last_number))
+                                   OR (@descending = 1 AND (k.time < @last_time OR k.number < @last_number))))
+           OR (k.missing = @last_null AND (k.missing = 1 OR k.time = @last_time OR k.number = @last_number)
+               AND ((@descending = 0 AND e.execution_id > @last) OR (@descending = 1 AND e.execution_id < @last))))
+    ORDER BY position
+    OPTION (RECOMPILE, FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@take = 50,
+            @folder = NULL, @project = NULL, @package = NULL, @s1 = NULL, @upper = NULL));
+    INSERT #history_page (execution_id, status, created_time, start_time, end_time)
+    SELECT execution_id, status, created_time, start_time, end_time FROM #sorted ORDER BY position;
 END
 ELSE IF @order <= 3
 BEGIN
@@ -164,28 +228,32 @@ SELECT @latest_start = MAX(started_at), @earliest_start = MIN(started_at) FROM #
 -- ending earlier can never be sampled, so only the page's own start span plus
 -- that floor is materialized (ties at the floor are kept). Fewer than six
 -- leaves no earlier success; none leaves no floor.
--- The ID orders read them from the view; the other orders from the scope they already read.
+-- Who sees all reads them from the scope in the orders that have read it; every other page from the view.
 DECLARE @floor datetimeoffset(7);
 CREATE TABLE #history_successes (
     execution_id bigint NOT NULL, start_time datetimeoffset(7) NOT NULL, end_time datetimeoffset(7) NOT NULL);
-IF @order = 0
+IF @order = 0 OR @sees_all = 0
 BEGIN
-    SET @floor = (
-        SELECT MIN(s.end_time) FROM (
-            SELECT TOP (6) e.end_time
-            FROM catalog.executions AS e
-            WHERE e.folder_name = @folder AND e.project_name = @project AND e.package_name = @package
-              AND e.status = 7 AND e.start_time IS NOT NULL
-              AND e.end_time >= e.start_time AND e.end_time <= @earliest_start
-            ORDER BY e.end_time DESC
-        ) AS s);
-    INSERT #history_successes (execution_id, start_time, end_time)
-    SELECT e.execution_id, e.start_time, e.end_time
+    SELECT @floor = MIN(s.end_time) FROM (
+        SELECT TOP (@six) e.end_time
+        FROM catalog.executions AS e
+        WHERE (@folder IS NULL OR e.folder_name = @folder) AND (@project IS NULL OR e.project_name = @project)
+          AND (@package IS NULL OR e.package_name = @package)
+          AND (@any IS NULL OR (e.status = 7 AND e.start_time IS NOT NULL AND e.end_time >= e.start_time
+                                AND e.end_time <= @earliest_start))
+        ORDER BY e.end_time DESC
+    ) AS s
+    OPTION (FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@six = 6, @folder = NULL, @project = NULL, @package = NULL, @any = NULL));
+    SELECT TOP (@all) e.execution_id, e.start_time, e.end_time
+    INTO #prior
     FROM catalog.executions AS e
-    WHERE e.folder_name = @folder AND e.project_name = @project AND e.package_name = @package
-      AND e.status = 7 AND e.start_time IS NOT NULL
-      AND e.end_time >= e.start_time AND e.end_time <= @latest_start
-      AND (@floor IS NULL OR e.end_time >= @floor);
+    WHERE (@folder IS NULL OR e.folder_name = @folder) AND (@project IS NULL OR e.project_name = @project)
+      AND (@package IS NULL OR e.package_name = @package)
+      AND (@any IS NULL OR (e.status = 7 AND e.start_time IS NOT NULL AND e.end_time >= e.start_time
+                            AND e.end_time <= @latest_start AND (@floor IS NULL OR e.end_time >= @floor)))
+    OPTION (FORCE ORDER, LOOP JOIN, OPTIMIZE FOR (@all = 400, @folder = NULL, @project = NULL, @package = NULL, @any = NULL));
+    INSERT #history_successes (execution_id, start_time, end_time)
+    SELECT execution_id, start_time, end_time FROM #prior;
 END
 ELSE
 BEGIN

@@ -12,6 +12,9 @@ ID. Each check compares whole rows:
 - every row of a wildcard pattern equals the exact form's row for the same execution, estimate included;
 - every order (created, started, ended, duration, status; each followed by the ID) walks both forms in both
   directions in an independently computed order, with missing keys last, and returns the ID order's rows.
+
+All of it runs once with the statements for an account that sees all and once with those for a reader with rights on
+single executions.
 """
 from contextlib import contextmanager
 import itertools
@@ -25,6 +28,7 @@ from dashboard import create_app
 from dashboard.db import load_query
 from dashboard.timestamps import (SQL_SS_TIMESTAMPOFFSET, Timestamp, decode_datetimeoffset, parse_timestamp,
                                   sql_timestamp)
+from tests.native.test_history_queries import as_account
 
 
 CONFIG = os.environ.get('SSIS_DASHBOARD_NATIVE_TEST_CONFIG')
@@ -104,7 +108,8 @@ def build_catalog():
         executions.append((ID_BASE + position, folder, project, package, 100, None, None, (9, 1)[offset % 2],
                            BASE + position * 30 * SECOND - SECOND, BASE + position * 30 * SECOND, None))
     ended = BASE + (len(executions) + 10) * 30 * SECOND
-    executions.append((ID_BASE + len(executions) + 1, *TIES, 100, None, None, 2, ended, ended + SECOND, None))
+    # The running target starts at the moment the successes end: they count.
+    executions.append((ID_BASE + len(executions) + 1, *TIES, 100, None, None, 2, ended - SECOND, ended, None))
     for seconds in range(1, 8):
         executions.append((ID_BASE + len(executions) + 1, *TIES, 100, None, None, 7, ended - 9 * SECOND,
                            ended - seconds * SECOND, ended))
@@ -135,6 +140,7 @@ def literal(name):
 
 @unittest.skipUnless(CONFIG, 'Set SSIS_DASHBOARD_NATIVE_TEST_CONFIG to run native SQL tests.')
 class HistoryParityTests(unittest.TestCase):
+    sees_all = True
     @classmethod
     def setUpClass(cls):
         app = create_app({'LOG_LEVEL': 'CRITICAL'}, config_path=str(Path(CONFIG).resolve()))
@@ -191,6 +197,7 @@ class HistoryParityTests(unittest.TestCase):
                                ('catalog.execution_parameter_values', '#p_parameters')):
             sql = sql.replace(source, target)
         self.assertNotIn('catalog.', sql)
+        sql = as_account(sql, self.sees_all)
         return self.run_batch('DROP TABLE IF EXISTS #history_page, #history_counts, #history_rows, #history_successes,'
                               ' #history_scopes, #history_scope;\n' + sql, parameters)
 
@@ -520,3 +527,8 @@ class HistoryParityTests(unittest.TestCase):
                                 for value in keys.values()))
         finally:
             self.run_batch('DELETE #p_executions WHERE execution_id >= ?', (NEWER,))
+
+
+class ReaderHistoryParityTests(HistoryParityTests):
+    """The same through the statements for a reader with rights on single executions."""
+    sees_all = False

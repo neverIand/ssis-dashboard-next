@@ -63,6 +63,15 @@ Built on 1 January 2027 (`da67835`; the user: speed up the Overview) and merged 
 - [ ] **Real environment:** an account with rights on single executions opens the Overview of a large catalog.
 - **Costs:** in a catalog of 2,000 a reader's page takes 0.5 instead of 0.2 s, which the newest ID makes up for in part; for accounts that see all, an old period costs up to 0.5 s more at 100,000 executions.
 
+## History for readers
+
+Built on 1 and 2 January 2027 (`fbcf97d`; the user: speed up History next) and merged into `dev-next` on 2 January, after version 0.8.6. For an account with rights on single executions a page took 3 s at 5,000 executions, 12 s at 20,000 and passed the query limit at 100,000.
+
+- [x] **Queries:** the newest ID and the page by ID have one text for all accounts; the other orders and the prior successes have a second one for such a reader. The native tests run every case for both, and a test holds the shared statements of the exact and the pattern form equal. Timed at seven sizes ([record](ACCEPTANCE.md#earlier-results)).
+- [x] **Review** by Codex Sol, one round, accepted with changes: what is slower, the contract on prior successes, the source of some figures. A fixture now has a run that starts when successes end.
+- [ ] **Real environment:** an account with rights on single executions opens History of a package that runs often.
+- **Costs:** an administrator's page takes 0.1 instead of 0.06 s in a catalog of 500 executions, and 0.38 instead of 0.31 s for a package without recent runs at 100,000.
+
 ## Waiting on the user
 
 | Decision | Context |
@@ -87,10 +96,11 @@ Built on 1 January 2027 (`da67835`; the user: speed up the Overview) and merged 
 - [ ] **Known limits from the review of older code (27 December, `.local/reports/reviews/20261227-older-backend-sol/`):** all three need a rare coincidence; no fix is planned.
   - A catalog restored to an earlier state while the dashboard runs, with an outage below 60 s (from the last successful read to the first after it; a longer one reseeds): the detector keeps its higher mark, so new executions below it are never announced, while changes of those it already tracks still are. The timed calibration still reads the page; a restart of the dashboard ends it.
   - Permission on an execution withdrawn between the statements of one Overview read, by ID or another plain column: its row still shows once, with zero warnings and errors if it went before they were counted. The counts and the timeline of a reader with rights on single executions still include it once as well. The calculated orders recheck. By ID a recheck took an administrator's page from 83 to 95 ms at 1,000 executions.
-  - Two or more of a package's latest successes vanish between two statements of one History read by ID with exact names: the estimate can rest on four runs instead of five. Reading them in one statement cost a restricted reader about 1 s more at 4,000 executions.
+  - Two or more of a package's latest successes vanish between two statements of one History read with exact names, by ID or for a reader with rights on single executions in any order: the estimate can rest on four runs instead of five. One is enough if the page's earliest run is itself a success of no duration. Reading them in one statement cost a restricted reader about 1 s more at 4,000 executions.
 - [ ] **Name fidelity (12 December review, batch F, R-06):** waits for a real example or a paired-name browser fixture. The History links of the Packages view belong to it too: a name with a line break gives an address that History refuses. The user's decision (D4): a catalog name the single-line Exact field cannot hold is shown as unavailable with an explanation (`.local/reports/reviews/20261212-full-review-gpt-6.3-astra/decisions.md`).
 - [ ] **Reader SQL candidates (later):**
-  - History: choosing the page checks a granted reader's permission on every execution (about 1.3 s of a page at 4,000). Forcing loops alone was slower for an administrator (115 to 415 ms at 1,000) and no gain for the reader; the forms of the [Overview for readers](#overview-for-readers) have not been tried there. The recheck of the page's own rows no longer does ([completed](#completed-work)).
+  - The Overview's page by ID in the form found for History (`SELECT ... INTO`, the ID range inside `IS NULL OR`): in a draft a reader's page at 2,000 executions took 122 instead of 641 ms and an administrator's at 20,000 19 instead of 111, with one text for both accounts instead of two (`.local/reports/backend/20270101-overview-reader-sql/candidates/into/`; rows equal at 1,000 to 20,000).
+  - History by pattern in a large catalog: for each package on the page the executions are read once or twice (about 50 ms each at 100,000), 3 s for a page of 50 that matches everything and 13 s for one of 200.
   - Estimates of running executions: 2.2 s for 10 of them at 100,000. Two other forms were slower (10 s and over 25 s).
   - Parameters: choosing a page by name or type can check permission on each qualifying row, far more than the page holds, for a granted reader (the first page by name takes about 0.7 s at 2,000 parameters), and a type selection can scan the table instead of seeking. On 22 December the user reported that the parameter filter sometimes takes over 400 ms on the real machine (after the tree view).
 - [ ] **Layout shift between pages:** recheck it from time to time, tables above all (the user, 21 December). Rechecked on 24 December (Chrome, synthetic rows, 1366 and 900 px): Executables does not move; a short last page can move Status by 1–2 px; on the Overview and in the History tab a later page with a longer value that does not wrap still widens its column (Status from 97 to 151 px, Ended from 73 to 154 px). This known limit of the held widths (`column-widths.js`) stays, as reserving room for the longest status would cost the names about 54 px (the user, 24 December).

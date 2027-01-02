@@ -5,6 +5,7 @@ the five latest visible successes ending by the row's start, excluding itself.
 """
 import os
 from pathlib import Path
+import re
 import unittest
 
 import pyodbc
@@ -77,8 +78,15 @@ def estimate(rows, row):
     return len(sample), (sum(r['end_time'] - r['start_time'] for r in sample) if sample else None)
 
 
+def as_account(sql, sees_all):
+    """The connection of these tests sees all; the statements of a reader with rights on single executions run on request."""
+    return sql if sees_all else re.sub(r'@sees_all bit = CASE WHEN .*? END', '@sees_all bit = 0', sql, flags=re.DOTALL)
+
+
 @unittest.skipUnless(CONFIG, 'Set SSIS_DASHBOARD_NATIVE_TEST_CONFIG to run native SQL tests.')
 class HistorySQLTests(unittest.TestCase):
+    sees_all = True
+
     def setUp(self):
         app = create_app({'LOG_LEVEL': 'CRITICAL'}, config_path=str(Path(CONFIG).resolve()))
         self.connection = pyodbc.connect(app.config['CONNECTION_STRING']['main'], timeout=5)
@@ -114,7 +122,7 @@ class HistorySQLTests(unittest.TestCase):
                                ('catalog.execution_parameter_values', '#h_parameters')):
             sql = sql.replace(source, target)
         self.assertNotIn('catalog.', sql)
-        return self.run_batch(sql, parameters)
+        return self.run_batch(as_account(sql, self.sees_all), parameters)
 
     def chain(self, statuses, descending, take):
         selection = ('F', 'P', 'Target.dtsx', *statuses, *([statuses[0]] * (9 - len(statuses))))
@@ -224,3 +232,8 @@ class HistorySQLTests(unittest.TestCase):
         self.assertEqual([(r['execution_id'], r['estimate_sample_count'],
                            None if r['estimate_total_ticks'] is None else int(r['estimate_total_ticks'])) for r in result],
                          [(r['execution_id'], *estimate(self.rows, r)) for r in sorted(chunk, key=lambda r: r['execution_id'])])
+
+
+class ReaderHistorySQLTests(HistorySQLTests):
+    """The same through the statements for a reader with rights on single executions."""
+    sees_all = False
