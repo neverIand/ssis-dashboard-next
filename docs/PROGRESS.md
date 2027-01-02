@@ -58,10 +58,13 @@ Built on 1 January 2027 (`a3933c5`) and merged into `dev-next` the same day, aft
 
 Built on 1 January 2027 (`da67835`; the user: speed up the Overview) and merged into `dev-next` the same day, after version 0.8.6. An account with rights on single executions, not a role that sees all, waited 20 s and more for the Overview of a large catalog, and with sampled statistics it ran into the query limit. Found while timing the Packages view.
 
-- [x] **Queries:** the newest ID, the page by ID, the sorted pages, the counts and the timeline have a text for such a reader, the newest ID one text for all. A test holds the copies equal, and the native tests run both. Timed at five sizes ([record](ACCEPTANCE.md#earlier-results)).
+- [x] **Queries:** the page by ID from the oldest run, the sorted pages, the counts and the timeline have a text for such a reader; the newest ID has one text for all. A test holds the copies equal, and the native tests run both. Timed at five sizes ([record](ACCEPTANCE.md#earlier-results)).
 - [x] **Review** by Codex Sol, one round, accepted with changes: columns that may be empty say so, and the record names page sizes and runs.
+- [x] **Page by ID in the form of History** (branch `fix/overview-list-into`, 2 January; the user's choice): one text newest first for all accounts. A reader's page at 2,000 executions takes 0.05 instead of 0.6 s, an administrator's at 100,000 0.03 instead of 0.36 s.
+- [x] **Review** of that page by Codex Sol, one round, accepted with changes to the records and comments only.
+- [ ] **Merge** on the user's word.
 - [ ] **Real environment:** an account with rights on single executions opens the Overview of a large catalog.
-- **Costs:** in a catalog of 2,000 a reader's page takes 0.5 instead of 0.2 s, which the newest ID makes up for in part; for accounts that see all, an old period costs up to 0.5 s more at 100,000 executions.
+- **Costs at 100,000 executions:** finding the newest ID of an old period takes accounts that see all up to 0.5 s more (1 January). The newest page of an old day, or one far down the list, takes 0.15 to 0.2 instead of 0.03 to 0.07 s; oldest first only for a reader with rights on single executions.
 
 ## History for readers
 
@@ -99,7 +102,6 @@ Built on 1 and 2 January 2027 (`fbcf97d`; the user: speed up History next) and m
   - Two or more of a package's latest successes vanish between two statements of one History read with exact names, by ID or for a reader with rights on single executions in any order: the estimate can rest on four runs instead of five. One is enough if the page's earliest run is itself a success of no duration. Reading them in one statement cost a restricted reader about 1 s more at 4,000 executions.
 - [ ] **Name fidelity (12 December review, batch F, R-06):** waits for a real example or a paired-name browser fixture. The History links of the Packages view belong to it too: a name with a line break gives an address that History refuses. The user's decision (D4): a catalog name the single-line Exact field cannot hold is shown as unavailable with an explanation (`.local/reports/reviews/20261212-full-review-gpt-6.3-astra/decisions.md`).
 - [ ] **Reader SQL candidates (later):**
-  - The Overview's page by ID in the form found for History (`SELECT ... INTO`, the ID range inside `IS NULL OR`): in a draft a reader's page at 2,000 executions took 122 instead of 641 ms and an administrator's at 20,000 19 instead of 111, with one text for both accounts instead of two (`.local/reports/backend/20270101-overview-reader-sql/candidates/into/`; rows equal at 1,000 to 20,000).
   - History by pattern in a large catalog: for each package on the page the executions are read once or twice (about 50 ms each at 100,000), 3 s for a page of 50 that matches everything and 13 s for one of 200.
   - Estimates of running executions: 2.2 s for 10 of them at 100,000. Two other forms were slower (10 s and over 25 s).
   - Parameters: choosing a page by name or type can check permission on each qualifying row, far more than the page holds, for a granted reader (the first page by name takes about 0.7 s at 2,000 parameters), and a type selection can scan the table instead of seeking. On 22 December the user reported that the parameter filter sometimes takes over 400 ms on the real machine (after the tree view).

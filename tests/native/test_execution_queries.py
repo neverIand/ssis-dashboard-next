@@ -79,7 +79,8 @@ class ExecutionSQLTests(unittest.TestCase):
 
     def page(self, sort, direction, *, last=None, seek=None, selection=None, upper=9007199254740993, tables=None):
         # Query-local objects are discarded between batches; source fixtures stay.
-        self.cursor.execute('DROP TABLE IF EXISTS #execution_page, #execution_cohort, #page_counts, #execution_counts, #cohort_lookup_counts, #cohort;')
+        self.cursor.execute('DROP TABLE IF EXISTS #execution_page, #execution_cohort, #page_counts, #execution_counts, #cohort_lookup_counts, '
+                            '#cohort, #newest_first, #oldest_first;')
         while self.cursor.nextset():
             pass
         parameters = ['2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z', *([None]*14)]

@@ -1,10 +1,10 @@
 """The execution cohort predicate is written once per SQL statement; its copies must stay identical.
 
-The list fence, the ID page (twice), the ordered page, the calculated sort, the summary, the timeline and the
-packages each filter the same created-time cohort (decision D1/Q1 of the 9 and 10 November reviews). All but the fence
-do so once for who sees all executions and once for a reader with rights on single ones. The summary and the packages
-count every status, so only their status line is absent. The recent runs of the packages read beyond the cohort and
-apply the names to what they read.
+The list fence, the ID page, the ordered page, the calculated sort, the summary, the timeline and the packages each
+filter the same created-time cohort (decision D1/Q1 of the 9 and 10 November reviews). The fence and the ID page newest
+first do so once for every account, all others, the ID page oldest first among them, once for who sees all executions and
+once for a reader with rights on single ones. The summary and the packages count every status, so only their status
+line is absent. The recent runs of the packages read beyond the cohort and apply the names to what they read.
 """
 
 from importlib.resources import files
@@ -29,8 +29,11 @@ STATUS = 'AND (@s1 IS NULL OR e.status IN (@s1, @s2, @s3, @s4, @s5, @s6, @s7, @s
 SEEKS = {
     'api-executions-fence.sql': [[]],
     'api-executions-page.sql': [
-        ['AND e.execution_id <= CASE WHEN @last IS NULL OR @last > @upper THEN @upper ELSE @last - 1 END'],
-        ['AND e.execution_id <= @upper', 'AND e.execution_id > ISNULL(@last,CONVERT(bigint,0))']] * 2,
+        # Newest first for every account; oldest first for who sees all, and for the other reader.
+        ['AND (@upper IS NULL OR e.execution_id <= CASE WHEN @last IS NULL OR @last > @upper THEN @upper ELSE @last - 1 END)'],
+        ['AND e.execution_id <= @upper', 'AND e.execution_id > ISNULL(@last,CONVERT(bigint,0))'],
+        ['AND (@upper IS NULL OR e.execution_id <= @upper)',
+         'AND (@upper IS NULL OR e.execution_id > ISNULL(@last,CONVERT(bigint,0)))']],
     'api-executions-ordered-page.sql': [['AND e.execution_id <= @upper']] * 2,
     'api-executions-sort.sql': [['AND e.execution_id <= @upper']] * 2,
     'api-metrics-summary.sql': [[], []],
@@ -112,7 +115,7 @@ def where_clauses(sql):
 
 
 class CohortPredicateTests(unittest.TestCase):
-    def test_fifteen_predicates_in_seven_files_are_identical(self):
+    def test_fourteen_predicates_in_seven_files_are_identical(self):
         found = 0
         for name in FILES:
             with self.subTest(name=name):
@@ -120,7 +123,7 @@ class CohortPredicateTests(unittest.TestCase):
                 status = [] if name in ALL_STATUSES else [STATUS]
                 self.assertEqual(clauses, [' '.join([*PREDICATE.split('\n'), *status, *seek]) for seek in SEEKS[name]])
                 found += len(clauses)
-        self.assertEqual(found, 15)
+        self.assertEqual(found, 14)
 
     def test_every_query_asks_in_one_way_who_sees_all(self):
         question = ("@sees_all bit = CASE WHEN IS_SRVROLEMEMBER(N'sysadmin') = 1 OR IS_MEMBER(N'ssis_admin') = 1 "
